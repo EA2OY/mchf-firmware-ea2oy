@@ -8,6 +8,10 @@
 #include "ui_menu.h"
 #include "ui_menu_internal.h"
 #include "ui_lcd_hy28.h" // for colors!
+#include "menu_v2.h"
+#ifdef bool
+#undef bool
+#endif
 #include <stdio.h>
 
 // we show MENUSIZE items at the same time to the user.
@@ -375,6 +379,10 @@ bool UiMenu_FillSlotWithEntry(MenuDisplaySlot* here, const MenuDescriptor* entry
 // DISPLAY SPECIFIC CODE BEGIN
 void UiMenu_DisplayValue(const char* value,uint32_t clr,uint16_t pos)
 {
+    if (MenuV2_IsActive()) {
+        MenuV2_SetRowStatus((int)pos, value, clr);
+        return;
+    }
     UiLcdHy28_PrintTextRight(ts.Layout->MENU_CURSOR_X - 4, ts.Layout->MENU_IND.y + (pos * 12), value, clr, Black, 0);       // yes, normal position
 }
 static void UiMenu_DisplayLabel(const char* label,uint32_t clr,uint16_t pos)
@@ -773,4 +781,52 @@ bool UiMenu_RenderPrevScreen()
         UiMenu_RenderMenu(MENU_RENDER_ONLY);
     }
     return retval;
+}
+
+static _Bool uhsdr_get_entry(void* ctx, uint16_t group_id, int raw_index, MenuV2Entry* out)
+{
+    (void)ctx;
+    if (group_id > 10u || raw_index < 0 || !groups[group_id].entries)
+    {
+        return 0;
+    }
+    const MenuDescriptor* e = &groups[group_id].entries[raw_index];
+    if (e->kind == MENU_STOP)
+    {
+        return 0;
+    }
+    out->menuId  = e->menuId;
+    out->kind    = e->kind;
+    out->number  = e->number;
+    out->label   = e->label;
+    out->help    = NULL;
+    out->enabled = (e->enabled == NULL) ? 1 : (*e->enabled != 0);
+    return 1;
+}
+
+static void uhsdr_eval_item(void* ctx, uint16_t select, MenuV2Mode_t mode, int vrow, int var,
+                            char* options, int options_cap,
+                            const char** txt_ptr_out, uint32_t* clr_out)
+{
+    (void)ctx;
+    (void)options_cap;
+    UiMenu_UpdateItem(select, (MenuProcessingMode_t)mode, vrow, var, options, txt_ptr_out, clr_out);
+}
+
+static const char* uhsdr_eval_info(void* ctx, uint16_t info_item, uint32_t* clr_out)
+{
+    (void)ctx;
+    return UiMenu_GetSystemInfo(clr_out, (int)info_item);
+}
+
+void UiMenu_InitMenuV2(void (*on_exit)(void*))
+{
+    MenuV2Backend backend;
+    backend.ctx       = NULL;
+    backend.root_title = "MENU";
+    backend.get_entry = uhsdr_get_entry;
+    backend.eval_item = uhsdr_eval_item;
+    backend.eval_info = uhsdr_eval_info;
+    backend.on_exit   = on_exit;
+    MenuV2_Init(&backend);
 }

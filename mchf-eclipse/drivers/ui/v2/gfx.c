@@ -33,14 +33,7 @@ static void blend_table(uint16_t* t, uint16_t fg, uint16_t bg)
 
 void Gfx_Fill(int x, int y, int w, int h, uint16_t c)
 {
-    int x1 = x + w, y1 = y + h;
-    if (x < 0) { x = 0; }
-    if (y < 0) { y = 0; }
-    if (x1 > GFX_SCR_W) { x1 = GFX_SCR_W; }
-    if (y1 > GFX_SCR_H) { y1 = GFX_SCR_H; }
-    if (x1 <= x || y1 <= y) { return; }
-    UiLcdHy28_DrawFullRect((unsigned short)x, (unsigned short)y,
-                           (unsigned short)(y1 - y), (unsigned short)(x1 - x), c);
+    GfxLcd_FillRect(x, y, w, h, c);
 }
 
 void Gfx_HLine(int x, int y, int w, uint16_t c) { Gfx_Fill(x, y, w, 1, c); }
@@ -48,17 +41,7 @@ void Gfx_VLine(int x, int y, int h, uint16_t c) { Gfx_Fill(x, y, 1, h, c); }
 
 void Gfx_Blit(int x, int y, int w, int h, const uint16_t* px)
 {
-    if (w <= 0 || h <= 0 || px == 0) { return; }
-    int cx0 = x < 0 ? 0 : x, cy0 = y < 0 ? 0 : y;
-    int cx1 = x + w > GFX_SCR_W ? GFX_SCR_W : x + w, cy1 = y + h > GFX_SCR_H ? GFX_SCR_H : y + h;
-    if (cx1 <= cx0 || cy1 <= cy0) { return; }
-    UiLcdHy28_BulkPixel_OpenWrite((unsigned short)cx0, (unsigned short)(cx1 - cx0),
-                                  (unsigned short)cy0, (unsigned short)(cy1 - cy0));
-    for (int row = cy0; row < cy1; row++) {
-        UiLcdHy28_BulkPixel_PutBuffer((uint16_t*)(uintptr_t)(px + (row - y) * w + (cx0 - x)),
-                                      (uint32_t)(cx1 - cx0));
-    }
-    UiLcdHy28_BulkPixel_CloseWrite();
+    GfxLcd_BlitRect(x, y, w, h, px);
 }
 
 /* ---------- rounded rectangles ---------- */

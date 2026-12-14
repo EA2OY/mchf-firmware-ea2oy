@@ -28,6 +28,11 @@
 #include "psk.h"
 #include "uhsdr_math.h"
 #include "overlay.h"
+#include "ui_v2_radio.h"
+#include "ui_v2_app.h"
+#ifdef bool
+#undef bool
+#endif
 /*
 #if defined(USE_DISP_480_320) || defined(USE_EXPERIMENTAL_MULTIRES)
 #define USE_DISP_480_320_SPEC
@@ -669,6 +674,11 @@ static void UiSpectrum_CreateDrawArea()
 
 void UiSpectrum_Clear()
 {
+    if (UiV2_IsActive())
+    {
+        ts.VirtualKeysShown_flag = false;
+        return;
+    }
     UiLcdHy28_DrawFullRect(slayout.full.x, slayout.full.y, slayout.full.h, slayout.full.w, Black);	// Clear screen under spectrum scope by drawing a single, black block (faster with SPI!)
     ts.VirtualKeysShown_flag=false;	//if virtual keypad was shown, switch it off
 }
@@ -1146,6 +1156,11 @@ static void UiSpectrum_DrawWaterfall()
 
     if(!sd.wfall_line_update)                               // if it's count is zero, it's time to move the waterfall up
     {
+        if (UiV2_IsActive())
+        {
+            UiV2Radio_SpectrumNotify(2u);
+            return;
+        }
     	    // can't use modulo here, doesn't work if we use uint16_t,
     	    // since it 0-1 == 65536 and not -1 (it is an unsigned integer after all)
     	    lptr = lptr?lptr-1 : sd.wfall_size-1;
@@ -1453,7 +1468,10 @@ static void UiSpectrum_RedrawSpectrum()
             if(ts.dial_moved)
             {
                 ts.dial_moved = 0;	// Dial moved - reset indicator
-                UiSpectrum_DrawFrequencyBar();	// redraw frequency bar on the bottom of the display
+                if (!UiV2_IsActive())
+                {
+                    UiSpectrum_DrawFrequencyBar();	// redraw frequency bar on the bottom of the display
+                }
             }
         	sd.state++;
         }
@@ -1484,6 +1502,10 @@ static void UiSpectrum_RedrawSpectrum()
 
     		// Adjust the sliding window so that the lowest signal is always black
     		sd.display_offset -= sd.agc_rate*min1/5;
+    		if (UiV2_IsActive())
+    		{
+    			UiV2Radio_SpectrumNotify(1u);
+    		}
     	}
     	sd.state++;
     	break;
@@ -1491,7 +1513,7 @@ static void UiSpectrum_RedrawSpectrum()
     case 5:	// rescale waterfall horizontally, apply brightness/contrast, process pallate and put vertical line on screen, if enabled.
     	if (is_RedrawActive)		//this is needed for overwrite prevention if menu was drawn when sd.state>4
     	{
-    		if(sd.RedrawType&Redraw_SCOPE)
+    		if((sd.RedrawType&Redraw_SCOPE) && !UiV2_IsActive())
     		{
     			UiSpectrum_DrawScope(sd.Old_PosData, sd.FFT_Samples);
     		}
@@ -1564,9 +1586,12 @@ void UiSpectrum_Init()
   */
     UiSpectrum_CalculateLayout(ts.spectrum_size == SPECTRUM_BIG, &ts.Layout->SpectrumWindow, ts.Layout->SpectrumWindowPadding);
     UiSpectrum_InitSpectrumDisplayData();
-    UiSpectrum_Clear();         // clear display under spectrum scope
-    UiSpectrum_CreateDrawArea();
-    UiSpectrum_DisplayFilterBW();	// Update on-screen indicator of filter bandwidth
+    if (!UiV2_IsActive())
+    {
+        UiSpectrum_Clear();         // clear display under spectrum scope
+        UiSpectrum_CreateDrawArea();
+        UiSpectrum_DisplayFilterBW();	// Update on-screen indicator of filter bandwidth
+    }
 }
 /**
  * @brief Calculate parameters for display filter bar. This function is used also for spectrum BW highlight.
@@ -1621,6 +1646,10 @@ void UiSpectrum_CalculateDisplayFilterBW(float32_t* width_pixel_, float32_t* lef
  */
 void UiSpectrum_DisplayFilterBW()
 {
+    if (UiV2_IsActive())
+    {
+        return;
+    }
 
     if((ts.menu_mode == 0) && (ts.VirtualKeysShown_flag == 0))
     {// bail out if in menu mode

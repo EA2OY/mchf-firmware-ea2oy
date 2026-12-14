@@ -74,6 +74,7 @@
 #include "navtex.h"
 #include "cw2.h"
 #include "psk_afc.h"
+#include "ui_v2_app.h"
 #ifdef bool
 #undef bool
 #endif
@@ -527,11 +528,13 @@ bool UiDriver_ProcessKeyActions(const keyaction_list_descr_t* kld)
 
 static void UiDriver_DisplayMessageStart()
 {
+    if (UiV2_IsActive()) { return; }
     UiSpectrum_Clear();
 }
 
 static void UiDriver_DisplayMessageStop()
 {
+    if (UiV2_IsActive()) { return; }
     if(ts.menu_mode)
     {
         UiMenu_RenderMenu(MENU_RENDER_ONLY);    // update menu display, was destroyed by message
@@ -600,6 +603,7 @@ void UiDriver_TextMsgClear()
 
 void UiDriver_TextMsgDisplay()
 {
+    if (UiV2_IsActive()) { return; }
     if (ui_txt_msg_update == true)
     {
         ui_txt_msg_update = false;
@@ -652,7 +656,7 @@ void UiDriver_TextMsgPutSign(const char *s)
 static void UiDriver_LeftBoxDisplay(const uint8_t row, const char *label, bool encoder_active,
 		const char* text, uint32_t color, uint32_t clr_val, bool text_is_value)
 {
-
+	if (UiV2_IsActive()) { return; }
 	uint32_t label_color = encoder_active?Black:color;
 
 	// max visibility of active element
@@ -1003,6 +1007,7 @@ void UiDriver_Init()
 #define POS_BOTTOM_BAR_F1_offset 2
 void UiDriver_DrawFButtonLabel(uint8_t button_num, const char* label, uint32_t label_color)
 {
+	if (UiV2_IsActive()) { return; }
 	//UiLcdHy28_PrintTextCentered(BOTTOM_BAR_F1_X + (button_num - 1)*(POS_BOTTOM_BAR_BUTTON_W+2), POS_BOTTOM_BAR_F1_Y, BOTTOM_BAR_LABEL_W, label,
 	UiLcdHy28_PrintTextCentered(ts.Layout->BOTTOM_BAR.x+POS_BOTTOM_BAR_F1_offset + (button_num - 1)*(ts.Layout->BOTTOM_BAR.w+2), ts.Layout->BOTTOM_BAR.y, BOTTOM_BAR_LABEL_W, label,
 			label_color, Black, 0);
@@ -1011,7 +1016,7 @@ void UiDriver_DrawFButtonLabel(uint8_t button_num, const char* label, uint32_t l
 void UiDriver_EncoderDisplay(const uint8_t row, const uint8_t column, const char *label, bool encoder_active,
 		const char temp[5], uint32_t color)
 {
-
+	if (UiV2_IsActive()) { return; }
 	uint32_t label_color = encoder_active?Black:Grey1;
 
 	// max visibility of active element
@@ -1203,6 +1208,7 @@ void UiDriver_EncoderDisplaySimple(const uint8_t column, const uint8_t row, cons
 
 void UiDriver_DisplaySplitFreqLabels()
 {
+	if (UiV2_IsActive()) { return; }
 	// in SPLIT mode?
 	const char *split_rx, *split_tx;
 	if (!(is_vfo_b()))
@@ -1234,7 +1240,7 @@ void UiAction_CopyVfoAB()
 
 	UiDriver_FrequencyUpdateLOandDisplay(true);
 
-	if (ts.menu_mode == false)
+	if (ts.menu_mode == false && !UiV2_IsActive())
 	{
 		UiSpectrum_Clear();          // clear display under spectrum scope
 		UiLcdHy28_PrintText(80,160,is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B",Cyan,Black,1);
@@ -1501,6 +1507,7 @@ static void UiDriver_PressHoldStep(uchar is_up)
 
 void UiDriver_DisplayDemodMode()
 {
+	if (UiV2_IsActive()) { return; }
 	// Clear control
 	char* txt = "???";
 	uint16_t clr_fg = White,clr_bg = Blue;
@@ -1627,7 +1634,7 @@ void UiDriver_DisplayDemodMode()
  */
 void UiDriver_DisplayFreqStepSize()
 {
-
+	if (UiV2_IsActive()) { return; }
 	static	bool	step_line = 0;	// used to indicate the presence of a step line
 
 	const uint16_t font_width = is_splitmode()?SMALL_FONT_WIDTH:LARGE_FONT_WIDTH;
@@ -1712,6 +1719,7 @@ const BandGenInfo bandGenInfo[] =
 //*----------------------------------------------------------------------------
 static void UiDriver_DisplayMemoryLabel()
 {
+	if (UiV2_IsActive()) { return; }
 	char txt[12];
 	uint32_t col = White;
 	if (ts.band->band_mode < MAX_BAND_NUM && ts.cat_band_index == 255)
@@ -1739,7 +1747,7 @@ static void UiDriver_DisplayMemoryLabel()
  */
 static void UiDriver_DisplayBand(const BandInfo* band)
 {
-
+	if (UiV2_IsActive()) { return; }
 	if (band != NULL)
 	{
 	    const char* bandName;
@@ -1822,6 +1830,7 @@ static void UiDriver_CreateMainFreqDisplay()
 //*----------------------------------------------------------------------------
 static void UiDriver_CreateFunctionButtons(bool full_repaint)
 {
+	if (UiV2_IsActive()) { return; }
 	// Create bottom bar
 	if(full_repaint)
 	{
@@ -1869,38 +1878,16 @@ static void UiDriver_CreateDesktop()
 	// Backlight off - hide startup logo
 	UiLcdHy28_BacklightEnable(false);
 
-	// Clear display
-	UiLcdHy28_LcdClear(Black);
-
-	// Frequency
-	UiDriver_CreateMainFreqDisplay();
-
-	// Function buttons
-	UiDriver_CreateFunctionButtons(true);
-
-	// S-meter
-	UiDriver_CreateMeters();
-
 	if (UiDriver_GetSpectrumMode() == SPECTRUM_BLANK)
 	{
 	    UiDriver_SetSpectrumMode(SPECTRUM_DUAL);
 	}
 
-	//UiSpectrum_GetSpectrumGraticule()->y=ts.graticulePowerupYpos;
-	// Spectrum scope
+	/* EA2OY P12-B: initialize UI v2 before spectrum/freq updates so legacy drawing is skipped */
+	UiV2_Init();
+
+	// Spectrum scope data structures (no legacy LCD draw while UI v2 is active)
 	UiSpectrum_Init();
-	//*(volatile uint32_t*)(0x20000000 + 0x0002FFFC) = 123;
-
-
-	UiDriver_RefreshEncoderDisplay();
-
-	// Power level
-	UiDriver_DisplayPowerLevel();
-
-
-	UiDriver_CreateVoltageDisplay();
-
-	UiDriver_CreateTemperatureDisplay();
 
 	// Set correct frequency
 	UiDriver_FrequencyUpdateLOandDisplay(true);
@@ -1914,6 +1901,7 @@ static void UiDriver_CreateDesktop()
 
 static void UiDriver_DrawSMeter(uint16_t color)
 {
+	if (UiV2_IsActive()) { return; }
 	// Draw top line
 	UiLcdHy28_DrawStraightLineDouble((ts.Layout->SM_IND.x +  18),(ts.Layout->SM_IND.y + 20),92,LCD_DIR_HORIZONTAL,color);
 	// Draw s markers on top white line
@@ -1948,11 +1936,13 @@ static void UiDriver_DrawSMeter(uint16_t color)
 //*----------------------------------------------------------------------------
 static void UiDriver_DeleteMeters()
 {
+	if (UiV2_IsActive()) { return; }
 	UiLcdHy28_DrawFullRect(ts.Layout->SM_IND.x+1,ts.Layout->SM_IND.y+1,ts.Layout->SM_IND.h ,ts.Layout->SM_IND.w,Black);
 }
 
 static void UiDriver_DeleteSMeterLabels()
 {
+	if (UiV2_IsActive()) { return; }
 	UiLcdHy28_DrawFullRect(ts.Layout->SM_IND.x+1,ts.Layout->SM_IND.y+1,21,ts.Layout->SM_IND.w,Black);
 }
 
@@ -2080,6 +2070,7 @@ static void UiDriver_DrawSMeterLabels()
 
 static void UiDriver_CreateMeters()
 {
+	if (UiV2_IsActive()) { return; }
 	uchar 	i;
 	char	num[20];
 	int		col;
@@ -2230,6 +2221,7 @@ static MeterState meters[METER_NUM];
  */
 static void UiDriver_UpdateMeter(uchar val, uchar warn, uint32_t color_norm, uint8_t meterId)
 {
+    if (UiV2_IsActive()) { return; }
     assert(meterId < METER_NUM);
 
 	uint8_t from_warn = 255;
@@ -2528,6 +2520,14 @@ void UiDriver_UpdateFrequency(bool force_update, enum UpdateFrequencyMode_t mode
 	}
 
 	// ALL UI CODE BELOW
+	if (UiV2_IsActive())
+	{
+		if (lo_change_not_pending && mode != UFM_SMALL_TX)
+		{
+			UiDriver_DisplayBandForFreq(dial_freq);
+		}
+		return;
+	}
 	{
 		uint32_t clr;
 
@@ -2639,6 +2639,7 @@ static void UiDriver_UpdateFreqDisplay(uint64_t dial_freq, uint32_t pos_x_loc, u
 //*----------------------------------------------------------------------------
 static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t mode)
 {
+	if (UiV2_IsActive()) { return; }
 	if(ts.frequency_lock)
 	{
 		// Frequency is locked - change color of display
@@ -3408,6 +3409,10 @@ static bool UiDriver_CheckFrequencyEncoder()
 		UiDriver_LcdBlankingStartTimer();	// calculate/process LCD blanking timing
 
 	}
+	if (pot_diff != 0 && UiV2_IsActive() && UiV2_OnEnc(ENCFREQ, pot_diff))
+	{
+		return false;
+	}
 	if (pot_diff != 0 &&
 			ts.txrx_mode == TRX_MODE_RX
 			&& ks.button_just_pressed == false
@@ -3534,6 +3539,10 @@ static void UiDriver_CheckEncoderOne()
 		int8_t pot_diff_step = pot_diff < 0?-1:1;
 
 		UiDriver_LcdBlankingStartTimer();	// calculate/process LCD blanking timing
+		if (UiV2_IsActive() && UiV2_OnEnc(ENC1, pot_diff))
+		{
+			return;
+		}
 		// Take appropriate action
 		switch(ts.enc_one_mode)
 		{
@@ -3585,6 +3594,10 @@ static void UiDriver_CheckEncoderTwo()
 	if (pot_diff != 0)
 	{
 		UiDriver_LcdBlankingStartTimer();	// calculate/process LCD blanking timing
+		if (UiV2_IsActive() && UiV2_OnEnc(ENC2, pot_diff))
+		{
+			return;
+		}
 
 		if(ts.menu_mode)
 		{
@@ -3865,6 +3878,10 @@ static void UiDriver_CheckEncoderThree()
 		int8_t pot_diff_step = pot_diff < 0?-1:1;
 
 		UiDriver_LcdBlankingStartTimer();	// calculate/process LCD blanking timing
+		if (UiV2_IsActive() && UiV2_OnEnc(ENC3, pot_diff))
+		{
+			return;
+		}
 		if (filter_path_change)
 		{
 			AudioFilter_NextApplicableFilterPath(PATH_ALL_APPLICABLE | (pot_diff < 0?PATH_DOWN:PATH_UP),AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode),ts.filter_path);
@@ -4499,7 +4516,7 @@ static void UiDriver_DisplayRit(bool encoder_active)
 
 static void UiDriver_DisplayModulationType()
 {
-
+	if (UiV2_IsActive()) { return; }
 	ushort bgclr = ts.dvmode?Orange:Blue;
 	ushort color = digimodes[ts.digital_mode].enabled?(ts.dvmode?Black:White):Grey2;
 	char txt_empty[]="       ";
@@ -4571,6 +4588,7 @@ void UiDriver_Power2String(char* txt, size_t txt_len,uint32_t power_mW)
 
 static void UiDriver_DisplayPowerLevel()
 {
+    if (UiV2_IsActive()) { return; }
     uint16_t fg_clr = White;
     char txt[5];
 
@@ -4600,6 +4618,7 @@ static void UiDriver_DisplayPowerLevel()
 
 static void UiDriver_DisplayDbm()
 {
+    if (UiV2_IsActive()) { return; }
     // TODO: Move to UI Driver
     bool display_something = false;
     static long oldVal=99999;
@@ -4962,6 +4981,7 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
  */
 static void UiDriver_DisplayVoltage()
 {
+	if (UiV2_IsActive()) { return; }
 	uint32_t low_power_threshold = ((ts.low_power_config & LOW_POWER_THRESHOLD_MASK) + LOW_POWER_THRESHOLD_OFFSET) * 10;
 	// did we detect a voltage change?
 
@@ -5161,6 +5181,7 @@ void UiDriver_CreateTemperatureDisplay()
  */
 static void UiDriver_DisplayTemperature(int temp)
 {
+	if (UiV2_IsActive()) { return; }
 	static int last_disp_temp = -100;
 	uint32_t clr =  RadioManagement_TcxoGetMode() ==TCXO_ON ? Blue:Red;
 
@@ -6161,8 +6182,11 @@ static void UiAction_ChangeLowerMeterDownOrSnap()
 void UiAction_ChangeLowerMeterUp()
 {
 	incr_wrap_uint8(&ts.tx_meter_mode,0,METER_MAX-1);
-	UiDriver_DeleteMeters();
-	UiDriver_CreateMeters();	// redraw meter
+	if (!UiV2_IsActive())
+	{
+		UiDriver_DeleteMeters();
+		UiDriver_CreateMeters();	// redraw meter
+	}
 }
 
 /**
@@ -6377,7 +6401,10 @@ static void UiAction_SaveConfigurationToMemory()
 	{
 		UiDriver_DisplayMessageStart();
 		UiDriver_SaveConfiguration();
-		HAL_Delay(3000);
+		if (!UiV2_IsActive())
+		{
+			HAL_Delay(3000);
+		}
         UiDriver_DisplayMessageStop();
 
 		ts.menu_var_changed = 0;                    // clear "EEPROM SAVE IS NECESSARY" indicators
@@ -6757,6 +6784,11 @@ static void UiAction_ToggleSplitModeOrToggleMemMode()
 
 static void UiAction_ToggleMenuMode()
 {
+	if (UiV2_IsActive())
+	{
+		UiV2_OpenMenu();
+		return;
+	}
 	if(!ts.mem_disp)	 			// allow only if NOT in memory display mode
 	{
 		if(ts.menu_mode == false)	 	// go into menu mode if NOT already in menu mode and not to halt on startup
@@ -6967,6 +6999,12 @@ static void UiDriver_HandleTouchScreen(bool is_long_press)
 {
 	if(is_touchscreen_pressed())
 	{
+		if (UiV2_IsActive())
+		{
+			(void)UiV2_OnTouch(ts.tp->hr_x, ts.tp->hr_y, is_long_press != 0);
+			ts.tp->state = TP_DATASETS_PROCESSED;
+			return;
+		}
 		uint32_t touchaction_idx = ts.menu_mode == true?1:0;
 
 		if (ts.show_debug_info)					// show coordinates for coding purposes
@@ -7075,7 +7113,11 @@ static void UiDriver_HandleKeyboard()
 		AudioManagement_KeyBeep();  // make keyboard beep, if enabled
 
 		bool keyIsProcessed = false;
-		if (ts.keyer_mode.active == true)
+		if (UiV2_IsActive() && ks.button_id != TOUCHSCREEN_ACTIVE)
+		{
+			keyIsProcessed = UiV2_OnKey((uint8_t)ks.button_id, ks.press_hold != 0);
+		}
+		if (keyIsProcessed == false && ts.keyer_mode.active == true)
 		{
 			keyIsProcessed = UiDriver_ProcessKeyActions(&key_sets[2]);
 		}
@@ -7519,7 +7561,7 @@ void UiDriver_TaskHandler_MainTasks()
 				profileTimedEventReset(ProfileAudioInterrupt);
 				char str[20];
 				snprintf(str,20,"L%3u%%",(unsigned int)load);
-				if(ts.show_debug_info)
+				if(ts.show_debug_info && !UiV2_IsActive())
 				{
 					UiLcdHy28_PrintText(ts.Layout->LOAD_X,ts.Layout->LOADANDDEBUG_Y,str,White,Black,0);
 				}
@@ -7527,7 +7569,7 @@ void UiDriver_TaskHandler_MainTasks()
 			}
 			if (UiDriver_TimerExpireAndRewind(SCTimer_RTC,now,100))
 			{
-				if (ts.rtc_present)
+				if (ts.rtc_present && !UiV2_IsActive())
 				{
 					RTC_TimeTypeDef sTime;
 
@@ -7628,11 +7670,14 @@ void UiDriver_TaskHandler_MainTasks()
 				}
 
 //				UiLcdHy28_PrintTextCentered(ts.Layout->DEMOD_MODE_MASK.x - 41,ts.Layout->DEMOD_MODE_MASK.y,ts.Layout->DEMOD_MODE_MASK.w-6,txt,AGC_fg_clr,AGC_bg_clr,0);
-				UiLcdHy28_PrintTextCentered(ts.Layout->AGC_MASK.x,ts.Layout->AGC_MASK.y,ts.Layout->AGC_MASK.w,txt,AGC_fg_clr,AGC_bg_clr,0);
-				// display CW decoder WPM speed
-				if(ts.cw_decoder_enable && ts.dmod_mode == DEMOD_CW)
+				if (!UiV2_IsActive())
 				{
-					CwDecoder_WpmDisplayUpdate(false);
+					UiLcdHy28_PrintTextCentered(ts.Layout->AGC_MASK.x,ts.Layout->AGC_MASK.y,ts.Layout->AGC_MASK.w,txt,AGC_fg_clr,AGC_bg_clr,0);
+					// display CW decoder WPM speed
+					if(ts.cw_decoder_enable && ts.dmod_mode == DEMOD_CW)
+					{
+						CwDecoder_WpmDisplayUpdate(false);
+					}
 				}
 
 			}
@@ -7654,53 +7699,54 @@ void UiDriver_TaskHandler_MainTasks()
 		}
 	}
 
-	/* EA2OY P12-A: cooperative decoder steppers & instrumentation tick */
+	/* EA2OY P12-A/B: cooperative decoder steppers, UI v2 update & instrumentation tick */
 	if (ts.dmod_mode == DEMOD_DIGI)
 	{
 		switch (ts.digital_mode)
 		{
 		case DigitalMode_FT8:
 		case DigitalMode_FT4:
-		{
-			const tsu_proto_t tsu_p = (ts.digital_mode == DigitalMode_FT4) ? TSU_PROTO_FT4 : TSU_PROTO_FT8;
-			const uint64_t utc_ms = Timesync_NowMs();
-			const uint64_t slot_idx = Tsu_SlotIndex(utc_ms, tsu_p);
-			static uint64_t last_slot_idx = UINT64_MAX;
-			if (slot_idx != last_slot_idx)
+			if (!UiV2_OwnsFtxStep())
 			{
-				last_slot_idx = slot_idx;
-				const uint32_t slot_utc_s = (uint32_t)((slot_idx * Tsu_SlotLengthMs(tsu_p)) / 1000ULL);
-				Ftx_SlotStart(slot_utc_s);
-			}
-			if (Ftx_Step(3500u))
-			{
-				ftx_decode_t decs[40];
-				int n = Ftx_Decodes(decs, 40);
-				if (n > 0)
+				const tsu_proto_t tsu_p = (ts.digital_mode == DigitalMode_FT4) ? TSU_PROTO_FT4 : TSU_PROTO_FT8;
+				const uint64_t utc_ms = Timesync_NowMs();
+				const uint64_t slot_idx = Tsu_SlotIndex(utc_ms, tsu_p);
+				static uint64_t last_slot_idx = UINT64_MAX;
+				if (slot_idx != last_slot_idx)
 				{
-					int16_t dts[40];
-					ftx_stats_t st;
-					Ftx_GetStats(&st);
-					for (int i = 0; i < n; i++)
+					last_slot_idx = slot_idx;
+					const uint32_t slot_utc_s = (uint32_t)((slot_idx * Tsu_SlotLengthMs(tsu_p)) / 1000ULL);
+					Ftx_SlotStart(slot_utc_s);
+				}
+				if (Ftx_Step(3500u))
+				{
+					ftx_decode_t decs[40];
+					int n = Ftx_Decodes(decs, 40);
+					if (n > 0)
 					{
-						dts[i] = decs[i].dt_10ms;
+						int16_t dts[40];
+						ftx_stats_t st;
+						Ftx_GetStats(&st);
+						for (int i = 0; i < n; i++)
+						{
+							dts[i] = decs[i].dt_10ms;
+						}
+						Timesync_FeedFtxDt(dts, n, (uint8_t)st.proto);
 					}
-					Timesync_FeedFtxDt(dts, n, (uint8_t)st.proto);
 				}
 			}
 			break;
-		}
 		case DigitalMode_SSTV:
-			Sstv_Step(3000u);
+			if (!UiV2_OwnsDecoderStep()) { Sstv_Step(3000u); }
 			break;
 		case DigitalMode_WEFAX:
-			Wefax_Step(3000u);
+			if (!UiV2_OwnsDecoderStep()) { Wefax_Step(3000u); }
 			break;
 		case DigitalMode_NAVTEX:
-			Navtex_Step(2000u);
+			if (!UiV2_OwnsDecoderStep()) { Navtex_Step(2000u); }
 			break;
 		case DigitalMode_BPSK:
-			PskAfc_Step(2000u);
+			if (!UiV2_OwnsDecoderStep()) { PskAfc_Step(2000u); }
 			break;
 		default:
 			break;
@@ -7708,9 +7754,10 @@ void UiDriver_TaskHandler_MainTasks()
 	}
 	else if (ts.dmod_mode == DEMOD_CW)
 	{
-		Cw2_Step(2000u);
+		if (!UiV2_OwnsDecoderStep()) { Cw2_Step(2000u); }
 	}
 
+	UiV2_Update();
 	Instr_MainLoopTick();
 }
 

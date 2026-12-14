@@ -155,7 +155,7 @@ static void draw_header(QuickMenuMode_t mode, bool force)
         Gfx_Fill(0, QM_HEADER_Y, GFX_SCR_W, QM_HEADER_H - 1, t->panel);
         Gfx_HLine(0, QM_HEADER_Y + QM_HEADER_H - 1, GFX_SCR_W, t->accent);
         int x = 4;
-        x += Widget_PillState(x, 2, QM_HEADER_H - 4, "QUICK", &Gfx_Font10, WPILL_ACCENT, t->panel);
+        x += Widget_PillState(x, 2, QM_HEADER_H - 4, "RAPIDO", &Gfx_Font10, WPILL_ACCENT, t->panel);
         x += 4;
         Widget_PillState(x, 2, QM_HEADER_H - 4, s_mode_names[mode], &Gfx_Font10, WPILL_ON, t->panel);
         s_qm.drawn_mode = mode;
@@ -231,7 +231,7 @@ static void draw_footer(QuickMenuMode_t mode, bool force)
 static void draw_softkeys(void)
 {
     static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "TOGGLE", "-", "+", "MENU", "CLOSE"
+        "CAMB.", "-", "+", "MENU", "SALIR"
     };
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, QM_SOFTKEY_Y, GFX_SCR_W, QM_SOFTKEY_H, t->bg);

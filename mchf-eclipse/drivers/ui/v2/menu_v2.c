@@ -267,7 +267,7 @@ static void rebuild_visible_list(void)
 static void build_breadcrumb(char* out, int cap)
 {
     const char* root = (s_menu.backend.root_title && s_menu.backend.root_title[0])
-                       ? s_menu.backend.root_title : "Menu";
+                       ? s_menu.backend.root_title : "MENU";
     if (s_menu.depth <= 0) {
         copy_str(out, cap, root);
         return;
@@ -493,11 +493,11 @@ static void draw_footer(const MenuV2Entry* sel_entry, bool has_sel, bool force)
     } else if (has_sel && sel_entry->help && sel_entry->help[0]) {
         copy_str(msg, (int)sizeof(msg), sel_entry->help);
     } else if (has_sel && sel_entry->kind == MENUV2_KIND_GROUP) {
-        copy_str(msg, (int)sizeof(msg), "ENC3+ / Tap: Open group   F1: Back");
+        copy_str(msg, (int)sizeof(msg), "ENC3+ / Tocar: Abrir   F1: Atras");
     } else if (has_sel && sel_entry->kind == MENUV2_KIND_INFO) {
-        copy_str(msg, (int)sizeof(msg), "System information (read-only)");
+        copy_str(msg, (int)sizeof(msg), "Info del sistema (solo lectura)");
     } else {
-        copy_str(msg, (int)sizeof(msg), "ENC2: Select  ENC3: Edit  F4: Default");
+        copy_str(msg, (int)sizeof(msg), "ENC2: Elegir  ENC3: Editar  F4: Def.");
     }
 
     if (force) {
@@ -516,7 +516,7 @@ static void draw_footer(const MenuV2Entry* sel_entry, bool has_sel, bool force)
 static void draw_softkeys(const MenuV2Entry* sel_entry, bool has_sel, bool force)
 {
     static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "BACK", "PREV", "NEXT", "DEFAULT", "EXIT"
+        "ATRAS", "ANT.", "SIG.", "DEF.", "SALIR"
     };
     uint8_t st[WIDGET_SOFTKEY_COUNT];
     st[0] = (s_menu.depth > 0) ? WKEY_NORMAL : WKEY_DISABLED;
@@ -678,7 +678,7 @@ static void edit_selected(MenuV2Mode_t mode, int var)
 
     if (mode == MENUV2_MODE_SETDEFAULT) {
         set_item_modified(e.number, false);
-        MenuV2_SetFooterStatus("Restored default", MENUV2_CLR_OK);
+        MenuV2_SetFooterStatus("Valor por defecto", MENUV2_CLR_OK);
     } else if (mode == MENUV2_MODE_CHANGE && strcmp(before, after) != 0) {
         set_item_modified(e.number, true);
         s_menu.has_footer_override = false;
@@ -752,7 +752,7 @@ void MenuV2_Init(const MenuV2Backend* backend)
     s_menu.drawn_scroll_first = -1;
     s_menu.drawn_scroll_count = -1;
     const char* root = (s_menu.backend.root_title && s_menu.backend.root_title[0])
-                       ? s_menu.backend.root_title : "Menu";
+                       ? s_menu.backend.root_title : "MENU";
     copy_str(s_menu.cur_title, (int)sizeof(s_menu.cur_title), root);
     rebuild_visible_list();
 }

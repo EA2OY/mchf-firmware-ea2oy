@@ -1,0 +1,563 @@
+/* EA2OY fork - UHSDR radio/DSP/spectrum bridge for UI v2. GPLv3. */
+#include "uhsdr_board.h"
+#include "ui_v2_radio.h"
+#include "ui_driver.h"
+#include "ui_spectrum.h"
+#include "radio_management.h"
+#include "audio_management.h"
+#include "audio_driver.h"
+#include "audio_filter.h"
+#include "audio_agc.h"
+#include "audio_nr.h"
+#include "cw_gen.h"
+#include "ui_configuration.h"
+#include "ui_menu.h"
+#include "ui_menu_internal.h"
+#include <stdio.h>
+#include <string.h>
+
+extern BandRegs vfo[VFO_MAX];
+extern PowerMeter pwmt;
+extern uint32_t SystemCoreClock;
+
+static uint8_t  s_spec_bins[256];
+static uint16_t s_spec_len = 256u;
+static uint32_t s_spec_seq = 1u;
+static uint32_t s_wfall_seq = 1u;
+
+static struct {
+    uint8_t  valid;
+    uint32_t freq_hz;
+    uint8_t  dmod_mode;
+    uint8_t  digital_mode;
+    uint8_t  digi_lsb;
+    uint16_t filter_path;
+    uint8_t  dsp_mode;
+    uint8_t  dsp_active;
+} s_saved;
+
+static uint8_t s_swr_tx_active = 0u;
+
+uint32_t UiV2Radio_NowUs(void)
+{
+    uint32_t mhz = SystemCoreClock / 1000000u;
+    if (mhz == 0u) {
+        mhz = 168u;
+    }
+    return DWT->CYCCNT / mhz;
+}
+
+void UiV2Radio_SpectrumNotify(uint8_t what)
+{
+    if (what & 1u) {
+        uint16_t len = sd.spec_len;
+        if (len == 0u || len > 256u) {
+            len = 256u;
+        }
+        s_spec_len = len;
+        for (uint16_t i = 0u; i < len; i++) {
+            float v = sd.FFT_Samples[i] * 4.0f;
+            if (v < 0.0f) { v = 0.0f; }
+            if (v > 255.0f) { v = 255.0f; }
+            s_spec_bins[i] = (uint8_t)v;
+        }
+        s_spec_seq++;
+    }
+    if (what & 2u) {
+        s_wfall_seq++;
+    }
+}
+
+void UiV2Radio_GetSpectrum(const uint8_t** bins_out, uint16_t* len_out, uint32_t* seq_out)
+{
+    if (bins_out) { *bins_out = s_spec_bins; }
+    if (len_out)  { *len_out  = s_spec_len; }
+    if (seq_out)  { *seq_out  = s_spec_seq; }
+}
+
+void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t* stride_out,
+                            uint16_t* rows_out, uint16_t* head_out, uint32_t* seq_out)
+{
+    uint16_t rows = (uint16_t)sd.wfall_size;
+    if (rows == 0u) {
+        rows = 56u;
+    }
+    uint16_t head = (uint16_t)((sd.wfall_line > 0u) ? (sd.wfall_line - 1u) : (rows - 1u));
+    if (head >= rows) {
+        head = 0u;
+    }
+    if (ring_out)   { *ring_out   = sd.waterfall; }
+    if (w_out)      { *w_out      = 256u; }
+    if (stride_out) { *stride_out = 256u; }
+    if (rows_out)   { *rows_out   = rows; }
+    if (head_out)   { *head_out   = head; }
+    if (seq_out)    { *seq_out    = s_wfall_seq; }
+}
+
+void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
+{
+    if (!out) { return; }
+    memset(out, 0, sizeof(*out));
+
+    out->freq_hz = df.tune_new;
+    if (ts.band && ts.band->band_mode < MAX_BAND_NUM) {
+        out->vfo_b_freq_hz = vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode].dial_value;
+    }
+    out->tx_freq_hz  = RadioManagement_GetTXDialFrequency();
+    out->active_vfo  = is_vfo_b() ? 1u : 0u;
+    out->split       = is_splitmode() ? 1u : 0u;
+    out->tx_active   = (ts.txrx_mode == TRX_MODE_TX) ? 1u : 0u;
+    out->tune_active = ts.tune ? 1u : 0u;
+
+    out->dmod_mode    = ts.dmod_mode;
+    out->digital_mode = ts.digital_mode;
+    out->digi_lsb     = ts.digi_lsb ? 1u : 0u;
+    out->cw_lsb       = ts.cw_lsb ? 1u : 0u;
+    out->sam_sideband = (uint8_t)ads.sam_sideband;
+
+    out->nr_on        = is_dsp_nr() ? 1u : 0u;
+    out->nr_strength  = ts.dsp.nr_strength;
+    out->nb_on        = (ts.dsp.nb_setting > 0u) ? 1u : 0u;
+    out->nb_setting   = ts.dsp.nb_setting;
+    out->notch_on     = (is_dsp_notch() || is_dsp_mnotch()) ? 1u : 0u;
+    out->agc_mode     = agc_wdsp_conf.mode;
+    out->rf_codec_gain = ts.rf_codec_gain;
+    out->att_on       = (ts.rf_codec_gain < RF_CODEC_GAIN_AUTO) ? 1u : 0u;
+    out->rx_gain_spkr = ts.rx_gain[RX_AUDIO_SPKR].value;
+    out->agc_thresh   = (int16_t)agc_wdsp_conf.thresh;
+    out->rit_hz       = (int16_t)(ts.rit_value * 20);
+
+    out->enc_one_mode     = ts.enc_one_mode;
+    out->enc_two_mode     = ts.enc_two_mode;
+    out->enc_thr_mode     = ts.enc_thr_mode;
+    out->tx_power_level   = ts.power_level;
+    out->tx_audio_source  = ts.tx_audio_source;
+    out->tx_gain          = (ts.tx_audio_source < TX_AUDIO_NUM) ? ts.tx_gain[ts.tx_audio_source] : 0u;
+    out->cw_keyer_speed   = ts.cw_keyer_speed;
+    out->cw_sidetone_freq = (uint16_t)ts.cw_sidetone_freq;
+    out->cw_sidetone_gain = ts.cw_sidetone_gain;
+    out->tx_comp_level    = ts.tx_comp_level;
+    out->cw_decoder_enable = ts.cw_decoder_enable;
+
+    float fwd = swrm.fwd_pwr_avg >= 0.0f ? swrm.fwd_pwr_avg : swrm.fwd_pwr;
+    if (fwd < 0.0f) { fwd = 0.0f; }
+    out->po_mw     = (uint16_t)(fwd * 1000.0f + 0.5f);
+    out->po_max_mw = (uint16_t)((mchf_pa.max_power > 0) ? mchf_pa.max_power : 10000);
+    float vswr = swrm.vswr_dampened >= 1.0f ? swrm.vswr_dampened : swrm.vswr;
+    if (vswr < 1.0f) { vswr = 1.0f; }
+    if (vswr > 9.99f) { vswr = 9.99f; }
+    out->swr_x100 = (uint16_t)(vswr * 100.0f + 0.5f);
+
+    float alc = (1.0f - ads.alc_val) * 100.0f;
+    if (alc < 0.0f) { alc = 0.0f; }
+    if (alc > 100.0f) { alc = 100.0f; }
+    out->alc_pct = (uint8_t)(alc + 0.5f);
+
+    int32_t dbm = (int32_t)sm.dbm;
+    if (dbm < -145) { dbm = -145; }
+    if (dbm > 20) { dbm = 20; }
+    out->s_dbm = (int16_t)dbm;
+    out->s_count = (uint8_t)sm.s_count;
+
+    int32_t sval;
+    if (dbm <= -127) {
+        sval = 0;
+    } else if (dbm <= -73) {
+        sval = ((dbm + 127) * 50) / 54;
+    } else {
+        sval = 50 + ((dbm + 73) * 40) / 40;
+    }
+    if (sval < 0) { sval = 0; }
+    if (sval > 100) { sval = 100; }
+    out->s_val = (uint8_t)sval;
+
+    out->vbat_mv      = (uint16_t)(pwmt.voltage * 10u);
+    out->undervoltage = pwmt.undervoltage_detected ? 1u : 0u;
+    out->inv_scroll   = (ts.flags2 & FLAGS2_UI_INVERSE_SCROLLING) ? 1u : 0u;
+    out->band_swap    = (ts.flags1 & FLAGS1_SWAP_BAND_BTN) ? 1u : 0u;
+
+    const FilterPathDescriptor* path_p = &FilterPathInfo[ts.filter_path];
+    const FilterDescriptor* filt_p = &FilterInfo[path_p->id];
+    out->filter_bw_hz = filt_p->width;
+    snprintf(out->filter_name, sizeof(out->filter_name), "%s", filt_p->name ? filt_p->name : "?");
+
+    uint16_t width  = filt_p->width;
+    uint16_t offset = (path_p->offset != 0u) ? path_p->offset : (uint16_t)(width / 2u);
+    if (RadioManagement_UsesBothSidebands(ts.dmod_mode)) {
+        out->rx_filter_lo_hz = -(int16_t)width;
+        out->rx_filter_hi_hz = (int16_t)width;
+    } else if (RadioManagement_LSBActive(ts.dmod_mode)) {
+        out->rx_filter_lo_hz = -(int16_t)(offset + width / 2u);
+        out->rx_filter_hi_hz = -(int16_t)((int32_t)offset - (int32_t)(width / 2u));
+    } else {
+        out->rx_filter_lo_hz = (int16_t)((int32_t)offset - (int32_t)(width / 2u));
+        out->rx_filter_hi_hz = (int16_t)(offset + width / 2u);
+    }
+}
+
+void UiV2Radio_ToggleSplit(void)
+{
+    if (!ts.vfo_mem_flag && ts.txrx_mode == TRX_MODE_RX) {
+        UiDriver_SetSplitMode(!is_splitmode());
+    }
+}
+
+void UiV2Radio_ToggleVfoAB(void)
+{
+    UiAction_ToggleVfoAB();
+}
+
+void UiV2Radio_CopyVfoAB(void)
+{
+    VfoReg* vfo_store = &vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode];
+    vfo_store->dial_value   = df.tune_new;
+    vfo_store->decod_mode   = ts.dmod_mode;
+    vfo_store->digital_mode = ts.digital_mode;
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
+void UiV2Radio_ToggleTune(void)
+{
+    ts.tune = RadioManagement_Tune(!ts.tune);
+}
+
+void UiV2Radio_NextDemodMode(uint8_t alt)
+{
+    if (!ts.tune && ts.txrx_mode == TRX_MODE_RX) {
+        uint8_t nm = alt ? (uint8_t)RadioManagement_NextAlternativeDemodMode(ts.dmod_mode)
+                         : (uint8_t)RadioManagement_NextNormalDemodMode(ts.dmod_mode);
+        UiDriver_SetDemodMode(nm);
+    }
+}
+
+void UiV2Radio_SetFreqHz(uint32_t freq_hz)
+{
+    if (freq_hz == 0u) { return; }
+    df.tune_new = freq_hz;
+    const BandInfo* b = RadioManagement_GetBand(freq_hz);
+    if (b) {
+        ts.band = b;
+        ts.band_effective = b;
+    }
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
+void UiV2Radio_ApplyPendingFreq(void)
+{
+    if (df.tune_old != df.tune_new) {
+        UiDriver_FrequencyUpdateLOandDisplay(false);
+    }
+}
+
+uint8_t UiV2Radio_IsTxAllowed(uint32_t freq_hz)
+{
+    if (RadioManagement_IsTxDisabled()) {
+        return 0u;
+    }
+    if (RadioManagement_ValidateFrequencyForTX(freq_hz) == OSC_TUNE_IMPOSSIBLE) {
+        return 0u;
+    }
+    return 1u;
+}
+
+void UiV2Radio_TxStart(void)
+{
+    RadioManagement_Request_TxOn();
+}
+
+void UiV2Radio_TxStop(void)
+{
+    RadioManagement_Request_TxOff();
+}
+
+uint8_t UiV2Radio_IsTx(void)
+{
+    return (ts.txrx_mode == TRX_MODE_TX) ? 1u : 0u;
+}
+
+void UiV2Radio_SetTxDrive(uint8_t tx_on, float drive_0_to_1)
+{
+    if (tx_on) {
+        if (RadioManagement_IsTxDisabled()) {
+            return;
+        }
+        if (!s_swr_tx_active) {
+            ts.power_temp = ts.power_level;
+            ts.power_level = PA_LEVEL_MINIMAL;
+            ts.tune = 1u;
+            RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
+            s_swr_tx_active = 1u;
+        }
+        float d = drive_0_to_1;
+        if (d < 0.02f) { d = 0.02f; }
+        if (d > 1.0f)  { d = 1.0f; }
+        float pf = d * (float)TX_POWER_FACTOR_MAX_INTERNAL;
+        if (pf < 0.01f) { pf = 0.01f; }
+        ts.tx_power_factor = pf;
+    } else {
+        if (s_swr_tx_active || ts.tune || ts.txrx_mode == TRX_MODE_TX) {
+            RadioManagement_SwitchTxRx(TRX_MODE_RX, true);
+            ts.tune = 0u;
+            RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_temp);
+            s_swr_tx_active = 0u;
+        }
+    }
+}
+
+uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr)
+{
+    RadioManagement_UpdatePowerAndVSWR();
+    if (out_fwd_w) {
+        *out_fwd_w = (swrm.fwd_pwr >= 0.0f) ? swrm.fwd_pwr : 0.0f;
+    }
+    if (out_swr) {
+        float s = (swrm.vswr >= 1.0f) ? swrm.vswr : 1.0f;
+        *out_swr = s;
+    }
+    return 1u;
+}
+
+void UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz)
+{
+    if (ts.band && !RadioManagement_IsGenericBand(ts.band) && ts.band->size > 0u) {
+        if (min_hz)    { *min_hz = ts.band->tune; }
+        if (max_hz)    { *max_hz = ts.band->tune + ts.band->size; }
+        if (center_hz) { *center_hz = df.tune_new; }
+    } else {
+        if (min_hz)    { *min_hz = 14000000u; }
+        if (max_hz)    { *max_hz = 14350000u; }
+        if (center_hz) { *center_hz = 14175000u; }
+    }
+}
+
+static uint16_t find_wide_digi_filter_path(void)
+{
+    uint16_t fallback = ts.filter_path;
+    for (uint16_t i = 0u; i < AUDIO_FILTER_PATH_NUM; i++) {
+        if ((FilterPathInfo[i].mode & (1u << FILTER_MODE_SSB)) &&
+            FilterPathInfo[i].sample_rate_dec == RX_DECIMATION_RATE_12KHZ) {
+            if (FilterPathInfo[i].id == AUDIO_3P2KHZ) {
+                return i;
+            }
+            if (FilterPathInfo[i].id == AUDIO_2P9KHZ) {
+                fallback = i;
+            }
+        }
+    }
+    return fallback;
+}
+
+static void save_current_radio_state(void)
+{
+    if (s_saved.valid) {
+        return;
+    }
+    s_saved.valid        = 1u;
+    s_saved.freq_hz      = df.tune_new;
+    s_saved.dmod_mode    = ts.dmod_mode;
+    s_saved.digital_mode = ts.digital_mode;
+    s_saved.digi_lsb     = ts.digi_lsb ? 1u : 0u;
+    s_saved.filter_path  = ts.filter_path;
+    s_saved.dsp_mode     = ts.dsp.mode;
+    s_saved.dsp_active   = ts.dsp.active;
+}
+
+void UiV2Radio_SaveAndEnterDigiMode(uint8_t digital_mode, uint32_t freq_hz)
+{
+    save_current_radio_state();
+
+    ts.digi_lsb     = false;
+    ts.digital_mode = digital_mode;
+    RadioManagement_SetDemodMode(DEMOD_DIGI);
+
+    /* Force NR and Notch OFF and select wide 3.2 kHz 12 kHz-decimated filter */
+    ts.dsp.mode   = DSP_SWITCH_OFF;
+    ts.dsp.active &= (uint8_t)~(DSP_NR_ENABLE | DSP_NOTCH_ENABLE | DSP_MNOTCH_ENABLE | DSP_MPEAK_ENABLE);
+    ts.filter_path = find_wide_digi_filter_path();
+    AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+
+    if (freq_hz > 0u) {
+        UiV2Radio_SetFreqHz(freq_hz);
+    }
+}
+
+void UiV2Radio_SaveAndEnterUsbFreq(uint32_t freq_hz)
+{
+    save_current_radio_state();
+
+    ts.digi_lsb = false;
+    RadioManagement_SetDemodMode(DEMOD_USB);
+    ts.dsp.mode   = DSP_SWITCH_OFF;
+    ts.dsp.active &= (uint8_t)~(DSP_NR_ENABLE | DSP_NOTCH_ENABLE | DSP_MNOTCH_ENABLE | DSP_MPEAK_ENABLE);
+    ts.filter_path = find_wide_digi_filter_path();
+    AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+    if (freq_hz > 0u) {
+        UiV2Radio_SetFreqHz(freq_hz);
+    }
+}
+
+void UiV2Radio_SetUsbFreqHz(uint32_t freq_hz)
+{
+    ts.digi_lsb = false;
+    if (ts.dmod_mode != DEMOD_USB) {
+        RadioManagement_SetDemodMode(DEMOD_USB);
+    }
+    if (freq_hz > 0u) {
+        UiV2Radio_SetFreqHz(freq_hz);
+    }
+}
+
+void UiV2Radio_RestoreSavedMode(void)
+{
+    if (!s_saved.valid) {
+        return;
+    }
+    s_saved.valid = 0u;
+
+    if (ts.txrx_mode == TRX_MODE_TX || ts.tune) {
+        RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
+        ts.tune = 0u;
+    }
+    ts.digi_lsb     = s_saved.digi_lsb ? true : false;
+    ts.digital_mode = s_saved.digital_mode;
+    RadioManagement_SetDemodMode(s_saved.dmod_mode);
+
+    ts.filter_path = s_saved.filter_path;
+    ts.dsp.mode    = s_saved.dsp_mode;
+    ts.dsp.active  = s_saved.dsp_active;
+    AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+
+    UiV2Radio_SetFreqHz(s_saved.freq_hz);
+}
+
+void UiV2Radio_AdjustNR(int delta)
+{
+    if (ts.dmod_mode == DEMOD_FM) { return; }
+    if (delta == 0) {
+        if (is_dsp_nr()) {
+            UiDriver_UpdateDSPmode(DSP_SWITCH_OFF);
+        } else {
+            UiDriver_UpdateDSPmode(DSP_SWITCH_NR);
+        }
+        return;
+    }
+    if (!is_dsp_nr()) {
+        UiDriver_UpdateDSPmode(DSP_SWITCH_NR);
+    }
+    int v = (int)ts.dsp.nr_strength + delta * DSP_NR_STRENGTH_STEP;
+    if (v < DSP_NR_STRENGTH_MIN) { v = DSP_NR_STRENGTH_MIN; }
+    if (v > DSP_NR_STRENGTH_MAX) { v = DSP_NR_STRENGTH_MAX; }
+    ts.dsp.nr_strength = (uint8_t)v;
+    nr_params.alpha = 0.799f + ((float32_t)ts.dsp.nr_strength / 1000.0f);
+}
+
+void UiV2Radio_AdjustNB(int delta)
+{
+    if (delta == 0) {
+        ts.dsp.nb_setting = (ts.dsp.nb_setting > 0u) ? 0u : 5u;
+    } else {
+        int v = (int)ts.dsp.nb_setting + delta;
+        if (v < 0) { v = 0; }
+        if (v > MAX_NB_SETTING) { v = MAX_NB_SETTING; }
+        ts.dsp.nb_setting = (uint8_t)v;
+    }
+    if (ts.dsp.nb_setting > 0u) {
+        ts.dsp.active |= DSP_NB_ENABLE;
+    } else {
+        ts.dsp.active &= (uint8_t)~DSP_NB_ENABLE;
+    }
+}
+
+void UiV2Radio_AdjustAGC(int delta)
+{
+    int m = (int)agc_wdsp_conf.mode + ((delta == 0) ? 1 : delta);
+    if (m < 0) { m = 5; }
+    if (m > 5) { m = 0; }
+    agc_wdsp_conf.mode = (uint8_t)m;
+    agc_wdsp_conf.switch_mode = 1u;
+    AudioDriver_AgcWdsp_Set();
+}
+
+void UiV2Radio_AdjustFilter(int delta)
+{
+    if (ts.tune) { return; }
+    uint16_t dir = (delta < 0) ? PATH_DOWN : PATH_UP;
+    uint16_t query = (delta == 0) ? PATH_USE_RULES : (PATH_ALL_APPLICABLE | dir);
+    AudioFilter_NextApplicableFilterPath(query, AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode), ts.filter_path);
+    AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+}
+
+void UiV2Radio_AdjustPower(int delta)
+{
+    int cnt = (int)mchf_power_levelsInfo.count;
+    if (cnt <= 0) { return; }
+    int pl = (int)ts.power_level + ((delta == 0) ? 1 : delta);
+    pl %= cnt;
+    if (pl < 0) { pl += cnt; }
+    RadioManagement_SetPowerLevel(ts.band_effective, (power_level_t)pl);
+}
+
+void UiV2Radio_AdjustAttPre(int delta)
+{
+    if (delta == 0) {
+        ts.rf_codec_gain = (ts.rf_codec_gain < RF_CODEC_GAIN_AUTO) ? RF_CODEC_GAIN_AUTO : 4u;
+    } else {
+        int g = (int)ts.rf_codec_gain + delta;
+        if (g < 0) { g = 0; }
+        if (g > MAX_RF_CODEC_GAIN_VAL) { g = MAX_RF_CODEC_GAIN_VAL; }
+        ts.rf_codec_gain = (uint8_t)g;
+    }
+    RadioManagement_HandleRxIQSignalCodecGain();
+}
+
+void UiV2Radio_AdjustCwWpm(int delta)
+{
+    int wpm = (int)ts.cw_keyer_speed + ((delta == 0) ? 2 : delta);
+    if (wpm < CW_KEYER_SPEED_MIN) { wpm = CW_KEYER_SPEED_MIN; }
+    if (wpm > CW_KEYER_SPEED_MAX) { wpm = CW_KEYER_SPEED_MAX; }
+    ts.cw_keyer_speed = (uint8_t)wpm;
+    CwGen_SetSpeed();
+}
+
+void UiV2Radio_AdjustCwDecoder(int delta)
+{
+    (void)delta;
+    ts.cw_decoder_enable = ts.cw_decoder_enable ? 0u : 1u;
+}
+
+void UiV2Radio_AdjustCwSidetone(int delta)
+{
+    int hz = (int)ts.cw_sidetone_freq + ((delta == 0) ? 50 : delta * 25);
+    if (hz < CW_SIDETONE_FREQ_MIN) { hz = CW_SIDETONE_FREQ_MIN; }
+    if (hz > CW_SIDETONE_FREQ_MAX) { hz = CW_SIDETONE_FREQ_MAX; }
+    ts.cw_sidetone_freq = (uint32_t)hz;
+}
+
+void UiV2Radio_AdjustDigiMode(int delta)
+{
+    static const uint8_t modes[] = { DigitalMode_RTTY, DigitalMode_BPSK, DigitalMode_NAVTEX };
+    int idx = 0;
+    for (int i = 0; i < 3; i++) {
+        if (ts.digital_mode == modes[i]) { idx = i; break; }
+    }
+    idx = (idx + ((delta < 0) ? 2 : 1)) % 3;
+    ts.digital_mode = modes[idx];
+    if (ts.dmod_mode != DEMOD_DIGI) {
+        RadioManagement_SetDemodMode(DEMOD_DIGI);
+    }
+}
+
+void UiV2Radio_PowerString(uint8_t power_level, char* out, int cap)
+{
+    if (!out || cap <= 0) { return; }
+    if (power_level < mchf_power_levelsInfo.count) {
+        UiDriver_Power2String(out, (size_t)cap, (uint32_t)mchf_power_levelsInfo.levels[power_level].mW);
+    } else {
+        snprintf(out, (size_t)cap, "FULL");
+    }
+}
+
+void UiV2Radio_InitMenuV2(void (*on_exit)(void*))
+{
+    UiMenu_InitMenuV2(on_exit);
+}

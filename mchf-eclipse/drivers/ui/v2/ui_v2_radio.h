@@ -1,0 +1,146 @@
+/* EA2OY fork - UHSDR radio/DSP/spectrum bridge for UI v2 (ABI-safe, no bool). GPLv3. */
+#ifndef UI_V2_RADIO_H
+#define UI_V2_RADIO_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct UiV2Radio_Snapshot {
+    uint32_t freq_hz;
+    uint32_t vfo_b_freq_hz;
+    uint32_t tx_freq_hz;
+    uint8_t  active_vfo;       /* 0=A, 1=B */
+    uint8_t  split;
+    uint8_t  tx_active;
+    uint8_t  tune_active;
+
+    uint8_t  dmod_mode;
+    uint8_t  digital_mode;
+    uint8_t  digi_lsb;
+    uint8_t  cw_lsb;
+    uint8_t  sam_sideband;
+
+    uint8_t  nr_on;
+    uint8_t  nr_strength;
+    uint8_t  nb_on;
+    uint8_t  nb_setting;
+    uint8_t  notch_on;
+    uint8_t  agc_mode;
+    uint8_t  att_on;           /* 1 if rf_codec_gain < AUTO */
+    uint8_t  rf_codec_gain;
+    uint8_t  rx_gain_spkr;
+    int16_t  agc_thresh;
+    int16_t  rit_hz;
+
+    uint8_t  enc_one_mode;
+    uint8_t  enc_two_mode;
+    uint8_t  enc_thr_mode;
+    uint8_t  tx_power_level;
+    uint8_t  tx_audio_source;
+    uint8_t  tx_gain;
+    uint8_t  cw_keyer_speed;
+    uint16_t cw_sidetone_freq;
+    uint8_t  cw_sidetone_gain;
+    int16_t  tx_comp_level;
+    uint8_t  cw_decoder_enable;
+
+    uint16_t po_mw;
+    uint16_t po_max_mw;
+    uint16_t swr_x100;
+    uint8_t  alc_pct;
+    uint8_t  s_val;
+    int16_t  s_dbm;
+    uint8_t  s_count;
+
+    uint16_t vbat_mv;
+    uint8_t  undervoltage;
+    uint8_t  inv_scroll;
+    uint8_t  band_swap;
+
+    uint16_t filter_bw_hz;
+    int16_t  rx_filter_lo_hz;
+    int16_t  rx_filter_hi_hz;
+    char     filter_name[10];
+} UiV2Radio_Snapshot;
+
+/* Demod / Digital mode constants matching uhsdr_board.h / radio_management.h */
+enum {
+    UIV2_DEMOD_USB  = 0,
+    UIV2_DEMOD_LSB  = 1,
+    UIV2_DEMOD_CW   = 2,
+    UIV2_DEMOD_AM   = 3,
+    UIV2_DEMOD_SAM  = 4,
+    UIV2_DEMOD_FM   = 5,
+    UIV2_DEMOD_DIGI = 6
+};
+
+enum {
+    UIV2_DIGI_NONE = 0,
+    UIV2_DIGI_RTTY = 1,
+    UIV2_DIGI_BPSK = 2,
+    UIV2_DIGI_FT8  = 3,
+    UIV2_DIGI_FT4  = 4,
+    UIV2_DIGI_SSTV = 5,
+    UIV2_DIGI_WEFAX = 6,
+    UIV2_DIGI_NAVTEX = 7,
+    UIV2_DIGI_WSPR = 8,
+    UIV2_DIGI_BEACON = 9
+};
+
+void     UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out);
+uint32_t UiV2Radio_NowUs(void);
+
+/* Spectrum / Waterfall feeds from sd */
+void UiV2Radio_SpectrumNotify(uint8_t what); /* bit0 = spec, bit1 = wfall */
+void UiV2Radio_GetSpectrum(const uint8_t** bins_out, uint16_t* len_out, uint32_t* seq_out);
+void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t* stride_out,
+                            uint16_t* rows_out, uint16_t* head_out, uint32_t* seq_out);
+
+/* Radio control actions */
+void    UiV2Radio_ToggleSplit(void);
+void    UiV2Radio_ToggleVfoAB(void);
+void    UiV2Radio_CopyVfoAB(void);
+void    UiV2Radio_ToggleTune(void);
+void    UiV2Radio_NextDemodMode(uint8_t alt);
+void    UiV2Radio_SetFreqHz(uint32_t freq_hz);
+void    UiV2Radio_ApplyPendingFreq(void);
+uint8_t UiV2Radio_IsTxAllowed(uint32_t freq_hz);
+void    UiV2Radio_TxStart(void);
+void    UiV2Radio_TxStop(void);
+uint8_t UiV2Radio_IsTx(void);
+
+/* SWR analyzer / T1 coupler hooks */
+void    UiV2Radio_SetTxDrive(uint8_t tx_on, float drive_0_to_1);
+uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr);
+void    UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz);
+
+/* Standard mode save/force/restore */
+void UiV2Radio_SaveAndEnterDigiMode(uint8_t digital_mode, uint32_t freq_hz);
+void UiV2Radio_RestoreSavedMode(void);
+void UiV2Radio_SetUsbFreqHz(uint32_t freq_hz);
+void UiV2Radio_SaveAndEnterUsbFreq(uint32_t freq_hz);
+
+/* Quick Menu radio/DSP controls */
+void UiV2Radio_AdjustNR(int delta);
+void UiV2Radio_AdjustNB(int delta);
+void UiV2Radio_AdjustAGC(int delta);
+void UiV2Radio_AdjustFilter(int delta);
+void UiV2Radio_AdjustPower(int delta);
+void UiV2Radio_AdjustAttPre(int delta);
+void UiV2Radio_AdjustCwWpm(int delta);
+void UiV2Radio_AdjustCwDecoder(int delta);
+void UiV2Radio_AdjustCwSidetone(int delta);
+void UiV2Radio_AdjustDigiMode(int delta);
+void UiV2Radio_PowerString(uint8_t power_level, char* out, int cap);
+
+/* Menu v2 initialization bridge */
+void UiV2Radio_InitMenuV2(void (*on_exit)(void*));
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* UI_V2_RADIO_H */

@@ -47,6 +47,30 @@ void UiLcdHy28_BulkPixel_CloseWrite(void)
     if (win_pos != win_w * win_h) { fprintf(stderr, "sim: window not filled (%d of %d)\n", win_pos, win_w * win_h); }
 }
 
+void GfxLcd_FillRect(int x, int y, int w, int h, uint16_t color)
+{
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + w > SIM_W ? SIM_W : x + w, y1 = y + h > SIM_H ? SIM_H : y + h;
+    if (x1 <= x0 || y1 <= y0) { return; }
+    UiLcdHy28_DrawFullRect((unsigned short)x0, (unsigned short)y0,
+                           (unsigned short)(y1 - y0), (unsigned short)(x1 - x0), color);
+}
+
+void GfxLcd_BlitRect(int x, int y, int w, int h, const uint16_t* pixels)
+{
+    if (w <= 0 || h <= 0 || !pixels) { return; }
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + w > SIM_W ? SIM_W : x + w, y1 = y + h > SIM_H ? SIM_H : y + h;
+    if (x1 <= x0 || y1 <= y0) { return; }
+    UiLcdHy28_BulkPixel_OpenWrite((unsigned short)x0, (unsigned short)(x1 - x0),
+                                  (unsigned short)y0, (unsigned short)(y1 - y0));
+    for (int row = y0; row < y1; row++) {
+        UiLcdHy28_BulkPixel_PutBuffer((uint16_t*)(uintptr_t)(pixels + (row - y) * w + (x0 - x)),
+                                      (uint32_t)(x1 - x0));
+    }
+    UiLcdHy28_BulkPixel_CloseWrite();
+}
+
 int Sim_WritePPM(const char* path)
 {
     FILE* f = fopen(path, "wb");

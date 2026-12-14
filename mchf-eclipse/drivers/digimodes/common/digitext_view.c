@@ -11,6 +11,8 @@
 #include "psk_afc.h"
 #include "../cw2/cw2.h"
 #include "../navtex/navtex.h"
+#include "../../ui/v2/gfx_fonts_gen.h"
+#include "../../ui/v2/widgets.h"
 #include "../../../hardware/uhsdr_keypad.h"
 #include <stdio.h>
 #include <string.h>
@@ -465,7 +467,7 @@ static void draw_text_area(void)
 
 static void draw_softkeys(void)
 {
-    static const char* const labels[5] = { "HOLD", "CLR", "UP", "DN", "EXIT" };
+    static const char* const labels[5] = { "HOLD", "BORRAR", "SUBIR", "BAJAR", "SALIR" };
     const DigiTextView_Theme* th = &V.th;
     Gfx_Fill(0, DTV_KEY_Y - 2, DTV_SCR_W, DTV_KEY_H + 2, th->bg);
 
@@ -482,10 +484,38 @@ static void draw_softkeys(void)
     V.dirty_keys = false;
 }
 
+static bool dtv_on_key(uint8_t key, bool hold);
+
+static bool dtv_on_touch(int x, int y, bool hold)
+{
+    (void)hold;
+    if (y >= DTV_KEY_Y && y < DTV_SCR_H)
+    {
+        static const uint8_t sk_keys[5] = {
+            BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED
+        };
+        int sk = x / (DTV_KEY_W + DTV_KEY_GAP);
+        if (sk >= 0 && sk < 5)
+        {
+            return dtv_on_key(sk_keys[sk], false);
+        }
+    }
+    if (y >= DTV_TEXT_Y && y < DTV_KEY_Y)
+    {
+        int mid = DTV_TEXT_Y + DTV_TEXT_H / 2;
+        DigiTextView_Scroll(y < mid ? 2 : -2);
+        return true;
+    }
+    return false;
+}
+
 /* ------------------------------------------------------------------ Screen callbacks */
 static void dtv_enter(void)
 {
     if (V.count == 0) { DigiTextView_Init(V.mode); }
+    if (!V.font_sm) { V.font_sm = &Gfx_Font10; }
+    if (!V.font_md) { V.font_md = &Gfx_Font12; }
+    Screen_SetTouchHandler(&DigiTextView_Screen, dtv_on_touch);
     DigiTextView_SyncFromDecoders();
     V.active = true;
     V.dirty_all = true;
@@ -537,7 +567,7 @@ static bool dtv_on_key(uint8_t key, bool hold)
         return true;
     case BUTTON_F5_PRESSED:
         if (V.on_exit) { V.on_exit(); }
-        return false;
+        return true;
     default:
         return false;
     }

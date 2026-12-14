@@ -16,4 +16,8 @@ void UiLcdHy28_BulkPixel_CloseWrite(void);
 #include "uhsdr_board.h"
 #include "ui_lcd_hy28.h"
 #endif
+
+/* Bulk pixel LCD bridge (implemented in gfx_lcd_mchf.c on target, lcd_sim.c in GFX_SIM) */
+void GfxLcd_FillRect(int x, int y, int w, int h, uint16_t color);
+void GfxLcd_BlitRect(int x, int y, int w, int h, const uint16_t* pixels);
 #endif

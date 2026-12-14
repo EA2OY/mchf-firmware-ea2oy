@@ -855,7 +855,8 @@ void MainScreen_InitDefaults(MainScreenState* st)
     st->pills[2] = (WPill){ "AGC-M", WPILL_ON };
     st->pills[3] = (WPill){ "NR",   WPILL_OFF };
     st->pills[4] = (WPill){ "NB",   WPILL_OFF };
-    st->npills   = 5;
+    st->pills[5] = (WPill){ "APPS", WPILL_ACCENT };
+    st->npills   = 6;
 
     snprintf(st->clock_str, sizeof st->clock_str, "--:--:--Z");
     snprintf(st->volts_str, sizeof st->volts_str, "13.8V");
@@ -875,7 +876,7 @@ void MainScreen_InitDefaults(MainScreenState* st)
     snprintf(st->softkeys[1], sizeof st->softkeys[1], "SPLIT");
     snprintf(st->softkeys[2], sizeof st->softkeys[2], "VFO A/B");
     snprintf(st->softkeys[3], sizeof st->softkeys[3], "TUNE");
-    snprintf(st->softkeys[4], sizeof st->softkeys[4], "MODE");
+    snprintf(st->softkeys[4], sizeof st->softkeys[4], "MODO+");
 }
 
 MainScreenState* MainScreen_State(void)

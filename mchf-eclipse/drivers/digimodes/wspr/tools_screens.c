@@ -351,17 +351,17 @@ static void swr_draw_header(void)
 {
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, SWR_HDR_Y, GFX_SCR_W, SWR_HDR_H, t->panel);
-    Gfx_Text(6, 2, "SWR ANALYZER", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+    Gfx_Text(6, 2, "ANALIZ. ROE", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
 
-    int px = Gfx_TextWidth("SWR ANALYZER", &Gfx_Font12) + 14;
+    int px = Gfx_TextWidth("ANALIZ. ROE", &Gfx_Font12) + 14;
     px += Widget_PillState(px, 2, 15, T1_BandName(swr_st.t1_band_id), &Gfx_Font10,
                            WPILL_ON, t->panel) + 6;
 
-    const char* st_txt = "IDLE";
+    const char* st_txt = "LISTO";
     uint8_t st_pill = WPILL_OFF;
-    if (swr_st.mode == TOOLS_SWR_SWEEPING)      { st_txt = "SWEEP 1W"; st_pill = WPILL_WARN; }
-    else if (swr_st.mode == TOOLS_SWR_T1_TUNING){ st_txt = "T1 TUNE";  st_pill = WPILL_ACCENT; }
-    else if (swr_st.mode == TOOLS_SWR_DONE)     { st_txt = "READY";    st_pill = WPILL_OK; }
+    if (swr_st.mode == TOOLS_SWR_SWEEPING)      { st_txt = "BARR. 1W"; st_pill = WPILL_WARN; }
+    else if (swr_st.mode == TOOLS_SWR_T1_TUNING){ st_txt = "TUNE T1";  st_pill = WPILL_ACCENT; }
+    else if (swr_st.mode == TOOLS_SWR_DONE)     { st_txt = "OK";       st_pill = WPILL_OK; }
     else if (swr_st.mode == TOOLS_SWR_ABORTED)  { st_txt = "ABORT";    st_pill = WPILL_ALERT; }
 
     int pw = Widget_PillWidth(st_txt, &Gfx_Font10);
@@ -538,7 +538,7 @@ static void swr_draw_graph(void)
 static void swr_draw_keys(void)
 {
     static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "SWEEP", "SPAN", "T1 TUNE", "STOP", "EXIT"
+        "BARRER", "SPAN", "TUNE T1", "PARAR", "SALIR"
     };
     uint8_t mask = 0u;
     if (swr_st.mode == TOOLS_SWR_SWEEPING)  { mask |= (1u << 0); }
@@ -826,14 +826,14 @@ static void prop_draw_header(void)
 {
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, PROP_HDR_Y, GFX_SCR_W, PROP_HDR_H, t->panel);
-    Gfx_Text(6, 2, "FT8 PROP SCANNER", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+    Gfx_Text(6, 2, "PROPAG. FT8", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
 
     char cbuf[16];
-    snprintf(cbuf, sizeof cbuf, "HOP %us", (unsigned)prop_st.countdown_sec);
+    snprintf(cbuf, sizeof cbuf, "SALTO %us", (unsigned)prop_st.countdown_sec);
     int cw = Widget_PillWidth(cbuf, &Gfx_Font10);
     Widget_PillState(GFX_SCR_W - cw - 4, 2, 15, cbuf, &Gfx_Font10, WPILL_OFF, t->panel);
 
-    const char* st_s = prop_st.scanning ? "SCAN" : "PAUSE";
+    const char* st_s = prop_st.scanning ? "ESCAN" : "PAUSA";
     uint8_t st_p     = prop_st.scanning ? WPILL_OK : WPILL_WARN;
     int sw = Widget_PillWidth(st_s, &Gfx_Font10);
     Widget_PillState(GFX_SCR_W - cw - sw - 8, 2, 15, st_s, &Gfx_Font10, st_p, t->panel);
@@ -933,7 +933,7 @@ static void prop_draw_table(void)
 static void prop_draw_keys(void)
 {
     const char* labels[WIDGET_SOFTKEY_COUNT] = {
-        prop_st.scanning ? "PAUSE" : "SCAN", "HOP+", "TUNE", "CLR", "EXIT"
+        prop_st.scanning ? "PAUSA" : "ESCAN.", "SALTO+", "TUNE", "BORRAR", "SALIR"
     };
     uint8_t mask = prop_st.scanning ? (1u << 0) : 0u;
     Widget_SoftKeys(labels, mask, &Gfx_Font10);
@@ -1348,7 +1348,7 @@ static void sb_draw_header(void)
 {
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, SB_HDR_Y, GFX_SCR_W, SB_HDR_H, t->panel);
-    Gfx_Text(6, 2, "SUN & BATTERY", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+    Gfx_Text(6, 2, "SOL Y BAT.", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
 
     tsu_civil_t civ;
     Tsu_MsToCivil(sb_st.utc_ms, &civ);
@@ -1511,7 +1511,7 @@ static void sb_draw_battery(void)
 static void sb_draw_keys(void)
 {
     static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "GRID", "ALM -", "ALM +", "RST MIN", "EXIT"
+        "GRID", "ALM -", "ALM +", "RST MIN", "SALIR"
     };
     Widget_SoftKeys(labels, 0u, &Gfx_Font10);
 }
