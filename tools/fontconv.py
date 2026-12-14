@@ -112,23 +112,25 @@ def parse_digit_font(txt):
 
 # --------------------------------------------------------------------------- resampling
 
-def weights(src_n, dst_n):
+def weights(src_n, dst_n, shift=0.0):
     """Per output sample: list of (src_index, weight). Box filter down, bilinear up."""
     res = []
     ratio = dst_n / float(src_n)
     for i in range(dst_n):
         if ratio <= 1.0:
-            a, b = i / ratio, (i + 1) / ratio
+            a, b = (i - shift) / ratio, (i + 1 - shift) / ratio
+            a, b = max(a, 0.0), min(b, float(src_n))
             ws = []
             j = int(math.floor(a))
             while j < b and j < src_n:
                 ov = min(b, j + 1) - max(a, j)
                 if ov > 0:
-                    ws.append((j, ov / (b - a)))
+                    ws.append((j, ov))
                 j += 1
-            res.append(ws)
+            tot = sum(w for _, w in ws) or 1.0
+            res.append([(j, w / tot) for j, w in ws])
         else:
-            p = (i + 0.5) / ratio - 0.5
+            p = (i + 0.5 - shift) / ratio - 0.5
             j = int(math.floor(p))
             f = p - j
             j0, j1 = max(0, min(src_n - 1, j)), max(0, min(src_n - 1, j + 1))
@@ -136,9 +138,9 @@ def weights(src_n, dst_n):
     return res
 
 
-def resample(img, dw, dh):
+def resample(img, dw, dh, yshift=0.0):
     sh, sw = len(img), len(img[0])
-    wy = weights(sh, dh)
+    wy = weights(sh, dh, yshift)
     tmp = [[sum(img[j][x] * w for j, w in ws) for x in range(sw)] for ws in wy]
     wx = weights(sw, dw)
     return [[sum(row[j] * w for j, w in ws) for ws in wx] for row in tmp]
@@ -206,6 +208,9 @@ def build_from_bitmap(ident, glyphs, tgt_h, gap, space_frac, gain, blur, base_ch
     # baseline from the bottom of the reference capital
     ref = glyphs[ord(base_char)]
     bottom = max(r for r in range(src_h) if any(v > 0.5 for v in ref[r]))
+    # shift the vertical sampling phase so the source baseline lands on a whole output row
+    # (keeps '.' and letter bottoms crisp instead of straddling two rows)
+    yshift = round((bottom + 1) * s) - (bottom + 1) * s
     f = Font(ident, tgt_h, int(round((bottom + 1) * s)), TEXT_FIRST, TEXT_LAST)
     for ch in range(TEXT_FIRST, TEXT_LAST + 1):
         rows = glyphs.get(ch)
@@ -215,10 +220,18 @@ def build_from_bitmap(ident, glyphs, tgt_h, gap, space_frac, gain, blur, base_ch
         if span is None:
             f.glyphs[ch] = (0, int(round(len(rows[0]) * s * space_frac)), None)
             continue
+        if ch == 0x2E:
+            # '.' is a 2x2 source dot: after scaling it would smear into a comma-like tick,
+            # so draw a crisp solid square sitting on the baseline instead
+            d = max(2, int(round(2.5 * s)))
+            base = f.baseline
+            sq = [[15 if (base - d <= y < base) else 0 for _ in range(d)] for y in range(tgt_h)]
+            f.glyphs[ch] = (0, d + gap + 1, sq)
+            continue
         c0, c1 = span
         sub = [r[c0:c1 + 1] for r in rows]
         tw = max(1, int(round(len(sub[0]) * s)))
-        img = resample(sub, tw, tgt_h)
+        img = resample(sub, tw, tgt_h, yshift)
         img = blur_h(img, blur)
         f.glyphs[ch] = (-1, tw + gap, quant(img, gain))
     return f
@@ -262,11 +275,14 @@ def build_vfo(ident, digits, tgt_h, gain):
 def ttf_fonts(args):
     try:
         from PIL import Image, ImageDraw, ImageFont   # noqa: F401  (lazy on purpose)
-    except ImportError:
+    except ImportError:   # also raised when sys.modules['PIL'] is None
         sys.exit("error: --from-ttf needs Pillow (pip install pillow), which is not available. "
                  "Use --from-uhsdr for the interim fonts.")
     if not args.ttf:
         sys.exit("error: --from-ttf needs --ttf FILE.ttf (proportional text font)")
+    for p in (args.ttf, args.vfo_ttf):
+        if p and not os.path.isfile(p):
+            sys.exit("error: font file not found: %s" % p)
     fonts = []
 
     def raster(path, size, ch):

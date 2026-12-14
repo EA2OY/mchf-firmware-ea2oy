@@ -224,7 +224,18 @@ int Gfx_Text(int x, int y, const char* s, const GfxFont* f, uint16_t fg, uint16_
     if (align == GFX_ALIGN_CENTER) { x0 = x - tw / 2; }
     else if (align == GFX_ALIGN_RIGHT) { x0 = x - tw; }
     /* glyph bitmaps may overhang the advance box by their bearings: widen the field */
-    draw_run(x0 - 1, y, tw + 2, 1, s, f, fg, bg);
+    int lo = 0, hi = 0, pen = 0;
+    for (const char* p = s; *p; p++) {
+        const GfxGlyph* g = glyph_of(f, (unsigned char)*p);
+        if (!g) { continue; }
+        if (g->w) {
+            if (pen + g->xoff < lo) { lo = pen + g->xoff; }
+            if (pen + g->xoff + g->w > hi) { hi = pen + g->xoff + g->w; }
+        }
+        pen += g->adv;
+    }
+    if (hi < tw) { hi = tw; }
+    draw_run(x0 + lo, y, hi - lo, -lo, s, f, fg, bg);
     return tw;
 }
 

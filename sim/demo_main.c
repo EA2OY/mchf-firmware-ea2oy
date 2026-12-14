@@ -38,11 +38,8 @@ static void specimen(void)
     }
     Gfx_Text(4, y, "Gfx_FontVfo32", &Gfx_Font10, t->accent, t->bg, GFX_ALIGN_LEFT);
     y += 12;
-    Gfx_Text(4, y, "14.074.000", &Gfx_FontVfo32, t->text, t->bg, GFX_ALIGN_LEFT);
-    Gfx_Text(4, y + 34, "-7.050:12", &Gfx_FontVfo32, t->warn, t->bg, GFX_ALIGN_LEFT);
-    /* clipping tests: partially off-screen text */
-    Gfx_Text(-10, 226, "clipped-left text", &Gfx_Font12, t->text, t->bg, GFX_ALIGN_LEFT);
-    Gfx_Text(330, 226, "right-aligned clipped", &Gfx_Font12, t->text, t->bg, GFX_ALIGN_RIGHT);
+    Gfx_Text(4, y, "14.074", &Gfx_FontVfo32, t->text, t->bg, GFX_ALIGN_LEFT);
+    Gfx_Text(180, y, "-7.05:12", &Gfx_FontVfo32, t->warn, t->bg, GFX_ALIGN_LEFT);
 }
 
 static void main_screen(void)
@@ -114,9 +111,12 @@ static void aa_test(void)
         Gfx_RRectAA(10 + r * 34, 10, 30, 30, r, t->accent, t->bg);
         Gfx_RRect(10 + r * 34, 50, 30, 30, r, t->accent);
     }
+    /* clipping tests: partially off-screen text */
+    Gfx_Text(-10, 120, "clipped-left text", &Gfx_Font12, t->text, t->bg, GFX_ALIGN_LEFT);
+    Gfx_Text(330, 140, "right-aligned clipped", &Gfx_Font12, t->text, t->bg, GFX_ALIGN_RIGHT);
     static const uint16_t blit[16 * 8] = { 0xF800, 0x07E0, 0x001F, 0xFFFF };
-    Gfx_Blit(300, 100, 16, 8, blit);
-    Gfx_Blit(-4, 100, 16, 8, blit);
+    Gfx_Blit(300, 170, 16, 8, blit);
+    Gfx_Blit(-4, 170, 16, 8, blit);
 }
 
 int main(int argc, char** argv)

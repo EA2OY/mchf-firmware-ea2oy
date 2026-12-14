@@ -4,6 +4,7 @@
 #include "lcd_sim.h"
 #include "gfx.h"
 #include "gfx_font.h"
+#include "gfx_icon.h"
 #include "gfx_theme.h"
 #include "gfx_fonts_gen.h"
 #include "widgets.h"
@@ -77,6 +78,17 @@ int main(void)
     CHECK(Sim_PixelsWritten() < 100u * 20u / 2u);
     CHECK(Sim_PixelsWritten() > 0);
 
+    /* icon: 3x3, centre fully opaque, stays inside its rect */
+    {
+        static const uint8_t icd[] = { 0x00, 0x00, 0x0F, 0xF0, 0x00, 0x00 };   /* rows of (3+1)/2 = 2 bytes */
+        static const GfxIcon ic = { 3, 3, icd };
+        Sim_Clear(0x0000);
+        Gfx_Icon(10, 10, &ic, 0xFFFF, 0x0000);
+        CHECK(Sim_Framebuffer()[11 * SIM_W + 11] == 0xFFFF);
+        CHECK(diff_outside(0x0000, 10, 10, 3, 3) == 0);
+        Gfx_Icon(-1, -1, &ic, 0xFFFF, 0x0000);   /* clipped */
+        Gfx_Icon(319, 239, &ic, 0xFFFF, 0x0000);
+    }
     printf(fails ? "%d FAILED\n" : "ALL PASSED\n", fails);
     return fails != 0;
 }
