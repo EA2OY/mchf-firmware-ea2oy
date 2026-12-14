@@ -173,6 +173,20 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
     out->s_val = (uint8_t)sval;
 
     out->vbat_mv      = (uint16_t)(pwmt.voltage * 10u);
+
+    /* Scope geometry: FFT data is centred on the LO, i.e. the RX carrier sits at
+     * sd.rx_carrier_pos (offset by the IF translation when magnify == 0). */
+    {
+        const float hzpp = sd.hz_per_pixel;
+        const int   sw   = (sd.Slayout != NULL && sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
+        if (hzpp > 0.0f) {
+            float off_px = sd.rx_carrier_pos + 0.5f - (float)sw * 0.5f;   /* carrier offset from centre */
+            int32_t center = (int32_t)RadioManagement_GetRXDialFrequency() - (int32_t)(off_px * hzpp);
+            out->spec_center_hz = (center > 0) ? (uint32_t)center : 0u;
+            out->spec_span_hz   = (uint32_t)(hzpp * (float)sw + 0.5f);
+        }
+        out->spec_magnify = sd.magnify;
+    }
     out->undervoltage = pwmt.undervoltage_detected ? 1u : 0u;
     out->inv_scroll   = (ts.flags2 & FLAGS2_UI_INVERSE_SCROLLING) ? 1u : 0u;
     out->band_swap    = (ts.flags1 & FLAGS1_SWAP_BAND_BTN) ? 1u : 0u;
@@ -725,4 +739,28 @@ void UiV2Radio_SetUiTheme(uint8_t theme_idx)
 void UiV2Radio_RebootNoSave(void)
 {
     Board_Reboot();
+}
+
+/* ================================================================ EA2OY Beta 2: scope touch */
+
+void UiV2Radio_TouchTune(int col, int ncols)
+{
+    if (ncols <= 0 || sd.Slayout == NULL) {
+        return;
+    }
+    if (col < 0) { col = 0; }
+    if (col >= ncols) { col = ncols - 1; }
+    const int sw = (sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
+    /* map v2 column to the native scope coordinate system, then reuse the native action */
+    ts.tp->hr_x = (int16_t)(sd.Slayout->scope.x + (col * sw + ncols / 2) / ncols);
+    UiAction_ChangeFrequencyByTouch();
+}
+
+void UiV2Radio_ZoomStep(int dir)
+{
+    if (dir < 0) {
+        UiAction_ChangeSpectrumZoomLevelDown();
+    } else {
+        UiAction_ChangeSpectrumZoomLevelUp();
+    }
 }

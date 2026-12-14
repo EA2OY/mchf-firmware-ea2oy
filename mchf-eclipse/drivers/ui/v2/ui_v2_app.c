@@ -2326,9 +2326,14 @@ static void main_cb_meter_touch(bool hold)
 
 static void main_cb_spectrum_touch(int x, int y, uint32_t freq_hz, bool hold)
 {
-    (void)x; (void)y; (void)hold;
-    uint32_t rounded = ((freq_hz + 250u) / 500u) * 500u;
-    UiV2Radio_SetFreqHz(rounded);
+    (void)y; (void)freq_hz;
+    if (hold) {
+        /* long press on scope/waterfall: next zoom level (native magnify, wraps) */
+        UiV2Radio_ZoomStep(+1);
+        MainScreen_Invalidate();
+        return;
+    }
+    UiV2Radio_TouchTune(x - MAINSCR_SPEC_X, MAINSCR_SPEC_W);
 }
 
 static void main_cb_enc_touch(int idx, bool hold)
@@ -2365,6 +2370,8 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     ms->rit_hz          = s->rit_hz;
     ms->rx_filter_lo_hz = s->rx_filter_lo_hz;
     ms->rx_filter_hi_hz = s->rx_filter_hi_hz;
+    ms->spec_center_hz  = s->spec_center_hz;
+    ms->spec_span_hz    = s->spec_span_hz;
 
     ms->pills[0] = (WPill){ demod_pill_text(s), WPILL_ACCENT };
     ms->pills[1] = (WPill){ s->filter_name, WPILL_ON };

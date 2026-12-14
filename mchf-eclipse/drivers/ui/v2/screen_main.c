@@ -41,7 +41,7 @@ enum { ENC1 = 0, ENC2 = 1, ENC3 = 2, ENCFREQ = 3 };
 #define H_ENC        20
 #define Y_SOFTKEY    WIDGET_SOFTKEY_Y /* 220..240 */
 
-#define X_SPEC       2
+#define X_SPEC       MAINSCR_SPEC_X
 #define W_SPEC       MAINSCR_SPEC_W   /* 316 */
 
 static MainScreenState     cur_state;

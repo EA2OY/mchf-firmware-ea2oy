@@ -8,6 +8,7 @@
 #include "widgets.h"
 
 #define MAINSCR_SPEC_W        316
+#define MAINSCR_SPEC_X        2
 #define MAINSCR_SPEC_H        56
 #define MAINSCR_WFALL_H       56
 #define MAINSCR_MAX_PILLS     6

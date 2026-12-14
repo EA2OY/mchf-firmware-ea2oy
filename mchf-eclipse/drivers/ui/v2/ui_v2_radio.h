@@ -64,7 +64,18 @@ typedef struct UiV2Radio_Snapshot {
     int16_t  rx_filter_lo_hz;
     int16_t  rx_filter_hi_hz;
     char     filter_name[10];
+
+    /* EA2OY Beta 2: real scope geometry (LO-centred, IF offset + zoom aware) */
+    uint32_t spec_center_hz;
+    uint32_t spec_span_hz;
+    uint8_t  spec_magnify;
 } UiV2Radio_Snapshot;
+
+/* Tune by touching the scope/waterfall: col in [0, ncols) across the v2 scope width.
+ * Uses the native UHSDR logic (zoom-dependent step, AM 5 kHz, CW/digi marker offset, freq lock). */
+void UiV2Radio_TouchTune(int col, int ncols);
+/* Cycle scope zoom (native magnify levels). */
+void UiV2Radio_ZoomStep(int dir);
 
 /* Demod / Digital mode constants matching uhsdr_board.h / radio_management.h */
 enum {
