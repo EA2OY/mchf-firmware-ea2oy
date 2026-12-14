@@ -2272,8 +2272,9 @@ static void main_cb_softkey(int idx, bool hold)
         if (hold) { UiV2Radio_CopyVfoAB(); }
         else      { UiV2Radio_ToggleVfoAB(); }
         break;
-    case 3: /* F4: TUNE */
-        if (UiV2Radio_IsT1Enabled()) { main_t1_toggle(); }
+    case 3: /* F4: TUNE (long = native F5-hold: TX disable toggle) */
+        if (hold) { UiV2Radio_ToggleTxDisable(); }
+        else if (UiV2Radio_IsT1Enabled()) { main_t1_toggle(); }
         else                         { UiV2Radio_ToggleTune(); }
         break;
     case 4: /* F5: short = MODO+, long = APPS */
@@ -2345,7 +2346,10 @@ static void main_cb_band_select(int band_id)
 
 static void main_cb_clock_touch(bool hold)
 {
-    (void)hold;
+    if (hold) {
+        UiV2Radio_SaveConfig();   /* native F1-hold: save configuration (result shown as a message) */
+        return;
+    }
     s_pending_app = PEND_NONE;
     Wizard_Open();
     Screen_Switch(&TimesyncWizard_Screen);
@@ -2418,6 +2422,7 @@ typedef struct {
     char     dsp[8];
     uint32_t step;
     uint8_t  lock, split, vfo, meter, dmod, digi, band, agc, nb, att, tx_dis;
+    char     tx_src[5];
 } OsdPrev;
 static OsdPrev s_op;
 
@@ -2469,6 +2474,7 @@ static void osd_store(const UiV2Radio_Snapshot* s)
     p->meter = s->tx_meter_mode; p->dmod = s->dmod_mode; p->digi = s->digital_mode;
     p->band = s->band_mode; p->agc = s->agc_mode; p->nb = s->nb_on; p->att = s->att_on;
     p->tx_dis = s->tx_disabled;
+    snprintf(p->tx_src, sizeof p->tx_src, "%s", s->tx_src);
     p->tx_or_tune = (uint8_t)((s->tx_active || s->tune_active) ? 1u : 0u);
 }
 
@@ -2510,6 +2516,7 @@ static void osd_track(const UiV2Radio_Snapshot* s, MainScreenState* ms, uint32_t
     if (strcmp(s->dsp_text, p->dsp) != 0)       { Osd_Show("DSP", s->dsp_text, -1, now); }
     if (s->nb_on != p->nb)                      { Osd_Show("NOISE BLANKER", s->nb_on ? "ON" : "OFF", -1, now); }
     if (s->att_on != p->att)                    { Osd_Show("RF ATT", s->att_on ? "ON" : "OFF", -1, now); }
+    if (strcmp(s->tx_src, p->tx_src) != 0)      { Osd_Show("TX INPUT", s->tx_src, -1, now); }
     if (s->tx_disabled != p->tx_dis)            { Osd_Show("TX", s->tx_disabled ? "DISABLED" : "ENABLED", -1, now); }
     if (s->split != p->split)                   { Osd_Show("SPLIT", s->split ? "ON" : "OFF", -1, now); }
     if (s->active_vfo != p->vfo)                { Osd_Show("VFO", s->active_vfo ? "B" : "A", -1, now); }

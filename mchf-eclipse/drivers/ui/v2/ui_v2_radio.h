@@ -153,6 +153,8 @@ uint32_t    UiV2Radio_NowMs(void);                      /* HAL tick, monotonic m
 uint32_t    UiV2Radio_DecoderText(char* out, int cap);  /* native decoder text line; returns change counter */
 void        UiV2Radio_PowerLevelUp(void);               /* native UiAction_ChangePowerLevel */
 void        UiV2Radio_EncoderKey(uint8_t enc, uint8_t hold);   /* native M1/M2/M3 press / hold */
+void        UiV2Radio_SaveConfig(void);                 /* native UiAction_SaveConfigurationToMemory */
+void        UiV2Radio_ToggleTxDisable(void);            /* native UiAction_ToggleTxDisable */
 void        UiV2Radio_MeterNext(void);                  /* native UiAction_ChangeLowerMeterUp */
 /* Band selector data (native band table / band_enabled[]). idx order = native band_mode id. */
 int         UiV2Radio_BandCount(void);

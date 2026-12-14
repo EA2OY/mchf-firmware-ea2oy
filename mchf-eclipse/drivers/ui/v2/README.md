@@ -59,3 +59,13 @@ Both write `gfx_fonts_gen.c/.h` next to this file. Keep total font flash <= 40 K
 `sh sim/build_sim.sh` builds `sim/` with MSVC (`tools/hostcc.bat`), renders the demo screens
 and writes 2x scaled PNGs to `sim/out/`. `sim/lcd_sim.c` implements the `UiLcdHy28_*` subset
 into a 320x240 RGB565 buffer and reports writes outside the window.
+
+## Beta 2 additions
+
+| File | Purpose |
+|------|---------|
+| `osd.h/.c` | Icom-style value popup / message box over the top of the scope (`Osd_Show`, `Osd_ShowMsg`, timing + redraw events, no radio access) |
+| `band_sel.h/.c` | Touch band selector grid (replaces the native band virtual keypad under v2) |
+| `KEYMAP_BETA2.md` | Audit of every native main-screen key / touch action and what v2 shows |
+
+`sh sim/build_b2.sh before|after` renders the real `screen_main.c` (mock state) into `sim/out/b2_*.png`.

@@ -358,6 +358,16 @@ void UiV2Radio_EncoderKey(uint8_t enc, uint8_t hold)
     UiAction_EncoderKey(enc, hold != 0u);
 }
 
+void UiV2Radio_SaveConfig(void)
+{
+    UiAction_SaveConfigurationToMemory();
+}
+
+void UiV2Radio_ToggleTxDisable(void)
+{
+    UiAction_ToggleTxDisable();
+}
+
 void UiV2Radio_MeterNext(void)
 {
     UiAction_ChangeLowerMeterUp();

@@ -6455,7 +6455,7 @@ void UiAction_ChangeBandUpOrDown()
 	UiDriver_HandleBandButtons(BUTTON_BNDP);
 }
 
-static void UiAction_SaveConfigurationToMemory()
+void UiAction_SaveConfigurationToMemory()
 {
 	if(ts.txrx_mode == TRX_MODE_RX)	 				// only allow EEPROM write in receive mode
 	{
@@ -6615,7 +6615,7 @@ static void UiAction_ChangeBacklightBrightness()
 	incr_wrap_uint8(&ts.lcd_backlight_brightness,LCD_DIMMING_LEVEL_MIN,LCD_DIMMING_LEVEL_MAX);
 }
 
-static void UiAction_ToggleTxDisable()
+void UiAction_ToggleTxDisable()
 {
 	if(ts.txrx_mode == TRX_MODE_RX)			// do NOT allow mode change in TUNE mode or transmit mode
 	{
