@@ -1839,7 +1839,9 @@ void UiSpectrum_Redraw()
             if(ts.waterfall.speed > 0)  // is it time to update the scan, or is this scope to be disabled?
             {
                 //ts.waterfall.scheduler = (ts.waterfall.speed)*(sd.doubleWaterfallLine?50:25); // we need to use half the speed if in double line drawing mode
-            	ts.waterfall.scheduler = (ts.waterfall.speed)*(10*(sd.repeatWaterfallLine)); // we need to use half the speed if in double line drawing mode
+            	// FENIX: repeatWaterfallLine is 0 under v2 (one line per frame); never let the scheduler be 0,
+            	// that made the waterfall run on every main loop pass
+            	ts.waterfall.scheduler = (ts.waterfall.speed)*(10*(sd.repeatWaterfallLine ? sd.repeatWaterfallLine : 1)); // we need to use half the speed if in double line drawing mode
                 sd.RedrawType|=Redraw_WATERFALL;
             }
         }
