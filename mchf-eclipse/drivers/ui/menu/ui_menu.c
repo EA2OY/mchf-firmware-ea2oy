@@ -114,6 +114,7 @@ void float2fixedstr(char* buf, int maxchar, float32_t f, uint16_t digitsBefore, 
 #include "tools_screens.h"
 #include "qso_log.h"
 #include "log_usb.h"
+#include "scope_clean.h"
 #ifdef bool
 #undef bool
 #endif
@@ -4476,6 +4477,36 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             txt_ptr = tnames[idx];
             break;
         }
+
+        case MENU_EA2OY_SCOPE_CLEAN:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_scope_clean, 0, 2, 1, 1);
+            txt_ptr = ScopeClean_ModeName(ts.ea2oy_scope_clean);
+            break;
+
+        case MENU_EA2OY_SCOPE_CAL:
+            if (mode == MENU_PROCESS_VALUE_CHANGE && var != 0 && ts.txrx_mode == TRX_MODE_RX &&
+                ScopeClean_CalState() != SCOPE_CAL_RUNNING)
+            {
+                ScopeClean_StartCalibration();
+                ts.ea2oy_scope_clean = SCOPE_CLEAN_CAL;
+            }
+            switch (ScopeClean_CalState())
+            {
+            case SCOPE_CAL_RUNNING: txt_ptr = "Midiendo..."; clr = Yellow; break;
+            case SCOPE_CAL_FAILED:  txt_ptr = "Error";       clr = Red;    break;
+            default:
+                if (ScopeClean_HasProfile())
+                {
+                    snprintf(options, 32, "OK %u bins", (unsigned)ScopeClean_CalSpurs());
+                    clr = Green;
+                }
+                else
+                {
+                    txt_ptr = "Pulsar";
+                }
+                break;
+            }
+            break;
 
         case MENU_EA2OY_BAT_ALARM:
             var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_bat_alarm, 0, 21, 6, 1);

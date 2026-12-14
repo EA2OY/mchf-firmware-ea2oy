@@ -70,6 +70,7 @@
 #include "ui_v2_app.h"
 #include "ui_v2_radio.h"
 #include "splash.h"
+#include "scope_clean.h"
 #ifdef bool
 #undef bool   /* splash.h pulls <stdbool.h>; UHSDR uses its own bool type */
 #endif
@@ -410,6 +411,7 @@ int mchfMain(void)
     (void)Timesync_LoadEstimate();
     qsolog_is_tx = ea2oy_qsolog_is_tx;
     (void)Log_Init();
+    ScopeClean_Init();   /* FENIX: load the scope background profile (uses the EEPROM shim) */
 
     // init mchf_touchscreen to see if it is present
     // we don't care about the screen being reverse or not

@@ -616,7 +616,8 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_EA2OY_T1_WATTS                       433     // 0=0.5W, 1=1.0W, 2=1.5W, 3=2.0W
 #define EEPROM_EA2OY_UI_THEME                       434     // 0=Dark, 1=HighContrast, 2=NightRed
 #define EEPROM_EA2OY_BAT_ALARM                      435     // 0=Off, 1..21 = 10.5..12.5V (default 6=11.0V)
-#define EEPROM_FIRST_UNUSED                         436		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_EA2OY_SCOPE_CLEAN                    436     // 0=Off, 1=Auto, 2=Calibrated
+#define EEPROM_FIRST_UNUSED                         437		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)
 

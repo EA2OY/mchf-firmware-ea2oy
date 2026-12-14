@@ -329,6 +329,8 @@ enum
     MENU_EA2OY_LOG_EXPORT,
     MENU_EA2OY_CFG_BACKUP,
     MENU_EA2OY_CFG_RESTORE,
+    MENU_EA2OY_SCOPE_CLEAN,
+    MENU_EA2OY_SCOPE_CAL,
     MAX_RADIO_CONFIG_ITEM   // Number of radio configuration menu items - This must ALWAYS remain as the LAST item!
 };
 

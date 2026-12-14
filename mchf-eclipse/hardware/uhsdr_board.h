@@ -709,6 +709,7 @@ typedef struct TransceiverState
     uint8_t ea2oy_t1_watts;  /* 0 = 0.5 W, 1 = 1.0 W, 2 = 1.5 W, 3 = 2.0 W */
     uint8_t ea2oy_ui_theme;  /* 0 = Oscuro, 1 = Alto Contr., 2 = Noct. Rojo */
     uint8_t ea2oy_bat_alarm; /* 0 = Off, 1..21 = 10.5..12.5 V (default 6 = 11.0 V) */
+    uint8_t ea2oy_scope_clean; /* FENIX: 0 = Off, 1 = Auto (centre spike), 2 = Calibrated profile */
 
 } TransceiverState;
 

@@ -30,6 +30,7 @@
 #include "overlay.h"
 #include "ui_v2_radio.h"
 #include "ui_v2_app.h"
+#include "scope_clean.h"
 #ifdef bool
 #undef bool
 #endif
@@ -1404,6 +1405,8 @@ static void UiSpectrum_RedrawSpectrum()
     {
         // Calculate magnitude
         arm_cmplx_mag_f32( sd.FFT_Samples, sd.FFT_MagData ,sd.spec_len);
+        // FENIX: cosmetic centre-spike / fixed-spur suppression (display only)
+        ScopeClean_ApplyMag(sd.FFT_MagData, sd.spec_len, sd.magnify, ts.ea2oy_scope_clean);
         // FIXME:
 
         // just for debugging purposes
@@ -1461,6 +1464,7 @@ static void UiSpectrum_RedrawSpectrum()
             }
         }
 
+        ScopeClean_AfterAverage(sd.FFT_AVGData, sd.spec_len, sd.magnify, ts.txrx_mode == TRX_MODE_TX);
         UiSpectrum_CalculateDBm();
 
         if (is_RedrawActive)
