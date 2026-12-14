@@ -254,9 +254,46 @@ static void fill_encoders(UiV2Radio_Snapshot* o)
     }
 }
 
+/* The native UI always shows two boxes per encoder (AF + lower box, RIT + lower box); v2 shows the one under the
+ * knob large and the other of the pair as a short dimmed text. */
+static void fill_secondary(UiV2Radio_Snapshot* o)
+{
+    char b[16];
+    /* ENC1 */
+    if (ts.enc_one_mode == E1_AUDIO_GAIN) {
+        if (RadioManagement_UsesTxSidetone()) {
+            snprintf(b, sizeof b, "STG%d", (int)ts.cw_sidetone_gain);
+        } else if (ts.tx_comp_level == TX_AUDIO_COMPRESSION_MIN) {
+            snprintf(b, sizeof b, "CMPOFF");
+        } else {
+            snprintf(b, sizeof b, "CMP%d", (int)ts.tx_comp_level);
+        }
+    } else {
+        snprintf(b, sizeof b, "AF%d", (int)ts.rx_gain[RX_AUDIO_SPKR].value);
+    }
+    set_text(o->enc_sec[0], sizeof o->enc_sec[0], b);
+    /* ENC3 */
+    if (ts.enc_thr_mode == E3_RIT) {
+        if (ts.dmod_mode == DEMOD_CW) {
+            snprintf(b, sizeof b, "WPM%d", (int)ts.cw_keyer_speed);
+        } else if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK) {
+            snprintf(b, sizeof b, "PSK%s", psk_speeds[psk_ctrl_config.speed_idx].label);
+        } else if (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ) {
+            snprintf(b, sizeof b, "EXT");
+        } else {
+            snprintf(b, sizeof b, "%s%d", ts.tx_audio_source == TX_AUDIO_MIC ? "MIC" : "LIN",
+                     (int)((ts.tx_audio_source < TX_AUDIO_NUM) ? ts.tx_gain[ts.tx_audio_source] : 0));
+        }
+    } else {
+        snprintf(b, sizeof b, "RIT%+d", (int)(ts.rit_value * 20));
+    }
+    set_text(o->enc_sec[2], sizeof o->enc_sec[2], b);
+}
+
 static void fill_beta2(UiV2Radio_Snapshot* o)
 {
     fill_encoders(o);
+    fill_secondary(o);
 
     /* TX power, native rules of UiDriver_DisplayPowerLevel */
     UiDriver_Power2String(o->power_str, sizeof o->power_str, (uint32_t)ts.power);

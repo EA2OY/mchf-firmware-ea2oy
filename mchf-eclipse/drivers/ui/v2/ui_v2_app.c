@@ -2590,6 +2590,7 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
         snprintf(ms->enc_labels[i], sizeof(ms->enc_labels[i]), "%s", s->enc_label[i]);
         snprintf(ms->enc_values[i], sizeof(ms->enc_values[i]), "%s", s->enc_value[i]);
+        snprintf(ms->enc_sec[i], sizeof(ms->enc_sec[i]), "%s", s->enc_sec[i]);
     }
 
     /* VFO header / frequency extras */

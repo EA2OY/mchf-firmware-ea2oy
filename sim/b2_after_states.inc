@@ -12,6 +12,8 @@ static void after_base(MainScreenState* ms)
     base_state(ms);
     set_enc(ms, 0, "AF", "12"); set_enc(ms, 1, "RF", "30"); set_enc(ms, 2, "RIT", "0");
     ms->enc_active = 0;
+    snprintf(ms->enc_sec[0], sizeof ms->enc_sec[0], "CMP08");
+    snprintf(ms->enc_sec[2], sizeof ms->enc_sec[2], "MIC25");
     snprintf(ms->power_str, sizeof ms->power_str, "5W");
     snprintf(ms->band_name, sizeof ms->band_name, "20m");
     ms->tuning_step_hz = 1000u;
@@ -97,13 +99,22 @@ int main(int argc, char** argv)
     draw();
     save("split_cat_fullpower");
 
+    /* split + TX MIC + LOCK + CAT: the TX (B) frequency must stay visible */
+    after_base(ms);
+    ms->split = true; ms->tx_active = true; ms->freq_lock = 1; ms->power_state = 3;
+    snprintf(ms->power_str, sizeof ms->power_str, "FULL");
+    snprintf(ms->mem_label, sizeof ms->mem_label, "CAT");
+    snprintf(ms->tx_src, sizeof ms->tx_src, "MIC");
+    draw();
+    save("split_tx_lock_cat");
+
     /* decoder strip (RTTY) */
     after_base(ms);
     ms->decoder_active = 1;
-    snprintf(ms->decoder_text, sizeof ms->decoder_text, "CQ CQ DE EA2OY EA2OY PSE K  RYRYRYRY THE QUICK BROWN FOX");
+    snprintf(ms->decoder_text, sizeof ms->decoder_text, "CQ CQ DE EA2OY EA2OY PSE K");
     draw();
     save("decoder_strip");
-    snprintf(ms->decoder_text, sizeof ms->decoder_text, "CQ CQ DE EA2OY EA2OY PSE K  RYRYRYRY THE QUICK BROWN FOX 599");
+    snprintf(ms->decoder_text, sizeof ms->decoder_text, "CQ CQ DE EA2OY EA2OY PSE K RYRY 599");
     Sim_ResetStats(); pump();
     printf("decoder text update: %lu px\n", Sim_PixelsWritten());
 

@@ -197,6 +197,8 @@ static void draw_vfo_header(void)
 
     int x = 4;
     int pw;
+    /* in split the TX (VFO-B) frequency is essential: optional pills must leave room for it */
+    const int reserve = (cur_state.split && cur_state.vfo_b_freq_hz > 0u) ? 50 : 0;
     const char* vfo_lbl = (cur_state.split || cur_state.vfo_b_freq_hz > 0u)
                           ? (cur_state.active_vfo ? "B" : "A")
                           : (cur_state.active_vfo ? "VFO B" : "VFO A");
@@ -240,8 +242,7 @@ static void draw_vfo_header(void)
     if (b) {
         snprintf(btag, sizeof btag, "%s %s", bname, BandPlan_ModeName(bm));
         /* keep room for the VFO-B frequency in split mode: then only the band name */
-        int keep = cur_state.split ? 48 + 36 : 0;
-        if (cur_state.split || x + Widget_PillWidth(btag, &Gfx_Font10) + keep > x_max) {
+        if (cur_state.split || x + Widget_PillWidth(btag, &Gfx_Font10) > x_max) {
             snprintf(btag, sizeof btag, "%s", bname);
         }
     } else {
@@ -256,19 +257,19 @@ static void draw_vfo_header(void)
 
     if (cur_state.freq_lock) {
         pw = Widget_PillWidth("LOCK", &Gfx_Font10);
-        if (x + pw <= x_max) {
+        if (x + pw + reserve <= x_max) {
             x += Widget_PillState(x, Y_VFO + 2, 14, "LOCK", &Gfx_Font10, WPILL_ALERT, t->bg) + 3;
         }
     }
     if (cur_state.split) {
         pw = Widget_PillWidth("SPL", &Gfx_Font10);
-        if (x + pw <= x_max) {
+        if (x + pw + reserve <= x_max) {
             x += Widget_PillState(x, Y_VFO + 2, 14, "SPL", &Gfx_Font10, WPILL_WARN, t->bg) + 3;
         }
     }
     if (cur_state.mem_label[0]) {
         pw = Widget_PillWidth(cur_state.mem_label, &Gfx_Font10);
-        if (x + pw <= x_max) {
+        if (x + pw + reserve <= x_max) {
             x += Widget_PillState(x, Y_VFO + 2, 14, cur_state.mem_label, &Gfx_Font10, WPILL_WARN, t->bg) + 3;
         }
     }
@@ -388,9 +389,10 @@ static void draw_vfo_freq(bool force_clear)
             int lw = Gfx_TextWidth(sl, &Gfx_Font10);
             Gfx_TextFixedField(sub_x, Y_VFO + 20, lw, sl, &Gfx_Font10,
                                cur_state.step_temp ? t->warn : t->text_dim, t->bg, GFX_ALIGN_LEFT);
-            if (cur_state.dyn_tune && lw + 4 + Gfx_TextWidth("DYN", &Gfx_Font10) <= sub_w) {
-                Gfx_TextFixedField(sub_x + lw + 4, Y_VFO + 20, sub_w - lw - 4, "DYN", &Gfx_Font10,
-                                   t->accent, t->bg, GFX_ALIGN_LEFT);
+            const char* tag = cur_state.freq_lock ? "LOCK" : (cur_state.dyn_tune ? "DYN" : "");
+            if (tag[0] && lw + 4 + Gfx_TextWidth(tag, &Gfx_Font10) <= sub_w) {
+                Gfx_TextFixedField(sub_x + lw + 4, Y_VFO + 20, sub_w - lw - 4, tag, &Gfx_Font10,
+                                   cur_state.freq_lock ? t->alert : t->accent, t->bg, GFX_ALIGN_LEFT);
             }
         }
     }
@@ -669,7 +671,6 @@ static void draw_waterfall(void)
 
     if (!cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
         Gfx_Fill(X_SPEC, Y_WFALL, W_SPEC, H_WFALL, t->panel_alt);
-        draw_decoder_strip();
         Gfx_Fill(0, Y_WFALL + H_WFALL, GFX_SCR_W, 1, t->bg);
         return;
     }
@@ -701,7 +702,6 @@ static void draw_waterfall(void)
         Gfx_Blit(X_SPEC, Y_WFALL + r, W_SPEC, 1, row_buf);
     }
     Gfx_Fill(0, Y_WFALL + H_WFALL, GFX_SCR_W, 1, t->bg);
-    draw_decoder_strip();
 }
 
 static void draw_enc_bar(void)
@@ -718,6 +718,14 @@ static void draw_enc_bar(void)
     Gfx_Fill(318, Y_ENC + 1, 2, 18, t->bg);
     Widget_ValueBar(2, Y_ENC + 1, 316, 18, MAINSCR_ENC_COUNT,
                     labs, vals, cur_state.enc_active, &Gfx_Font12);
+    /* secondary (other box of the native pair), right-aligned and dimmed inside each cell */
+    for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+        if (!cur_state.enc_sec[i][0]) { continue; }
+        bool act = (i == cur_state.enc_active);
+        int cx1 = 2 + ((i + 1) * 316) / MAINSCR_ENC_COUNT - (i + 1 < MAINSCR_ENC_COUNT ? 2 : 0);
+        Gfx_Text(cx1 - 4, Y_ENC + 1 + (18 - Gfx_Font10.height) / 2, cur_state.enc_sec[i], &Gfx_Font10,
+                 act ? t->on_accent : t->text_dim, act ? t->accent : t->panel, GFX_ALIGN_RIGHT);
+    }
     Gfx_Fill(0, Y_ENC + 19, GFX_SCR_W, 1, t->bg);
 }
 
@@ -774,6 +782,7 @@ static void main_draw_full(void)
     draw_spectrum();
     draw_bandplan_bar();
     draw_waterfall();
+    draw_decoder_strip();
     draw_enc_bar();
     draw_softkeys(true);
     if (BandSel_IsOpen()) {
@@ -897,6 +906,10 @@ static void main_update(void)
             cur_state.waterfall_ring != drawn_state.waterfall_ring ||
             cur_state.wfall_head != drawn_state.wfall_head) {
             draw_waterfall();
+            /* the strip rows are not touched by the waterfall rows: repaint it only when needed */
+            if (dec_changed || !cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
+                draw_decoder_strip();
+            }
         } else if (cur_state.decoder_active &&
                    strcmp(cur_state.decoder_text, drawn_state.decoder_text) != 0) {
             draw_decoder_strip();
@@ -913,7 +926,8 @@ static void main_update(void)
     /* Encoder bar */
     bool enc_changed = (cur_state.enc_active != drawn_state.enc_active);
     for (int i = 0; i < MAINSCR_ENC_COUNT && !enc_changed; i++) {
-        if (strcmp(cur_state.enc_labels[i], drawn_state.enc_labels[i]) != 0 ||
+        if (strcmp(cur_state.enc_sec[i], drawn_state.enc_sec[i]) != 0 ||
+            strcmp(cur_state.enc_labels[i], drawn_state.enc_labels[i]) != 0 ||
             strcmp(cur_state.enc_values[i], drawn_state.enc_values[i]) != 0) {
             enc_changed = true;
         }

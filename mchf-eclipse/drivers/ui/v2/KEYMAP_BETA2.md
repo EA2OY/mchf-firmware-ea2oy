@@ -10,10 +10,10 @@ raises the value popup (A3); S-meter, clock, voltage and values that flip with P
 | Key | Short press (native) | Hold (native) | What v2 shows / does now |
 |-----|----------------------|---------------|--------------------------|
 | F1 | menu toggle | save configuration | v2 softkey MENU: short = Quick Menu, hold = Menu v2. **Save config moved to a long press on the clock/voltage area** (message "Saving settings ..." via popup). |
-| F2 | lower meter snapshot (`sc.snap`) | next lower meter (SWR/AUDIO/ALC) | v2 softkey SPLIT. Meter selection: touch on the meter (`UiAction_ChangeLowerMeterUp`), highlighted row + popup "TX METER". Screen snapshot (`sc.snap`): not available in v2 (no legacy meter area). |
-| F3 | split / memory-mode toggle | VFO<->memory | v2 softkey VFO A/B (short toggle, hold copy). Split is on F2. Memory mode (`ToggleVfoMem`): **not reachable in v2** (legacy memory mode; "CAT"/"Mnn" label is shown if active). |
-| F4 | VFO A/B toggle | copy VFO A->B | v2 F3 softkey does this; popup "VFO A/B", copy shows message "VFO A -> VFO B" (`UiAction_CopyVfoAB`, previously a hidden 3 s HAL_Delay). |
-| F5 | tune | TX disable | v2 softkey TUNE (T1 aware); **hold = native TX disable toggle** -> power pill grey + popup "TX DISABLED". |
+| F2 | lower meter snapshot (`sc.snap`) | next lower meter (SWR/AUDIO/ALC) | **v2 physical F2 = SPLIT** (short and hold). Meter selection moved to touch on the meter (`UiAction_ChangeLowerMeterUp`): highlighted row + popup "TX METER". Screen snapshot (`sc.snap`): not available in v2. |
+| F3 | split / memory-mode toggle | VFO<->memory | **v2 physical F3 = VFO A/B** (short toggle, hold copy A->B). Split is on v2 F2. Memory mode (`ToggleVfoMem`): **not reachable in v2** (a "CAT"/"Mnn" label is shown if one is active). |
+| F4 | VFO A/B toggle | copy VFO A->B | **v2 physical F4 = TUNE** (T1 aware); hold = native TX-disable toggle (was native F5-hold): power pill grey + popup "TX DISABLED". VFO A/B / copy live on v2 F3: popup "VFO", copy posts "VFO A -> VFO B" (`UiAction_CopyVfoAB`, was a hidden 3 s HAL_Delay). |
+| F5 | tune | TX disable | **v2 physical F5 = MODO+** (next demod mode), hold = APPS launcher. Tune is on v2 F4, TX disable on v2 F4-hold. |
 | G1 | next demod mode | alternative mode | native; mode pill + popup "MODE". |
 | G2 | next DSP mode | DSP on/off | native; NR pill, popup "DSP" (OFF / NR / A-NTC / NR+NTC / M-NTC / PEAK), ENC2 cell. |
 | G3 | next power level | - | native; **power pill in the VFO header** + popup "TX POWER" with bar. |
@@ -29,7 +29,7 @@ raises the value popup (A3); S-meter, clock, voltage and values that flip with P
 
 | Encoder | v2 |
 |---------|----|
-| ENC1 / ENC2 / ENC3 | encoder bar cell = function currently under the knob (`ts.enc_one/two/thr_mode`), native labels and values; the cell used/selected last is highlighted; popup with bar and range. In the native UI the upper box of each pair is always visible; v2 shows one function per encoder (the selected one) - press M1/M2/M3 or touch the cell to cycle. |
+| ENC1 / ENC2 / ENC3 | encoder bar cell = function currently under the knob (`ts.enc_one/two/thr_mode`), native labels and values; the cell used/selected last is highlighted; popup with bar and range. The native UI shows two boxes per encoder (AF + lower box, RIT + lower box); v2 shows the function under the knob large and, for ENC1 and ENC3, the other box of the pair as a short dimmed text at the right of the cell (e.g. `AF 12  CMP08`, `RIT 0  WPM22`). ENC2 shows only the selected function. Press M1/M2/M3 or touch the cell to cycle. |
 | Frequency | big digits + step underline (native `df.tuning_step`). |
 
 ## Touch (v2 layout)

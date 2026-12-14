@@ -77,6 +77,7 @@ typedef struct UiV2Radio_Snapshot {
     int16_t  enc_num[3];
     int16_t  enc_min[3];
     int16_t  enc_max[3];
+    char     enc_sec[3][9];    /* dimmed secondary box of the pair (native lower/upper box), "" = none */
 
     /* TX power (native UiDriver_Power2String of ts.power) */
     char     power_str[6];

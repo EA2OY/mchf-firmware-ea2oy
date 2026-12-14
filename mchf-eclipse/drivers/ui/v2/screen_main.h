@@ -113,6 +113,7 @@ typedef struct MainScreenState {
     /* Encoder bar (y = 200..220) */
     char     enc_labels[MAINSCR_ENC_COUNT][8];
     char     enc_values[MAINSCR_ENC_COUNT][12];
+    char     enc_sec[MAINSCR_ENC_COUNT][9]; /* dimmed secondary value of the encoder pair, "" = none */
     int8_t   enc_active;           /* 0..2 or -1 */
 
     /* Softkeys F1..F5 (y = 220..240) */
