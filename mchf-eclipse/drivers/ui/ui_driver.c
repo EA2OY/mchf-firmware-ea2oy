@@ -63,6 +63,20 @@
 
 #include "audio_convolution.h"
 #include "audio_agc.h"
+#include "instr.h"
+#include "timesync.h"
+#include "timesync_util.h"
+#include "timesync_wizard.h"
+#include "tsig_detect.h"
+#include "ftx.h"
+#include "sstv.h"
+#include "wefax.h"
+#include "navtex.h"
+#include "cw2.h"
+#include "psk_afc.h"
+#ifdef bool
+#undef bool
+#endif
 
 #define SPLIT_ACTIVE_COLOUR         		Yellow      // colour of "SPLIT" indicator when active
 #define SPLIT_INACTIVE_COLOUR           	Grey        // colour of "SPLIT" indicator when NOT active
@@ -1565,6 +1579,27 @@ void UiDriver_DisplayDemodMode()
 			break;
 		case DigitalMode_BPSK:
 			txt = ts.digi_lsb?"PSK-L":"PSK-U";
+			break;
+		case DigitalMode_FT8:
+			txt = "FT8";
+			break;
+		case DigitalMode_FT4:
+			txt = "FT4";
+			break;
+		case DigitalMode_SSTV:
+			txt = "SSTV";
+			break;
+		case DigitalMode_WEFAX:
+			txt = "WFAX";
+			break;
+		case DigitalMode_NAVTEX:
+			txt = "NAVT";
+			break;
+		case DigitalMode_WSPR:
+			txt = "WSPR";
+			break;
+		case DigitalMode_BEACON:
+			txt = "BCN";
 			break;
 		default:
 			txt = ts.digi_lsb?"DI-L":"DI-U";
@@ -4912,6 +4947,11 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 		UiConfiguration_SaveEepromValues();     // save EEPROM values
 	}
 
+	if (ts.txrx_mode == TRX_MODE_RX)
+	{
+		Timesync_SaveEstimate();
+	}
+
 	HAL_Delay(3000);
 }
 
@@ -7365,6 +7405,15 @@ void UiDriver_TaskHandler_MainTasks()
 	CatDriver_HandleProtocol();
 	RadioManagement_TxRxSwitching_Enable();
 
+	if (Wizard_State() == WIZ_RADIO)
+	{
+		Wizard_Tick();
+	}
+	else if (Tsig_Status()->state == TSIG_SEARCHING)
+	{
+		(void)Tsig_Step();
+	}
+
 #ifndef USE_PENDSV_FOR_HIGHPRIO_TASKS
 	UiDriver_TaskHandler_HighPrioTasks();
 #endif
@@ -7604,6 +7653,65 @@ void UiDriver_TaskHandler_MainTasks()
 			drv_state = 0;
 		}
 	}
+
+	/* EA2OY P12-A: cooperative decoder steppers & instrumentation tick */
+	if (ts.dmod_mode == DEMOD_DIGI)
+	{
+		switch (ts.digital_mode)
+		{
+		case DigitalMode_FT8:
+		case DigitalMode_FT4:
+		{
+			const tsu_proto_t tsu_p = (ts.digital_mode == DigitalMode_FT4) ? TSU_PROTO_FT4 : TSU_PROTO_FT8;
+			const uint64_t utc_ms = Timesync_NowMs();
+			const uint64_t slot_idx = Tsu_SlotIndex(utc_ms, tsu_p);
+			static uint64_t last_slot_idx = UINT64_MAX;
+			if (slot_idx != last_slot_idx)
+			{
+				last_slot_idx = slot_idx;
+				const uint32_t slot_utc_s = (uint32_t)((slot_idx * Tsu_SlotLengthMs(tsu_p)) / 1000ULL);
+				Ftx_SlotStart(slot_utc_s);
+			}
+			if (Ftx_Step(3500u))
+			{
+				ftx_decode_t decs[40];
+				int n = Ftx_Decodes(decs, 40);
+				if (n > 0)
+				{
+					int16_t dts[40];
+					ftx_stats_t st;
+					Ftx_GetStats(&st);
+					for (int i = 0; i < n; i++)
+					{
+						dts[i] = decs[i].dt_10ms;
+					}
+					Timesync_FeedFtxDt(dts, n, (uint8_t)st.proto);
+				}
+			}
+			break;
+		}
+		case DigitalMode_SSTV:
+			Sstv_Step(3000u);
+			break;
+		case DigitalMode_WEFAX:
+			Wefax_Step(3000u);
+			break;
+		case DigitalMode_NAVTEX:
+			Navtex_Step(2000u);
+			break;
+		case DigitalMode_BPSK:
+			PskAfc_Step(2000u);
+			break;
+		default:
+			break;
+		}
+	}
+	else if (ts.dmod_mode == DEMOD_CW)
+	{
+		Cw2_Step(2000u);
+	}
+
+	Instr_MainLoopTick();
 }
 
 /*

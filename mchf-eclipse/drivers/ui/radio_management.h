@@ -289,6 +289,13 @@ typedef enum
 #endif
     DigitalMode_RTTY,
     DigitalMode_BPSK,
+    DigitalMode_FT8,
+    DigitalMode_FT4,
+    DigitalMode_SSTV,
+    DigitalMode_WEFAX,
+    DigitalMode_NAVTEX,
+    DigitalMode_WSPR,
+    DigitalMode_BEACON,
     DigitalMode_Num_Modes
 } digital_modes_t;
 
@@ -373,6 +380,7 @@ void RadioManagement_Request_TxOff(void);
 
 bool RadioManagement_SwitchTxRx_Possible(void);
 bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode);
+bool RadioManagement_IsDigiTxMode(void);
 
 inline void RadioManagement_ToggleVfoMem()
 {

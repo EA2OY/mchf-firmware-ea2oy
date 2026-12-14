@@ -27,6 +27,7 @@
 #include "audio_nr.h"
 #include "psk.h"
 #include "uhsdr_math.h"
+#include "overlay.h"
 /*
 #if defined(USE_DISP_480_320) || defined(USE_EXPERIMENTAL_MULTIRES)
 #define USE_DISP_480_320_SPEC
@@ -1745,6 +1746,10 @@ static void UiSpectrum_DrawFrequencyBar()
 
 void UiSpectrum_Redraw()
 {
+    if (Overlay_IsActive())
+    {
+        return;
+    }
     // Only in RX mode and NOT while powering down or in menu mode or if displaying memory information
     if (
             (ts.txrx_mode == TRX_MODE_RX)

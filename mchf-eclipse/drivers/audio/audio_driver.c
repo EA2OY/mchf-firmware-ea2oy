@@ -49,6 +49,17 @@
 #include "fm_subaudible_tone_table.h" // hm.
 #include "uhsdr_math.h"
 #include "tx_processor.h"
+#include "overlay.h"
+#include "ftx.h"
+#include "sstv.h"
+#include "wefax.h"
+#include "navtex.h"
+#include "cw2.h"
+#include "psk_afc.h"
+#include "tsig_detect.h"
+#ifdef bool
+#undef bool
+#endif
 
 // SSB filters - now handled in ui_driver to allow I/Q phase adjustment
 
@@ -2481,6 +2492,35 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
 #endif
     }
 
+    /* EA2OY P12-A: RMS S-meter fallback from 12 kHz filtered pre-AGC audio while overlay owns spectrum */
+    if (Overlay_IsActive() && ts.txrx_mode == TRX_MODE_RX && blockSizeDecim > 0)
+    {
+        static float32_t s_rms_pwr_ema = 0.0f;
+        float32_t sum_sq = 0.0f;
+        for (size_t i = 0; i < blockSizeDecim; i++)
+        {
+            const float32_t s = a_buffer[0][i];
+            sum_sq += s * s;
+        }
+        const float32_t blk_pwr = sum_sq / (float32_t)blockSizeDecim;
+        s_rms_pwr_ema += 0.05f * (blk_pwr - s_rms_pwr_ema);
+
+        const float32_t g = (ads.codec_gain_calc > 1e-6f) ? ads.codec_gain_calc : 1.0f;
+        const float32_t norm_pwr = s_rms_pwr_ema / (g * g);
+        float32_t dbm = -145.0f;
+        if (norm_pwr > 1e-12f)
+        {
+            dbm = 10.0f * log10f(norm_pwr) + (float32_t)ts.dbm_constant - 123.4f;
+            if (dbm < -145.0f)
+            {
+                dbm = -145.0f;
+            }
+        }
+        sm.dbm_cur = dbm;
+        const float32_t bw = FilterInfo[ts.filters_p->id].width;
+        sm.dbmhz_cur = dbm - 10.0f * log10f((bw > 1.0f) ? bw : 1.0f);
+    }
+
     // now process the samples and perform the receiver AGC function
     AudioAgc_RunAgcWdsp(blockSizeDecim, a_buffer, use_stereo);
 
@@ -2538,21 +2578,50 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     // TODO: User needs feedback if the modem is not activated due to wrong decimation rate
     if (sampleRateDecim == 12000)
     {
+        if (dmod_mode == DEMOD_DIGI)
+        {
+            switch (ts.digital_mode)
+            {
 #ifdef USE_RTTY_PROCESSOR
-        if (is_demod_rtty()) // only works when decimation rate is 4 --> sample rate == 12ksps
-        {
-            AudioDriver_RxProcessor_Rtty(a_buffer[0], blockSizeDecim);
-        }
+            case DigitalMode_RTTY:
+                AudioDriver_RxProcessor_Rtty(a_buffer[0], blockSizeDecim);
+                break;
 #endif
-        if (is_demod_psk()) // only works when decimation rate is 4 --> sample rate == 12ksps
-        {
-            AudioDriver_RxProcessor_Bpsk(a_buffer[0], blockSizeDecim);
+            case DigitalMode_BPSK:
+                AudioDriver_RxProcessor_Bpsk(a_buffer[0], blockSizeDecim);
+                PskAfc_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_FT8:
+            case DigitalMode_FT4:
+                Ftx_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_SSTV:
+                Sstv_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_WEFAX:
+                Wefax_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_NAVTEX:
+                Navtex_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            default:
+                break;
+            }
         }
 
         if((dmod_mode == DEMOD_CW || dmod_mode == DEMOD_AM || dmod_mode == DEMOD_SAM))
             // switch to use TUNE HELPER in AM/SAM
         {
             CwDecode_RxProcessor(a_buffer[0], blockSizeDecim);
+            if (dmod_mode == DEMOD_CW)
+            {
+                Cw2_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+            }
+        }
+
+        if (Tsig_Status()->state == TSIG_SEARCHING)
+        {
+            Tsig_FeedBlock12k(a_buffer[0], (uint32_t)blockSizeDecim);
         }
     }
 

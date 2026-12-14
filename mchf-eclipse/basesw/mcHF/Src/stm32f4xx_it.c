@@ -37,7 +37,9 @@
 #include "uhsdr_board.h"
 
 /* USER CODE BEGIN 0 */
-
+#ifndef BOOTLOADER_BUILD
+#include "instr.h"
+#endif
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
@@ -314,7 +316,9 @@ void PendSV_Handler(void)
 {
   /* USER CODE BEGIN PendSV_IRQn 0 */
 #ifndef BOOTLOADER_BUILD
+    Instr_PendSvEnter();
     UiDriver_TaskHandler_HighPrioTasks();
+    Instr_PendSvExit();
 #endif
   /* USER CODE END PendSV_IRQn 0 */
   /* USER CODE BEGIN PendSV_IRQn 1 */

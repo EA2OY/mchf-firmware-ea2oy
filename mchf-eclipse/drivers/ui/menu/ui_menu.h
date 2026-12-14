@@ -63,6 +63,8 @@ enum MENU_INFO_ITEM
     INFO_HWLICENCE,
     INFO_CODEC,
     INFO_CODEC_TWINPEAKS,
+    INFO_INSTR_FIRST,
+    INFO_INSTR_LAST = INFO_INSTR_FIRST + 6,
 };
 
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item);

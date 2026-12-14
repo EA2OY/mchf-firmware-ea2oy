@@ -58,6 +58,17 @@
 //
 
 #include "misc/TestCPlusPlusInterface.h"
+#include "serial_eeprom.h"
+#include "instr.h"
+#include "timesync.h"
+#include "timesync_store.h"
+#include "cw2.h"
+#include "navtex.h"
+#include "psk_afc.h"
+#include "ftx.h"
+#ifdef bool
+#undef bool
+#endif
 
 void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
 {
@@ -71,7 +82,10 @@ void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
             // Call handler
             if (Board_PttDahLinePressed() && RadioManagement_IsTxDisabledBy(TX_DISABLE_RXMODE) == false)
             {  // was PTT line low? Is it not a RX only mode
-                RadioManagement_Request_TxOn();     // yes - ONLY then do we activate PTT!  (e.g. prevent hardware bug from keying PTT!)
+                if (!RadioManagement_IsDigiTxMode() || is_demod_rtty() || is_demod_psk())
+                {
+                    RadioManagement_Request_TxOn();     // yes - ONLY then do we activate PTT!  (e.g. prevent hardware bug from keying PTT!)
+                }
                 if(ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry)
                 {
                     CwGen_DahIRQ();     // Yes - go to CW state machine
@@ -79,7 +93,9 @@ void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
             }
             break;
         case PADDLE_DIT:
-            if((ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry) && Board_DitLinePressed())
+            if((ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry)
+               && (!RadioManagement_IsDigiTxMode() || is_demod_rtty() || is_demod_psk())
+               && Board_DitLinePressed())
             {
                 if (ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT)
                 {
@@ -372,6 +388,13 @@ int mchfMain(void)
 
     ConfigStorage_Init();
 
+    Timesync_Init();
+    if (SerialEEPROM_eepromTypeDescs[ts.ser_eeprom_type].supported)
+    {
+        Tsstore_SetType(ts.ser_eeprom_type);
+    }
+    (void)Timesync_LoadEstimate();
+
     // init mchf_touchscreen to see if it is present
     // we don't care about the screen being reverse or not
     // here, so we simply set reverse to false
@@ -392,6 +415,11 @@ int mchfMain(void)
 #endif
 
 	profileTimedEventInit();
+    Instr_Start();
+    Cw2_Init();
+    Navtex_Init();
+    PskAfc_Init();
+    Ftx_SetRxScale(4.0f);
 
 #ifdef USE_HMC1023
     hmc1023_init();

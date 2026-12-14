@@ -410,6 +410,13 @@ const MenuDescriptor infoGroup[] =
     { MENU_SYSINFO, MENU_INFO, INFO_RTC, NULL,"Real Time Clock", UiMenuDesc("Battery Supported Real Time Clock present?") },
     { MENU_SYSINFO, MENU_INFO, INFO_LICENCE, NULL,"FW license", UiMenuDesc("Display license of firmware") },
     { MENU_SYSINFO, MENU_INFO, INFO_HWLICENCE, NULL,"HW license", UiMenuDesc("Display license of hardware") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST,     NULL,"Heap free", UiMenuDesc("Free malloc chunks plus untouched memory up to the deepest stack use seen") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 1, NULL,"Heap used", UiMenuDesc("Bytes currently allocated with malloc") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 2, NULL,"Stack max", UiMenuDesc("Deepest stack use seen since power on, bytes") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 3, NULL,"Heap/Stack gap min", UiMenuDesc("Smallest distance between heap top and deepest stack use seen: the real safety margin") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 4, NULL,"CPU load", UiMenuDesc("Audio interrupt and PendSV (NR etc.) load of the last second") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 5, NULL,"Main loop", UiMenuDesc("Main loop iterations per second and longest iteration in the last second") },
+    { MENU_SYSINFO, MENU_INFO, INFO_INSTR_FIRST + 6, NULL,"Main loop peak", UiMenuDesc("Longest main loop iteration since power on") },
 
     { MENU_SYSINFO, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
 };

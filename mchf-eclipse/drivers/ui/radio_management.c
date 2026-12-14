@@ -51,6 +51,13 @@
 #include "uhsdr_digi_buffer.h"
 
 #include "audio_nr.h"
+#include "ftx.h"
+#include "wspr.h"
+#include "beacon.h"
+#include "tools_screens.h"
+#ifdef bool
+#undef bool
+#endif
 
 #define SWR_SAMPLES_SKP             1   //5000
 #define SWR_SAMPLES_CNT             5//10
@@ -323,6 +330,13 @@ const digital_mode_desc_t digimodes[DigitalMode_Num_Modes] =
 #endif
     { "RTTY"    , true },
     { "BPSK"    , true },
+    { "FT8"     , true },
+    { "FT4"     , true },
+    { "SSTV"    , true },
+    { "WEFAX"   , true },
+    { "NAVTEX"  , true },
+    { "WSPR"    , true },
+    { "BEACON"  , true },
 };
 
 static void RadioManagement_SetCouplingForFrequency(uint32_t freq);
@@ -599,9 +613,44 @@ bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
 #ifdef USE_RTTY_PROCESSOR
                             || is_demod_rtty()
 #endif
+                            || digital_mode == DigitalMode_FT8
+                            || digital_mode == DigitalMode_FT4
+                            || digital_mode == DigitalMode_WSPR
+                            || digital_mode == DigitalMode_BEACON
                     )
                 )
              );
+}
+
+bool RadioManagement_IsDigiTxMode(void)
+{
+    if (ts.dmod_mode == DEMOD_DIGI)
+    {
+        switch (ts.digital_mode)
+        {
+        case DigitalMode_RTTY:
+        case DigitalMode_BPSK:
+        case DigitalMode_FT8:
+        case DigitalMode_FT4:
+        case DigitalMode_WSPR:
+        case DigitalMode_BEACON:
+            return true;
+        default:
+            break;
+        }
+    }
+    if (Ftx_TxActive() || Wspr_TxActive() || Beacon_Active())
+    {
+        return true;
+    }
+    {
+        const ToolsSwrMode smode = Tools_SwrState()->mode;
+        if (smode == TOOLS_SWR_SWEEPING || smode == TOOLS_SWR_T1_TUNING)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 uint32_t RadioManagement_Dial2TuneFrequency(const uint32_t dial_freq, uint8_t txrx_mode)
 {
@@ -1427,6 +1476,10 @@ void RadioManagement_HandlePttOnOff()
                 RadioManagement_SwitchTxRx(TRX_MODE_TX,false);
             }
 
+            if (RadioManagement_IsDigiTxMode())
+            {
+                ptt_break_timer = PTT_BREAK_IDLE;
+            }
             // if we have a ptt request, all stop requests are cancelled
             ts.tx_stop_req = false;
             // the ptt request has been processed
@@ -1440,7 +1493,7 @@ void RadioManagement_HandlePttOnOff()
         		Psk_Modulator_SetState(PSK_MOD_POSTAMBLE);
         		ts.tx_stop_req = false;
         	}
-        	else if(!(ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry) || ts.tx_stop_req == true)
+        	else if(!(ts.dmod_mode == DEMOD_CW || ts.cw_text_entry || RadioManagement_IsDigiTxMode()) || ts.tx_stop_req == true)
             {
         	    // we get here either if there is an explicit request to stop transmission no matter which mode we are in
         	    // or if the mode relies on us to switch off after PTT has been released (we defines this by exclusion

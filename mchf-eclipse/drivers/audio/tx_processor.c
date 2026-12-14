@@ -30,6 +30,12 @@
 #include "uhsdr_math.h"
 #include "tx_processor.h"
 #include "fm_subaudible_tone_table.h"
+#include "ftx.h"
+#include "wspr.h"
+#include "beacon.h"
+#ifdef bool
+#undef bool
+#endif
 
 
 #define IIR_TX_STATE_ARRAY_SIZE    (IIR_RXAUDIO_BLOCK_SIZE + IIR_RXAUDIO_NUM_STAGES_MAX)
@@ -843,6 +849,18 @@ static bool TxProcessor_Psk(audio_block_t a_block, iq_buffer_t* iq_buf_p, uint16
     return true;
 }
 
+static bool TxProcessor_Digi48k(audio_block_t a_block, iq_buffer_t* iq_buf_p, uint16_t blockSize, int16_t (*gen)(void), bool is_lsb)
+{
+    for (uint16_t idx = 0; idx < blockSize; idx++)
+    {
+        a_block[idx] = (float32_t)gen();
+    }
+    TxProcessor_FilterAudio(true, false, a_block, a_block, blockSize);
+    TxProcessor_SSB(a_block, iq_buf_p, blockSize, 0, is_lsb);
+
+    return true;
+}
+
 /**
  * Generates CW signal. This signal is sideband correct and around center frequency, i.e. no frequency shift is applied.
  * Audio sidetone is stored in a_block
@@ -979,7 +997,35 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             TxProcessor_CwInputForDigitalModes(adb.a_buffer, blockSize);
             iq_gain_comp = 1.0;
             break;
+        case DigitalMode_FT8:
+        case DigitalMode_FT4:
+            signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Ftx_IsrTxSample48k, false);
+            iq_gain_comp = SSB_GAIN_COMP;
+            break;
+        case DigitalMode_WSPR:
+            signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Wspr_IsrTxSample48k, false);
+            iq_gain_comp = SSB_GAIN_COMP;
+            break;
+        case DigitalMode_BEACON:
+            signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Beacon_IsrTxSample48k, false);
+            iq_gain_comp = SSB_GAIN_COMP;
+            break;
         }
+    }
+    else if (Ftx_TxActive())
+    {
+        signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Ftx_IsrTxSample48k, false);
+        iq_gain_comp = SSB_GAIN_COMP;
+    }
+    else if (Wspr_TxActive())
+    {
+        signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Wspr_IsrTxSample48k, false);
+        iq_gain_comp = SSB_GAIN_COMP;
+    }
+    else if (Beacon_Active())
+    {
+        signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Beacon_IsrTxSample48k, false);
+        iq_gain_comp = SSB_GAIN_COMP;
     }
     else if(dmod_mode == DEMOD_CW || ts.cw_text_entry)
     {

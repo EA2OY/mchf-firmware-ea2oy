@@ -19,6 +19,11 @@
 #include "uhsdr_hw_i2s.h"
 
 #include "audio_driver.h"
+#include "instr.h"
+#include "timesync.h"
+#ifdef bool
+#undef bool
+#endif
 
 #ifdef UI_BRD_MCHF
 #include "i2s.h"
@@ -83,7 +88,9 @@ static void MchfHw_Codec_HandleBlock(uint16_t which)
     GPIOE->BSRRL = GPIO_Pin_10;
 #endif
 
+    Instr_IsrEnter();
     ts.audio_int_counter++;   // generating a time base for encoder handling
+    Timesync_IsrFrames(IQ_BLOCK_SIZE);
 
     // Transfer complete interrupt
     // Point to 2nd half of buffers
@@ -108,6 +115,7 @@ static void MchfHw_Codec_HandleBlock(uint16_t which)
 
     // Handle
     AudioDriver_I2SCallback(audio, iq, audioDst, sz);
+    Instr_IsrExit();
 
 #ifdef EXEC_PROFILING
     // Profiling pin (low level)

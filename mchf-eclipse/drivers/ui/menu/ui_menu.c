@@ -17,6 +17,7 @@
 #include <src/uhsdr_version.h>
 #include "uhsdr_board.h"
 #include "ui_menu.h"
+#include "instr.h"
 #include "ui_menu_internal.h"
 #include "ui_configuration.h"
 #include "config_storage.h"
@@ -685,6 +686,15 @@ const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item)
     }
     break;
 #endif
+    case INFO_INSTR_FIRST:
+    case INFO_INSTR_FIRST + 1:
+    case INFO_INSTR_FIRST + 2:
+    case INFO_INSTR_FIRST + 3:
+    case INFO_INSTR_FIRST + 4:
+    case INFO_INSTR_FIRST + 5:
+    case INFO_INSTR_LAST:
+        Instr_FormatLine(info_item - INFO_INSTR_FIRST, out, sizeof(out));
+        break;
     default:
         outs = "NO INFO";
     }

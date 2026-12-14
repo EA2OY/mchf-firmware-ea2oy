@@ -125,6 +125,7 @@ SECTIONS
 	{
 		. = ALIGN(8);
 		*(.co_stack .co_stack.*)
+		. = . + 0x4000;          /* EA2OY P12: reserve 16 KB for main/interrupt stack */
 	} > ram 
 	
 	.ccm (NOLOAD) : {

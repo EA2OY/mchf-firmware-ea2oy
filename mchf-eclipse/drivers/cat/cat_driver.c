@@ -22,6 +22,10 @@
 #include "audio_driver.h"
 #include "radio_management.h"
 #include "config_storage.h"
+#include "timesync.h"
+#ifdef bool
+#undef bool
+#endif
 
 uint8_t limit_4bits(uint32_t in)
 {
@@ -736,6 +740,7 @@ typedef enum
     FT817_READ_RX_STATE = 0xe7,
     FT817_PTT_STATE     = 0xf7,
     FT817_NOOP          = 0xff,
+    FT817_SET_UTC       = 0xa5,
 
     UHSDR_ID            = 0x42, // this command is not known to the FT817 so we can use this to identify a UHSDR
 } Ft817_CatCmd_t;
@@ -1305,6 +1310,15 @@ static void CatDriver_HandleCommands()
             break;
             // default:
             // while (1);
+
+        case FT817_SET_UTC:
+        {
+            const uint32_t u = ((uint32_t)ft817.req[0] << 24) | ((uint32_t)ft817.req[1] << 16)
+                             | ((uint32_t)ft817.req[2] << 8)  |  (uint32_t)ft817.req[3];
+            resp[0] = Timesync_CatSetUnix(u) ? 0x00 : 0xF0;
+            bc = 1;
+            break;
+        }
 
         case UHSDR_ID: /* used to identify the UHSDR EXTEND CAT SUPPORT */
             resp[0] = 'U';

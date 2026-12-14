@@ -188,11 +188,12 @@ enum
 // Spectrum display
 typedef struct SpectrumDisplay
 {
-    // Samples buffer
+    // Samples buffer (contiguous 32 KB region reusable by Overlay_Acquire)
     float32_t   FFT_RingBuffer[FFT_IQ_BUFF_LEN];
     float32_t   FFT_Samples[FFT_IQ_BUFF_LEN];
     float32_t   FFT_MagData[SPEC_BUFF_LEN];
     float32_t   FFT_AVGData[SPEC_BUFF_LEN];     // IIR low-pass filtered FFT buffer data
+    uint8_t     waterfall[(WATERFALL_HEIGHT+10)*256];    // circular buffer used for storing waterfall data - remember to increase this if the waterfall is made larger!
     uint32_t    FFT_frequency; // center frequency of stored FFT
     // scope pixel data
     uint16_t    Old_PosData[SPECTRUM_WIDTH_MAX];
@@ -239,8 +240,6 @@ typedef struct SpectrumDisplay
     uint16_t waterfall_colours[NUMBER_WATERFALL_COLOURS+1];  // palette of colors for waterfall data
     // uint8_t (*waterfall)[SPECTRUM_WIDTH];	//pointer to waterfall memory
     uint8_t repeatWaterfallLine;				//line repeating count for waterfall size grater than number of data lines in waterfall array
-    // uint8_t  waterfall[WATERFALL_MAX_LINES*SPECTRUM_WIDTH];    // circular buffer used for storing waterfall data - remember to increase this if the waterfall is made larger!
-    uint8_t  waterfall[(WATERFALL_HEIGHT+10)*256];    // circular buffer used for storing waterfall data - remember to increase this if the waterfall is made larger!
     uint32_t waterfall_frequencies[(WATERFALL_HEIGHT+10)]; // we reserve hopefully enough frequency stores here. We store for each line in waterfall the center frequency of it.
     //uint8_t wfall_DrawDirection;	//0=upward (water fountain), 1=downward (real waterfall)
     uint32_t wfall_line;        // pointer to current line of waterfall data

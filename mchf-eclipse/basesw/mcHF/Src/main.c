@@ -58,7 +58,9 @@
 #include "fsmc.h"
 
 /* USER CODE BEGIN Includes */
-
+#ifndef BOOTLOADER_BUILD
+#include "instr.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -95,6 +97,8 @@ int main(void)
 #ifdef BOOTLOADER_BUILD
     Bootloader_CheckAndGoForBootTarget();
   //  we need to do this as early as possible
+#else
+  Instr_Init();
 #endif
   /* USER CODE END 1 */
 
