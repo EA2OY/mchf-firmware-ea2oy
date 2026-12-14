@@ -2915,6 +2915,12 @@ static void UiDriver_WaitForButtonPressed(uint32_t button_num)
     }
 }
 
+/* FENIX: power-on safety override for the 96 kHz mode (BAND- held). */
+uint8_t UiDriver_BandMinusHeld(void)
+{
+    return UiDriver_IsButtonPressed(BUTTON_BNDM_PRESSED) ? 1u : 0u;
+}
+
 void UiDriver_KeyboardProcessOldClicks()
 {
     static uchar press_hold_release_delay = 0;

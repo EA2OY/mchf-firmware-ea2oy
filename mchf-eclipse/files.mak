@@ -146,6 +146,7 @@ drivers/audio/codec/codec.c \
 drivers/audio/codec/uhsdr_hw_i2s.c \
 drivers/audio/audio_agc.c \
 drivers/audio/audio_driver.c \
+drivers/audio/iq96.c \
 drivers/audio/audio_filter.c \
 drivers/audio/audio_convolution.c \
 drivers/audio/audio_nr.c \

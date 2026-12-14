@@ -34,6 +34,7 @@
 #include "radio_management.h"
 #include "usbd_audio_if.h"
 #include "ui_spectrum.h"
+#include "iq96.h"
 #include "filters.h"
 #include "uhsdr_hw_i2s.h"
 #include "rtty.h"
@@ -1848,6 +1849,10 @@ static void AudioDriver_SpectrumCopyIqBuffers(iq_buffer_t* iq_puf_b, const size_
 
 static void AudioDriver_SpectrumNoZoomProcessSamples(iq_buffer_t* iq_puf_b, const uint16_t blockSize)
 {
+    if (Iq96_Active())
+    {
+        return;   // FENIX: in 96 kHz mode the x1 scope is fed by AudioDriver_SpectrumFeed96k()
+    }
 
     if(sd.reading_ringbuffer == false && sd.fft_iq_len > 0)
     {
@@ -1868,6 +1873,47 @@ static void AudioDriver_SpectrumNoZoomProcessSamples(iq_buffer_t* iq_puf_b, cons
  * @param iq_buf_p iq data with frequency of interest centered! (after frequency shift) at IQ_SAMEPLE_RATE
  * @param blockSize IQ sample count
  */
+/**
+ * FENIX: feeds the x1 scope with the full 96 kHz IQ stream (raw codec values as float, in place:
+ * scaled to the DSP range and IQ-corrected with the current RX correction, without updating the
+ * automatic correction state). Called from the codec interrupt in 96 kHz mode only.
+ */
+void AudioDriver_SpectrumFeed96k(float32_t* i_buffer, float32_t* q_buffer, uint16_t n)
+{
+    if(sd.reading_ringbuffer == true || sd.fft_iq_len == 0 || sd.magnify != 0)
+    {
+        return;
+    }
+    if (IQ_BIT_SCALE_DOWN != 1.0)
+    {
+        arm_scale_f32 (i_buffer, IQ_BIT_SCALE_DOWN, i_buffer, n);
+        arm_scale_f32 (q_buffer, IQ_BIT_SCALE_DOWN, q_buffer, n);
+    }
+    if(!ts.iq_auto_correction)
+    {
+        arm_scale_f32(i_buffer, ts.rx_adj_gain_var.i, i_buffer, n);
+        arm_scale_f32(q_buffer, ts.rx_adj_gain_var.q, q_buffer, n);
+        AudioDriver_IQPhaseAdjust(ts.txrx_mode, i_buffer, q_buffer, n);
+    }
+    else
+    {
+        for(uint32_t i = 0; i < n; i++)
+        {
+            q_buffer[i] += adb.iq_corr.M_c1 * i_buffer[i];
+        }
+        arm_scale_f32 (i_buffer, adb.iq_corr.M_c2, i_buffer, n);
+    }
+    for(uint32_t k = 0; k < n; k += IQ_BLOCK_SIZE)
+    {
+        iq_buffer_t tmp;
+        const uint32_t cnt = (n - k) < IQ_BLOCK_SIZE ? (n - k) : IQ_BLOCK_SIZE;
+        memcpy(tmp.i_buffer, &i_buffer[k], cnt * sizeof(float32_t));
+        memcpy(tmp.q_buffer, &q_buffer[k], cnt * sizeof(float32_t));
+        AudioDriver_SpectrumCopyIqBuffers(&tmp, cnt);
+    }
+    sd.FFT_frequency = (ts.tune_freq); // spectrum shows all, LO is center frequency
+}
+
 static void AudioDriver_SpectrumZoomProcessSamples(iq_buffer_t* iq_buf_p,  const uint16_t blockSize)
 {
     if(sd.reading_ringbuffer == false && sd.fft_iq_len > 0)

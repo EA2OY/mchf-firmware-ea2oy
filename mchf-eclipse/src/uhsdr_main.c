@@ -71,6 +71,7 @@
 #include "ui_v2_radio.h"
 #include "splash.h"
 #include "scope_clean.h"
+#include "iq96.h"
 #ifdef bool
 #undef bool   /* splash.h pulls <stdbool.h>; UHSDR uses its own bool type */
 #endif
@@ -450,8 +451,16 @@ int mchfMain(void)
     AudioDriver_Init();
     Splash_SetProgress(80, "Audio DSP");
 
-    // Audio Driver Hardware Init
-    ts.codec_present = Codec_Reset(ts.samp_rate) == HAL_OK;
+    // FENIX: optional 96 kHz IQ sampling (scope width). Holding BAND- at power-on forces 48 kHz
+    // and resets the setting, in case 96 kHz misbehaves on this radio.
+    if (UiDriver_BandMinusHeld())
+    {
+        ts.ea2oy_iq96 = 0;
+    }
+    Iq96_SetActive(ts.ea2oy_iq96 != 0);
+
+    // Audio Driver Hardware Init (ts.samp_rate stays 48 kHz: it is the DSP chain rate)
+    ts.codec_present = Codec_Reset(Iq96_Active() ? 96000 : ts.samp_rate) == HAL_OK;
     Splash_SetProgress(92, "Audio codec");
 
     UiDriver_StartupScreen_LogIfProblem(ts.codec_present == false,

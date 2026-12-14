@@ -21,6 +21,7 @@
 #include "audio_driver.h"
 #include "instr.h"
 #include "timesync.h"
+#include "iq96.h"
 #ifdef bool
 #undef bool
 #endif
@@ -64,10 +65,89 @@ typedef
 
 static __UHSDR_DMAMEM I2S_DmaBuffers_t dma;
 
+/* FENIX: 96 kHz mode. The codec/I2S DMA runs on dma96 (64 frames per half-block, interrupt stays at
+ * 1500 Hz); 'dma' above is then only a staging area with the 48 kHz blocks the DSP chain expects,
+ * keeping the same union layout (single codec: audio and IQ share the buffers). */
+typedef struct
+{
+    IqSample_t out[2*IQ96_BLOCK_IN];
+    IqSample_t in[2*IQ96_BLOCK_IN];
+} dma96_buffer_t;
+
+static __UHSDR_DMAMEM dma96_buffer_t dma96;
+static Iq96Decim  s_dec_l, s_dec_r;
+static Iq96Interp s_int_l, s_int_r;
 
 void UhsdrHwI2s_Codec_ClearTxDmaBuffer()
 {
     memset((void*)&dma.iq_buf.out, 0, sizeof(dma.iq_buf.out));
+    if (Iq96_Active())
+    {
+        memset((void*)&dma96.out, 0, sizeof(dma96.out));
+        Iq96_InterpInit(&s_int_l);
+        Iq96_InterpInit(&s_int_r);
+    }
+}
+
+static inline iq_data_t Iq96_ToSample(float v)
+{
+    // saturate: interpolation overshoot must clip cleanly, never wrap around
+    if (v >  2147483520.0f) { v =  2147483520.0f; }
+    if (v < -2147483520.0f) { v = -2147483520.0f; }
+#if defined(USE_32_IQ_BITS)
+    return (iq_data_t)I2S_correctHalfWord((int32_t)v);
+#else
+    return (iq_data_t)(int32_t)v;
+#endif
+}
+
+static inline float Iq96_FromSample(iq_data_t s)
+{
+#if defined(USE_32_IQ_BITS)
+    return (float)I2S_correctHalfWord((int32_t)s);
+#else
+    return (float)s;
+#endif
+}
+
+/* 96 kHz half-block: decimate the input into the 48 kHz staging buffer, feed the scope with the
+ * full-rate data, run the normal DSP callback, interpolate its output back to 96 kHz. */
+static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* iq, AudioSample_t* audioDst, uint16_t offset)
+{
+    const uint16_t off96 = which == 0 ? IQ96_BLOCK_IN : 0;
+    float a[IQ96_BLOCK_IN], b[IQ96_BLOCK_IN], o[IQ96_BLOCK_OUT];
+
+    IqSample_t* src = &dma96.in[off96];
+    for (uint32_t i = 0; i < IQ96_BLOCK_IN; i++)
+    {
+        a[i] = Iq96_FromSample(src[i].l);
+        b[i] = Iq96_FromSample(src[i].r);
+    }
+
+    IqSample_t* stage_in = &dma.iq_buf.in[offset];
+    Iq96_Decimate(&s_dec_l, a, o);
+    for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { stage_in[i].l = Iq96_ToSample(o[i]); }
+    Iq96_Decimate(&s_dec_r, b, o);
+    for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { stage_in[i].r = Iq96_ToSample(o[i]); }
+
+    if (ts.txrx_mode == TRX_MODE_RX)
+    {
+        AudioDriver_SpectrumFeed96k(a, b, IQ96_BLOCK_IN);   // scales + IQ-corrects in place
+    }
+
+    AudioDriver_I2SCallback(audio, iq, audioDst, IQ_BLOCK_SIZE);
+
+    IqSample_t* stage_out = &dma.iq_buf.out[offset];
+    IqSample_t* dst = &dma96.out[off96];
+    for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { o[i] = Iq96_FromSample(stage_out[i].l); }
+    Iq96_Interpolate(&s_int_l, o, a);
+    for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { o[i] = Iq96_FromSample(stage_out[i].r); }
+    Iq96_Interpolate(&s_int_r, o, b);
+    for (uint32_t i = 0; i < IQ96_BLOCK_IN; i++)
+    {
+        dst[i].l = Iq96_ToSample(a[i]);
+        dst[i].r = Iq96_ToSample(b[i]);
+    }
 }
 
 // #define PROFILE_APP
@@ -114,7 +194,14 @@ static void MchfHw_Codec_HandleBlock(uint16_t which)
     AudioSample_t *audioDst = &dma.audio_buf.out[offset];
 
     // Handle
-    AudioDriver_I2SCallback(audio, iq, audioDst, sz);
+    if (Iq96_Active())
+    {
+        Iq96_HandleBlock(which, audio, iq, audioDst, offset);
+    }
+    else
+    {
+        AudioDriver_I2SCallback(audio, iq, audioDst, sz);
+    }
     Instr_IsrExit();
 
 #ifdef EXEC_PROFILING
@@ -184,6 +271,13 @@ static void UhsdrHWI2s_Sai32Bits(SAI_HandleTypeDef* hsai)
 
 static void UhsdrHwI2s_SetBitWidth()
 {
+#if defined(UI_BRD_MCHF)
+    // FENIX: hardware sample rate (the codec is set to the same rate by Codec_Reset)
+    hi2s3.Init.AudioFreq = Iq96_Active() ? I2S_AUDIOFREQ_96K : I2S_AUDIOFREQ_48K;
+    #if !defined(USE_32_IQ_BITS)
+    HAL_I2S_Init(&hi2s3);
+    #endif
+#endif
 #if defined(USE_32_IQ_BITS)
     #if defined(UI_BRD_MCHF)
     hi2s3.Init.DataFormat = I2S_DATAFORMAT_32B;
@@ -211,7 +305,19 @@ void UhsdrHwI2s_Codec_StartDMA()
     UhsdrHwI2s_SetBitWidth();
 
 #ifdef UI_BRD_MCHF
-    HAL_I2SEx_TransmitReceive_DMA(&hi2s3,(uint16_t*)dma.iq_buf.out,(uint16_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/sizeof(dma.iq_buf.in[0].l));
+    if (Iq96_Active())
+    {
+        Iq96_DecimInit(&s_dec_l);
+        Iq96_DecimInit(&s_dec_r);
+        Iq96_InterpInit(&s_int_l);
+        Iq96_InterpInit(&s_int_r);
+        memset((void*)&dma96, 0, sizeof(dma96));
+        HAL_I2SEx_TransmitReceive_DMA(&hi2s3,(uint16_t*)dma96.out,(uint16_t*)dma96.in,sizeof(dma96.in)/sizeof(dma96.in[0].l));
+    }
+    else
+    {
+        HAL_I2SEx_TransmitReceive_DMA(&hi2s3,(uint16_t*)dma.iq_buf.out,(uint16_t*)dma.iq_buf.in,sizeof(dma.iq_buf.in)/sizeof(dma.iq_buf.in[0].l));
+    }
 #endif
 #ifdef UI_BRD_OVI40
     // we clean the buffers since we don't know if we are in a "cleaned" memory segement

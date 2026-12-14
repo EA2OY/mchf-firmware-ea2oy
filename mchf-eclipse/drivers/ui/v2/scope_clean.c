@@ -103,7 +103,7 @@ void ScopeClean_ApplyMag(float* mag, uint16_t len, uint8_t magnify, uint8_t mode
         }
         return;
     }
-    if (magnify == 0u) {
+    if ((magnify & 0x7Fu) == 0u) {   /* key: zoom level, bit 7 = 96 kHz mode */
         apply_auto(mag, len);
     }
 }

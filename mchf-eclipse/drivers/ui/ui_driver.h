@@ -306,4 +306,5 @@ extern PowerMeter				pwmt;
 
 extern const ulong tune_steps[T_STEP_MAX_STEPS];
 
+uint8_t UiDriver_BandMinusHeld(void);   /* FENIX: BAND- held at power-on */
 #endif

@@ -31,6 +31,7 @@
 #include "ui_v2_radio.h"
 #include "ui_v2_app.h"
 #include "scope_clean.h"
+#include "iq96.h"
 #ifdef bool
 #undef bool
 #endif
@@ -247,6 +248,19 @@ static void     UiSpectrum_DrawFrequencyBar();
 static void		UiSpectrum_CalculateDBm();
 
 // FIXME: This is partially application logic and should be moved to UI and/or radio management
+/* FENIX: sample rate of the data the scope shows. 96 kHz only for zoom x1 in 96 kHz mode; the zoom
+ * levels keep working on the 48 kHz DSP stream. Also used by the dBm/S-meter bin calculations. */
+static float32_t UiSpectrum_ScopeRateF(void)
+{
+    return (Iq96_Active() && sd.magnify == 0) ? 96000.0f : IQ_SAMPLE_RATE_F;
+}
+
+/* key for the scope-clean profile: zoom level plus the 96 kHz flag */
+static uint8_t UiSpectrum_CleanKey(void)
+{
+    return (uint8_t)(sd.magnify | (Iq96_Active() ? 0x80u : 0u));
+}
+
 // instead of monitoring change, changes should trigger update of spectrum configuration (from pull to push)
 static void UiSpectrum_UpdateSpectrumPixelParameters()
 {
@@ -263,7 +277,7 @@ static void UiSpectrum_UpdateSpectrumPixelParameters()
     if (sd.magnify != old_magnify || force_update)
     {
         old_magnify = sd.magnify;
-        sd.hz_per_pixel = IQ_SAMPLE_RATE_F/((1 << sd.magnify) * slayout.scope.w);     // magnify mode is on
+        sd.hz_per_pixel = UiSpectrum_ScopeRateF()/((1 << sd.magnify) * slayout.scope.w);     // magnify mode is on
         force_update = true;
     }
 
@@ -1416,7 +1430,7 @@ static void UiSpectrum_RedrawSpectrum()
         // Calculate magnitude
         arm_cmplx_mag_f32( sd.FFT_Samples, sd.FFT_MagData ,sd.spec_len);
         // FENIX: cosmetic centre-spike / fixed-spur suppression (display only)
-        ScopeClean_ApplyMag(sd.FFT_MagData, sd.spec_len, sd.magnify, ts.ea2oy_scope_clean);
+        ScopeClean_ApplyMag(sd.FFT_MagData, sd.spec_len, UiSpectrum_CleanKey(), ts.ea2oy_scope_clean);
         // FIXME:
 
         // just for debugging purposes
@@ -1474,7 +1488,7 @@ static void UiSpectrum_RedrawSpectrum()
             }
         }
 
-        ScopeClean_AfterAverage(sd.FFT_AVGData, sd.spec_len, sd.magnify, ts.txrx_mode == TRX_MODE_TX);
+        ScopeClean_AfterAverage(sd.FFT_AVGData, sd.spec_len, UiSpectrum_CleanKey(), ts.txrx_mode == TRX_MODE_TX);
         UiSpectrum_CalculateDBm();
 
         if (is_RedrawActive)
@@ -2058,7 +2072,7 @@ static void UiSpectrum_CalculateDBm()
         // we have to take into account the magnify mode
         // --> recalculation of bin_BW
         // correct bin bandwidth is determined by the Zoom FFT display setting
-        const float32_t bin_BW = IQ_SAMPLE_RATE_F * 2.0 / (buff_len * (1 << sd.magnify)) ;
+        const float32_t bin_BW = UiSpectrum_ScopeRateF() * 2.0 / (buff_len * (1 << sd.magnify)) ;
 
         float32_t width = FilterInfo[ts.filters_p->id].width;
         float32_t offset = ts.filters_p->offset;
@@ -2104,7 +2118,7 @@ static void UiSpectrum_CalculateDBm()
         // frequency translation off, IF = 0 Hz OR
         // in all magnify cases (2x up to 32x) the posbin is in the centre of the spectrum display
 
-        const int32_t bin_offset = sd.magnify != 0 ? 0 : (- (buff_len_int * AudioDriver_GetTranslateFreq( )) / (2 * IQ_SAMPLE_RATE));
+        const int32_t bin_offset = sd.magnify != 0 ? 0 : (- (buff_len_int * AudioDriver_GetTranslateFreq( )) / (2 * (int32_t)UiSpectrum_ScopeRateF()));
         const int32_t posbin = buff_len_int / 4 + bin_offset;  // right in the middle!
 
 

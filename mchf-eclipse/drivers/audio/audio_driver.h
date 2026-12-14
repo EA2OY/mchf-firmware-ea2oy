@@ -649,6 +649,7 @@ int32_t AudioDriver_GetTranslateFreq(void);
 void AudioDriver_SetSamPllParameters (void);
 
 void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t *audioDst, int16_t size);
+void AudioDriver_SpectrumFeed96k(float32_t* i_buffer, float32_t* q_buffer, uint16_t n);   /* FENIX 96 kHz scope */
 
 
 void AudioDriver_CalcLowShelf(float32_t coeffs[5], float32_t f0, float32_t S, float32_t gain, float32_t FS);
