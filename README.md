@@ -12,6 +12,10 @@
 
 Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitales integrados, reloj y log por software, y soporte nativo del afinador Elecraft T1. Conserva íntegro el modelo de menús, la configuración y la calibración de UHSDR.
 
+### Descargas
+
+Binario compilado Beta 2.3: [Releases → FÉNIX Beta 2.3](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.3) (`fw-mchf.bin`, MD5 `def6e4e3e56706bb0efd1ab100b3900a`). Flasheo manual.
+
 ### Funciones añadidas
 
 **Interfaz (UI v2, estilo Icom, 320×240)**
@@ -61,6 +65,10 @@ Basado en **UHSDR** (Andreas DF8OE y comunidad) y **mcHF** (Chris M0NKA, Clint K
 
 FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated digital modes, software clock and QSO log, plus native Elecraft T1 tuner support. UHSDR's menu model, configuration and calibration are kept intact.
 
+### Downloads
+
+Beta 2.3 compiled binary: [Releases → FÉNIX Beta 2.3](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.3) (`fw-mchf.bin`, MD5 `def6e4e3e56706bb0efd1ab100b3900a`). Manual flashing.
+
 ### Added features
 
 **Interface (UI v2, Icom style, 320×240)**
@@ -101,3 +109,42 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 ### Credits and license
 
 Based on **UHSDR** (Andreas DF8OE and community) and **mcHF** (Chris M0NKA, Clint KA7OEI). Third-party components: ft8_lib (MIT), DejaVu fonts (OFL), cty.dat (AD1C), IARU Region 1 band plan. The firmware is distributed under **GPLv3**.
+
+---
+
+## 🖼️ Galería / Gallery
+
+Capturas del simulador PC (`UHSDR/sim`), 320×240. Las pantallas de FT8/SSTV y el espectro de 96 kHz requieren la radio real; se añadirán cuando se comprueben en ella.
+*Screenshots from the PC simulator (`UHSDR/sim`), 320×240. FT8/SSTV screens and the 96 kHz spectrum need the real radio; they will be added once verified on hardware.*
+
+| Tema oscuro / Dark | Nocturno rojo / Red night |
+|---|---|
+| ![Pantalla principal, tema oscuro / Main screen, dark theme](docs/img/b_main_dark.png) | ![Tema nocturno rojo / Red night theme](docs/img/c_main_night_red.png) |
+
+| Alto contraste / High contrast | Menú técnico / Technical menu |
+|---|---|
+| ![Tema alto contraste / High contrast theme](docs/img/f_main_high_contrast.png) | ![Menú técnico / Technical menu](docs/img/d_menu_dark.png) |
+
+| UI original (antes) / Original UI (before) | UI v2 estilo Icom / Icom-style UI v2 |
+|---|---|
+| ![UI original, comparación / Original UI, comparison](docs/img/b2_before_rx.png) | ![UI v2 estilo Icom / Icom-style UI v2](docs/img/b2_after_rx.png) |
+
+| Selector de banda táctil / Touch band selector | Franja de decodificadores RTTY/PSK/CW / RTTY/PSK/CW decoder strip |
+|---|---|
+| ![Selector de banda táctil / Touch band selector](docs/img/b2_after_band_selector.png) | ![Franja de decodificadores / Decoder strip](docs/img/b2_after_decoder_strip.png) |
+
+| Aviso emergente estilo Icom / Icom-style OSD | Mensaje toast / Toast message |
+|---|---|
+| ![Aviso emergente estilo Icom / Icom-style OSD](docs/img/b2_after_popup_af.png) | ![Mensaje toast / Toast message](docs/img/b2_after_toast_message.png) |
+
+| Split TX, bloqueo y CAT / Split TX, lock and CAT | Encoder NR activo / NR encoder active |
+|---|---|
+| ![Split TX, bloqueo y CAT / Split TX, lock and CAT](docs/img/b2_after_split_tx_lock_cat.png) | ![Encoder NR activo / NR encoder active](docs/img/b2_after_enc_nr_active.png) |
+
+| Medidor ALC en TX / ALC meter in TX | Paso de sintonía y temperatura/TCXO / Tuning step and temperature/TCXO |
+|---|---|
+| ![Medidor ALC en TX / ALC meter in TX](docs/img/b2_after_tx_alc_meter.png) | ![Paso de sintonía y temperatura/TCXO / Tuning step and temperature/TCXO](docs/img/b2_after_step_10hz_temp.png) |
+
+| Splash FÉNIX (frames de la animación) / FÉNIX splash (animation frames) | Splash (estado final) / Splash (final state) |
+|---|---|
+| ![Splash FÉNIX, frames de la animación / FÉNIX splash, animation frames](docs/img/splash_anim_sheet.png) | ![Splash estado final / Splash final state](docs/img/splash_begin_done.png) |
