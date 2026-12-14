@@ -19,6 +19,8 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.4 | `56ba4b94` | Compilada |
 | Beta 2.5 | `8e2d3ab3` | Compilada |
 | Beta 2.6 | `f6e4c595` | Compilada |
+| Beta 2.6.1 | `a7996bbb` | Compilada |
+| Beta 2.7 | ver `git log` | Compilada (modo debug USB) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -81,6 +83,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
 | **Elecraft T1** por el jack KEY (PE1 = DATA, PE0 = TUNE), con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE | B1 (P10) | `digimodes/wspr/elecraft_t1.c`, menú EA2OY | Sin probar en radio |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
+| **Modo debug por USB**: unos 70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio; programa `tools/fenix_dbg.py`. Ver [FENIX-DEBUG.md](FENIX-DEBUG.md) | B2.7 | `drivers/debug/`, `tools/fenix_dbg.py` | Sin probar en radio |
 | Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro | B1 → B2.3 | `ui_menu*.c` | Probado radio (B1) |
 
 ---
@@ -114,6 +117,10 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D24 | 20 huecos de manejadores táctiles (antes 8) | Hay 14 pantallas con manejador; con 8 la principal se quedaba sin hueco y el toque solo pitaba (fallo de la Beta 1 a la 2.3) | Lista dinámica |
 | D25 | La cascada se desplaza con la sintonía guardando la frecuencia central de cada línea (1 KB) en vez de mover los datos | No hay que tocar el búfer nativo de la cascada ni su rutina, y el desplazamiento es exacto al píxel | Dejarla fija como el UHSDR original |
 | D26 | Con la UI v2 el núcleo guarda 56 líneas de cascada, independientemente de su diseño nativo oculto | La v2 dibuja 56 y el diseño nativo de 320×240 solo daba ~37 (franja vacía); el búfer ya tiene sitio para 80 | Escalar las líneas |
+| D27 | Modo debug en el mismo puerto USB del CAT, de texto y con tablas de comandos y variables | Sin drivers ni cables nuevos; un comando o una variable nueva es una línea; vale para una persona o para un script | Puerto USB aparte o protocolo binario |
+| D28 | Caja negra en una sección `.noinit` de la RAM (la CCM la borra el arranque) | Sobrevive a un reinicio por software o por fallo sin escribir la EEPROM; solo se copia a EEPROM tras un fallo real | Escribir siempre en EEPROM |
+| D29 | Un fallo grave (HardFault) reinicia la radio. A partir del 3.º seguido arranca en modo seguro y en el 5.º se para | Antes se quedaba colgada sin dar información. La parada final evita reinicios sin fin | Reiniciar siempre |
+| D30 | Sin código en pantalla para el nivel danger | Decisión del usuario: la radio está siempre en su mesa | Código de 4 cifras |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
@@ -149,4 +156,6 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | 0x1880 | Indicativo y locator (`EOY1`) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`) |
+| 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |
+| 0x1C00–0x1FFF | Historial de la caja negra: 8 fallos o cuelgues de 128 B |
 | 0x2000–0x1FFFF | Log de QSO (anillo) |
