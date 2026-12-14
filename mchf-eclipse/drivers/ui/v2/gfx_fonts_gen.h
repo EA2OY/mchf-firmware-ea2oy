@@ -3,9 +3,9 @@
 #define GFX_FONTS_GEN_H
 #include "gfx_font.h"
 
-extern const GfxFont Gfx_Font10;   /* height 10 px, 2690 bytes of bitmap */
-extern const GfxFont Gfx_Font12;   /* height 12 px, 4200 bytes of bitmap */
-extern const GfxFont Gfx_Font16;   /* height 16 px, 6960 bytes of bitmap */
-extern const GfxFont Gfx_FontVfo32;   /* height 32 px, 3712 bytes of bitmap */
+extern const GfxFont Gfx_Font10;   /* height 13 px, 4836 bytes of bitmap */
+extern const GfxFont Gfx_Font12;   /* height 15 px, 6120 bytes of bitmap */
+extern const GfxFont Gfx_Font16;   /* height 19 px, 9538 bytes of bitmap */
+extern const GfxFont Gfx_FontVfo32;   /* height 38 px, 4104 bytes of bitmap */
 
 #endif
