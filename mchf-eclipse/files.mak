@@ -159,3 +159,9 @@ drivers/audio/rb.c \
 drivers/audio/tx_processor.c \
 drivers/ui/lcd/ui_lcd_layouts.c \
 drivers/ui/ui_vkeybrd.c \
+
+
+# ---- EA2OY fork: every .c in the new module directories is part of the firmware ----
+SRC += $(foreach d,$(EA2OY_DIRS),$(patsubst $(ROOTLOC)/%,%,$(wildcard $(ROOTLOC)/$(d)/*.c)))
+# stricter checks for new code: catch accidental double math on the Cortex-M4F
+$(foreach d,$(EA2OY_DIRS),$(d)/%.o): EXTRA_CFLAGS += -Wdouble-promotion

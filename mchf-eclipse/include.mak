@@ -26,3 +26,20 @@ drivers/usb/device/class/CDC/Inc \
 drivers/usb/host/class/HID/Inc \
 drivers/usb/app \
 
+
+# ---- EA2OY fork: new module directories (sources compiled automatically) ----
+EA2OY_DIRS := \
+drivers/ui/v2 \
+drivers/timesync \
+drivers/digimodes/common \
+drivers/digimodes/ftx \
+drivers/digimodes/sstv \
+drivers/digimodes/wefax \
+drivers/digimodes/navtex \
+drivers/digimodes/cw2 \
+drivers/digimodes/wspr \
+drivers/log \
+drivers/instr \
+drivers/tools
+
+SUBDIRS += $(EA2OY_DIRS)
