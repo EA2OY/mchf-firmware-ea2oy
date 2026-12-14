@@ -13,6 +13,7 @@
  ************************************************************************************/
 
 // Common
+#include "dbg.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -1100,6 +1101,7 @@ static void UiLcdHy28_SetActiveWindow(uint16_t XLeft, uint16_t XRight, uint16_t 
 
 static void UiLcdHy28_BulkWrite(uint16_t* pixel, uint32_t len)
 {
+    if (g_dbg_lcd_spy) { Dbg_LcdSpyPixels(pixel, len); }   /* FENIX debug screenshot */
 
 // if we are not using SPI DMA, we send the data as it comes
 // if we are using SPI DMA, we do this only if we are NOT using SPI
@@ -1150,6 +1152,7 @@ static void UiLcdHy28_FinishWaitBulkWrite()
 
 static void UiLcdHy28_OpenBulkWrite(ushort x, ushort width, ushort y, ushort height)
 {
+    if (g_dbg_lcd_spy) { Dbg_LcdSpyWindow(x, width, y, height); }
     UiLcdHy28_FinishWaitBulkWrite();
     UiLcdHy28_SetActiveWindow(x, x + width - 1, y, y + height - 1);
     UiLcdHy28_SetCursorA(x, y);
@@ -1540,6 +1543,11 @@ void UiLcdHy28_DrawBottomButton(ushort Xpos, ushort Ypos, ushort Height, ushort 
 
 static void UiLcdHy28_BulkWriteColor(uint16_t Color, uint32_t len)
 {
+#ifdef USE_SPI_DMA
+    if (g_dbg_lcd_spy && !UiLcdHy28_SpiDisplayUsed()) { Dbg_LcdSpyColor(Color, len); }
+#else
+    if (g_dbg_lcd_spy) { Dbg_LcdSpyColor(Color, len); }
+#endif
 
 #ifdef USE_SPI_DMA
     if(UiLcdHy28_SpiDisplayUsed())

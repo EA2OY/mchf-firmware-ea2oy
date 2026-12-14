@@ -41,6 +41,7 @@ drivers/digimodes/cw2 \
 drivers/digimodes/wspr \
 drivers/log \
 drivers/instr \
+drivers/debug \
 drivers/tools
 
 SUBDIRS += $(EA2OY_DIRS)

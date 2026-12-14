@@ -16,3 +16,4 @@ firmware_Target_Flash/
 Release*/
 build-*/
 Debug*/
+!drivers/debug/

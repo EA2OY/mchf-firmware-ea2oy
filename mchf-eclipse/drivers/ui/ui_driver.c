@@ -13,6 +13,7 @@
  ************************************************************************************/
 
 // Common
+#include "dbg.h"
 #include "uhsdr_board.h"
 #include "profiling.h"
 #include <assert.h>
@@ -7161,6 +7162,14 @@ static const keyaction_list_descr_t key_sets[] =
 		{ keyactions_keyer, sizeof(keyactions_keyer)/sizeof(*keyactions_keyer) },
 };
 
+/* FENIX debug: virtual key press, handled like a real one on the next keyboard pass */
+void UiDriver_InjectKey(uint8_t id, uint8_t hold)
+{
+    ks.button_id = id;
+    ks.press_hold = hold ? 1 : 0;
+    ks.button_processed = 1;
+}
+
 static void UiDriver_HandleKeyboard()
 {
 	if(ks.button_processed)
@@ -7827,6 +7836,7 @@ void UiDriver_TaskHandler_MainTasks()
 	}
 
 	UiV2_Update();
+	Dbg_Poll();             /* FENIX USB debug mode + black-box main-loop heartbeat */
 	Instr_MainLoopTick();
 }
 

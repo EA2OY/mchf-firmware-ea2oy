@@ -13,6 +13,8 @@
  ************************************************************************************/
 
 // Common
+#include "dbg.h"
+#include "blackbox.h"
 #include "uhsdr_board.h"
 #include <stdio.h>
 #include "uhsdr_rtc.h"
@@ -177,6 +179,19 @@ static uint8_t Iq96Boot_Decide(void)
 
 static void Iq96Boot_Poll(void)
 {
+    static uint8_t notice_done;
+    if (!notice_done && UiV2_IsActive() && ts.sysclock > 400u)
+    {
+        notice_done = 1;
+        if (Bb_PendingNotice())
+        {
+            UiV2_Toast("Reinicio tras un fallo: datos en la caja negra (USB debug: crash)");
+        }
+        else if (Dbg_SafeBoot())
+        {
+            UiV2_Toast("Arranque seguro: funciones experimentales apagadas");
+        }
+    }
     if (iq96_boot_fallback && UiV2_IsActive() && ts.sysclock > 300u)
     {
         iq96_boot_fallback = 0;
@@ -445,6 +460,10 @@ int mchfMain(void)
     ///trace_puts("Hello mcHF World!");
     // trace_printf(" %u\n", 1u);
 
+    // FENIX: black box (reset cause, boot count) and safe-boot request from the debug mode
+    Bb_Init();
+    Dbg_EarlyBoot();
+
     // Set default transceiver state
     TransceiverStateInit();
 
@@ -479,6 +498,13 @@ int mchfMain(void)
     (void)Timesync_LoadEstimate();
     qsolog_is_tx = ea2oy_qsolog_is_tx;
     (void)Log_Init();
+    Bb_LatePersist();    /* FENIX: copy a fault/hang from the last run to the EEPROM history */
+    if (Dbg_SafeBoot())
+    {
+        /* FENIX "reboot safe": experimental features off for this boot only (not saved) */
+        ts.ea2oy_iq96 = 0;
+        ts.ea2oy_scope_clean = 0;
+    }
     ScopeClean_Init();   /* FENIX: load the scope background profile (uses the EEPROM shim) */
 
     // init mchf_touchscreen to see if it is present

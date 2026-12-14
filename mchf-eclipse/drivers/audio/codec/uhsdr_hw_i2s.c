@@ -13,6 +13,7 @@
 ************************************************************************************/
 
 // Common
+#include "dbg.h"
 #include "uhsdr_board_config.h"
 #include "uhsdr_board.h"
 #include "profiling.h"
@@ -144,6 +145,7 @@ static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* i
     }
 
     IqSample_t* stage_in = &dma.iq_buf.in[offset];
+    if (g_dbg_isr_armed && ts.txrx_mode == TRX_MODE_RX) { Dbg_IsrIq96(a, b, IQ96_BLOCK_IN); }
     Iq96_Decimate(&s96->dec_l, a, o);
     for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { stage_in[i].l = Iq96_ToSample(o[i]); }
     Iq96_Decimate(&s96->dec_r, b, o);
@@ -152,9 +154,11 @@ static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* i
     if (ts.txrx_mode == TRX_MODE_RX)
     {
         AudioDriver_SpectrumFeed96k(a, b, IQ96_BLOCK_IN);   // scales + IQ-corrects in place
+        if (g_dbg_isr_armed) { Dbg_IsrIq48(stage_in, IQ96_BLOCK_OUT); }
     }
 
     AudioDriver_I2SCallback(audio, iq, audioDst, IQ_BLOCK_SIZE);
+    if (g_dbg_isr_armed) { Dbg_IsrAudioOut(audioDst, IQ_BLOCK_SIZE); }
 
     IqSample_t* stage_out = &dma.iq_buf.out[offset];
     IqSample_t* dst = &s96->dma.out[off96];
@@ -219,7 +223,9 @@ static void MchfHw_Codec_HandleBlock(uint16_t which)
     }
     else
     {
+        if (g_dbg_isr_armed && ts.txrx_mode != TRX_MODE_TX) { Dbg_IsrIq48(iq, sz); }
         AudioDriver_I2SCallback(audio, iq, audioDst, sz);
+        if (g_dbg_isr_armed) { Dbg_IsrAudioOut(audioDst, sz); }
     }
     Instr_IsrExit();
 

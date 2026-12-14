@@ -170,11 +170,19 @@ void UiRotaryEncoderThreeInit(void)
 }
 
 
+volatile int32_t g_enc_inject[ENC_MAX];   /* FENIX debug: virtual encoder steps */
+
 int UiDriverEncoderRead(const uint32_t encId)
 {
     bool no_change = false;
     int pot_diff = 0;
     int32_t delta;
+    if (encId < ENC_MAX && g_enc_inject[encId] != 0)
+    {
+        int32_t v = g_enc_inject[encId];
+        g_enc_inject[encId] = 0;
+        return (int)v;
+    }
 
     if (encId < ENC_MAX)
     {

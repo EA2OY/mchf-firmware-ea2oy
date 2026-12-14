@@ -108,6 +108,14 @@ SECTIONS
 		__bss_end__ = .;
 		_ebss = __bss_end__;
 	} > ram 
+
+	/* FENIX: black box / safe-boot flag, not cleared at reset */
+	.noinit (NOLOAD):
+	{
+		. = ALIGN(4);
+		*(.noinit*)
+		. = ALIGN(4);
+	} > ram
 		
 	.heap (COPY):
 	{

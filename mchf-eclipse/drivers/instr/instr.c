@@ -136,3 +136,14 @@ int Instr_FormatLine(int idx, char* out, int max)
     mem.gap_min = Instr_StackHeapGapMin();
     return Instr_Core_FormatLine(&cpu, marks, &mem, idx, out, max);
 }
+
+/* FENIX debug: last published CPU window (per mille of the window; loop_max in us) */
+void Instr_GetLoad(uint32_t* isr_pm, uint32_t* psv_pm, uint32_t* loops_s, uint32_t* loop_max_us, uint32_t* loop_peak_us)
+{
+    const uint32_t mhz = (cpu.cps >= 1000000u) ? cpu.cps / 1000000u : 1u;
+    if (isr_pm)       { *isr_pm = cpu.isr_pm; }
+    if (psv_pm)       { *psv_pm = cpu.psv_pm; }
+    if (loops_s)      { *loops_s = cpu.loops_s; }
+    if (loop_max_us)  { *loop_max_us = cpu.loop_max_cyc / mhz; }
+    if (loop_peak_us) { *loop_peak_us = cpu.loop_peak_cyc / mhz; }
+}

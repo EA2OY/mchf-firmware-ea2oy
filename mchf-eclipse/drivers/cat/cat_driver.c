@@ -24,6 +24,7 @@
 #include "config_storage.h"
 #include "timesync.h"
 #include "log_cat.h"
+#include "dbg.h"
 #ifdef bool
 #undef bool
 #endif
@@ -142,6 +143,27 @@ int CatDriver_InterfaceBufferAddData(uint8_t c)
         ret ++;
     }
     return ret;
+}
+
+/* FENIX debug mode: the session reads the CAT input buffer byte by byte */
+int CatDriver_DbgReadByte(uint8_t* c)
+{
+    return cat_buffer_remove(c);
+}
+
+/* returns 1 while the buffer holds a (prefix of) "hello": a terminal is starting a debug session */
+static int cat_hello_prefix(int* complete)
+{
+    static const char hello[] = "hello";
+    int32_t n = CatDriver_InterfaceBufferHasData();
+    *complete = 0;
+    if (n == 0) { return 0; }
+    int32_t k = n < 5 ? n : 5;
+    for (int32_t i = 0; i < k; i++) {
+        if (cat_buffer[(cat_tail + i) % CAT_BUFFER_SIZE] != (uint8_t)hello[i]) { return 0; }
+    }
+    *complete = (k == 5);
+    return 1;
 }
 
 static void cat_buffer_reset()
@@ -744,6 +766,7 @@ typedef enum
     FT817_SET_UTC       = 0xa5,
     FT817_LOG_DUMP      = 0xd1,
 
+    FENIX_DEBUG         = 0xdb, // FENIX: enter the USB debug text mode (params 'F','N','X',x)
     UHSDR_ID            = 0x42, // this command is not known to the FT817 so we can use this to identify a UHSDR
 } Ft817_CatCmd_t;
 
@@ -1336,6 +1359,14 @@ static void CatDriver_HandleCommands()
             bc = 1;
             break;
 
+        case FENIX_DEBUG:
+            if (ft817.req[0] == 'F' && ft817.req[1] == 'N' && ft817.req[2] == 'X')
+            {
+                Dbg_Enter();
+                return;     /* the rest of the buffer belongs to the debug session */
+            }
+            break;
+
         case UHSDR_ID: /* used to identify the UHSDR EXTEND CAT SUPPORT */
             resp[0] = 'U';
             resp[1] = 'H';
@@ -1413,8 +1444,18 @@ void CatDriver_HandleProtocol()
                     }
                 }
             }
+            if (Dbg_CatOwnsPort())
+            {
+                break;      /* FENIX debug session reads the input itself (Dbg_Poll) */
+            }
             if (!cat_log_active)
             {
+                int hello_done;
+                if (cat_hello_prefix(&hello_done))
+                {
+                    if (hello_done) { Dbg_Enter(); }
+                    break;  /* wait for the rest of "hello" without the CAT timeout dropping it */
+                }
                 CatDriver_HandleCommands();
             }
             break;

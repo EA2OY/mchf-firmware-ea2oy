@@ -42,6 +42,7 @@
 */
 
 /* Includes ------------------------------------------------------------------*/
+#include "dbg.h"
 #include "usbd_cdc_if.h"
 #include "cat_driver.h"
 #include "usb_device.h"
@@ -306,6 +307,12 @@ static int8_t CDC_Control_FS  (uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS (uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+    if (Dbg_UsbRxIsr(Buf, *Len))   /* FENIX: "!!" emergency debug lines are answered right here */
+    {
+        USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
+        USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+        return (USBD_OK);
+    }
     for (uint32_t i = 0; i < *Len; i++)
     {
         CatDriver_InterfaceBufferAddData(Buf[i]);
@@ -328,6 +335,15 @@ static int8_t CDC_Receive_FS (uint8_t* Buf, uint32_t *Len)
   * @param  Len: Number of data to be send (in bytes)
   * @retval Result of the operation: USBD_OK if all operations are OK else USBD_FAIL or USBD_BUSY
   */
+/* FENIX: free bytes in the transmit ring (one kept empty to tell full from empty) */
+uint32_t CDC_TxFree_FS(void)
+{
+    const uint32_t in = CDC_Tx_PtrIn, out = CDC_Tx_PtrOut % APP_TX_DATA_SIZE;
+    const uint32_t used = (in + APP_TX_DATA_SIZE - out) % APP_TX_DATA_SIZE;
+    const uint32_t f = APP_TX_DATA_SIZE - 1u - used;
+    return f > 128u ? f - 128u : 0u;   /* keep clear of the packet being sent */
+}
+
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;

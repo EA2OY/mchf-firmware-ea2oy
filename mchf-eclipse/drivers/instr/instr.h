@@ -37,4 +37,5 @@ uint32_t Instr_StackHeapGapMin(void);/* smallest distance heap top -> deepest st
 int Instr_LineCount(void);
 int Instr_FormatLine(int idx, char* out, int max);
 
+void Instr_GetLoad(uint32_t* isr_pm, uint32_t* psv_pm, uint32_t* loops_s, uint32_t* loop_max_us, uint32_t* loop_peak_us);
 #endif

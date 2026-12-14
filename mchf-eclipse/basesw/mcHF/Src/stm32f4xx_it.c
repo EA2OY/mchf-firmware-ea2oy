@@ -39,6 +39,7 @@
 /* USER CODE BEGIN 0 */
 #ifndef BOOTLOADER_BUILD
 #include "instr.h"
+#include "blackbox.h"
 #endif
 /* USER CODE END 0 */
 
@@ -181,6 +182,12 @@ of this function. */
     bfar = SCB->BFAR;
     r5 = r5x;
 
+    /* FENIX: keep the fault in the black box (survives the reset, copied to EEPROM at boot) and restart */
+    if (Bb_SaveFault(pulFaultStackAddress, r5x))
+    {
+        NVIC_SystemReset();
+    }
+
     while (1)
     {
         Debug_Send_ValueAndId(SCB->CFSR,1);
@@ -206,7 +213,7 @@ void HardFault_Handler(void)
             " ite eq                                                    \n"
             " mrseq r0, msp                                             \n"
             " mrsne r0, psp                                             \n"
-            " mov r1, r5                                                \n"
+            " mov r1, lr                                                \n"
             " ldr r2, [r0, #24]                                         \n"
             " mov r3, %0                                                \n"
             " bx r3                                                     \n"
@@ -379,7 +386,29 @@ void EXTI1_IRQHandler(void)
 /**
 * @brief This function handles DMA1 stream2 global interrupt.
 */
+#ifndef BOOTLOADER_BUILD
+/* FENIX: the audio DMA interrupt first records the interrupted PC (profiler + hang detector),
+ * then runs the normal handler. Naked so the exception frame is found at the stack pointer. */
+void DMA1_Stream2_IRQHandler_Body(void);
+void DMA1_Stream2_IRQHandler(void) __attribute__((naked));
 void DMA1_Stream2_IRQHandler(void)
+{
+    __asm volatile
+        (
+            " tst lr, #4              \n"
+            " ite eq                  \n"
+            " mrseq r0, msp           \n"
+            " mrsne r0, psp           \n"
+            " push {r0, lr}           \n"
+            " bl Bb_IsrSample         \n"
+            " pop {r0, lr}            \n"
+            " b DMA1_Stream2_IRQHandler_Body \n"
+        );
+}
+__attribute__((used)) void DMA1_Stream2_IRQHandler_Body(void)
+#else
+void DMA1_Stream2_IRQHandler(void)
+#endif
 {
   /* USER CODE BEGIN DMA1_Stream2_IRQn 0 */
 

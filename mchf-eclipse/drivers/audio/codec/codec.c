@@ -594,3 +594,9 @@ bool Codec_ReadyForIrqCall()
 {
     return (CODEC_ANA_I2C->Lock == HAL_UNLOCKED) && (CODEC_IQ_I2C->Lock == HAL_UNLOCKED);
 }
+
+/* FENIX debug: raw WM8731 register write on the IQ codec */
+uint32_t Codec_DbgWriteReg(uint8_t reg, uint16_t val)
+{
+    return Codec_WriteRegister(CODEC_IQ_I2C, reg, val);
+}
