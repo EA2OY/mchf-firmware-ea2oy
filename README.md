@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.3: [Releases → FÉNIX Beta 2.3](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.3) (`fw-mchf.bin`, MD5 `def6e4e3e56706bb0efd1ab100b3900a`). Flasheo manual.
+Binario compilado Beta 2.5: [Releases → FÉNIX Beta 2.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.5) (`fw-mchf.bin`, MD5 `2679ea484fc49b294a635ef997d24524`). Flasheo manual.
 
 ### Funciones añadidas
 
@@ -29,8 +29,10 @@ Binario compilado Beta 2.3: [Releases → FÉNIX Beta 2.3](https://github.com/EA
 
 **Espectro y cascada**
 - Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom.
+- Tocar para sintonizar (corregido en B2.2 y B2.4); pulsación larga = zoom.
+- **Cascada y traza del espectro siguen al VFO al sintonizar** (B2.5).
 - Banda del filtro de RX bien visible (también en la cascada) y marcador de TX en split.
-- Frecuencia sintonizada siempre centrada (en x1, ventana simétrica de 36 kHz).
+- Frecuencia sintonizada centrada (ancho total − 2 × traslación de FI); opción «Espectro centrado» Sí/No en el menú (No = ancho completo) (B2.4).
 - Supresión del pico central: Off / Auto / Calibrado, con perfil guardado en EEPROM.
 - **Espectro de 96 kHz (experimental)** con vuelta automática a 48 kHz si el arranque falla.
 
@@ -47,7 +49,7 @@ Binario compilado Beta 2.3: [Releases → FÉNIX Beta 2.3](https://github.com/EA
 - Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
 - **Elecraft T1** por el jack KEY, con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE.
 - Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU.
-- Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro.
+- Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro, espectro centrado.
 
 ### Documentación
 
@@ -67,7 +69,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.3 compiled binary: [Releases → FÉNIX Beta 2.3](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.3) (`fw-mchf.bin`, MD5 `def6e4e3e56706bb0efd1ab100b3900a`). Manual flashing.
+Beta 2.5 compiled binary: [Releases → FÉNIX Beta 2.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.5) (`fw-mchf.bin`, MD5 `2679ea484fc49b294a635ef997d24524`). Manual flashing.
 
 ### Added features
 
@@ -82,8 +84,10 @@ Beta 2.3 compiled binary: [Releases → FÉNIX Beta 2.3](https://github.com/EA2O
 
 **Spectrum and waterfall**
 - True geometry: centre at the LO, ±6 kHz IF shift and zoom.
+- Tap to tune (fixed in B2.2 and B2.4); long press = zoom.
+- **Waterfall and spectrum trace follow the VFO while tuning** (B2.5).
 - RX filter passband clearly visible (also on the waterfall) and TX marker in split.
-- Tuned frequency always centred (at x1, symmetric 36 kHz window).
+- Tuned frequency centred (full width − 2 × IF shift); «Espectro centrado» menu option Yes/No (No = full width) (B2.4).
 - Centre-spike suppression: Off / Auto / Calibrated, with profile stored in EEPROM.
 - **Experimental 96 kHz spectrum** with automatic fallback to 48 kHz if boot fails.
 
@@ -100,7 +104,7 @@ Beta 2.3 compiled binary: [Releases → FÉNIX Beta 2.3](https://github.com/EA2O
 - SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.
 - **Elecraft T1** via the KEY jack, closed-loop limited to 1 W (0.5–2 W); F4 = TUNE.
 - Instrumentation in *System Info*: heap, max stack, margins, CPU load.
-- **EA2OY Settings** menu: callsign, locator, KEY jack, T1 power, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width.
+- **EA2OY Settings** menu: callsign, locator, KEY jack, T1 power, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width, centred spectrum.
 
 ### Documentation
 

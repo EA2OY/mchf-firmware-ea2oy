@@ -16,6 +16,8 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.1 | `e678fcf7` | Compilada |
 | Beta 2.2 | `9e284d97` | Compilada |
 | Beta 2.3 | `f0a4b0bf` | Compilada |
+| Beta 2.4 | `56ba4b94` | Compilada |
+| Beta 2.5 | `8e2d3ab3` | Compilada |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -52,9 +54,10 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Función | Desde | Código | Comprobado |
 |---|---|---|---|
 | Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom | B2 | `ui_v2_radio.c` (snapshot) | Probado PC |
-| Tocar para sintonizar (lógica nativa: paso según zoom, 5 kHz en AM, respeta el bloqueo); pulsación larga = zoom | B2, corregido en B2.2 | `UiV2Radio_TouchTune` | Probado PC |
+| Tocar para sintonizar (lógica nativa: paso según zoom, 5 kHz en AM, respeta el bloqueo); pulsación larga = zoom | B2, corregido en B2.2 y B2.4 | `UiV2Radio_TouchTune` | Probado PC |
+| Cascada y traza del espectro que siguen al VFO al sintonizar (cada línea guarda su frecuencia central y se desplaza) | B2.5 | `screen_main.c`, `ui_v2_radio.c` | Probado PC |
 | Banda del filtro de RX bien visible, también en la cascada; marcador de TX en split | B2.2 | `screen_main.c` | Probado PC |
-| Frecuencia sintonizada siempre en el centro (en x1: ventana simétrica de 36 kHz) | B2.2 | `ui_v2_radio.c` (recorte) | Probado PC |
+| Frecuencia sintonizada en el centro (en x1: ancho total − 2 × traslación de FI; con 12 kHz: 24k/72k). Opción "Espectro centrado" Sí/No (No = ancho completo) | B2.2, opción en B2.4 | `ui_v2_radio.c` (recorte) | Probado PC |
 | Supresión del pico central: Off / **Auto** / Calibrado, con perfil medido sin antena guardado en EEPROM (0x1900) | B2.1 | `scope_clean.c` | Probado PC |
 | **Espectro de 96 kHz (experimental)**: menú "Ancho espectro", aplicado al arrancar, vuelta automática a 48 kHz si no arranca bien | B2.3 | `drivers/audio/iq96.c`, `uhsdr_hw_i2s.c` | Probado PC (filtro) |
 
@@ -97,14 +100,17 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D12 | El tacto solo distingue toque y pulsación larga; no hay arrastre | Lo limita el modelo táctil actual del controlador | Arrastrar para sintonizar (pendiente) |
 | D13 | Tocar para sintonizar reutiliza `UiAction_ChangeFrequencyByTouch` nativo, recalculando antes la geometría (`UiSpectrum_RefreshPixelParameters`) | La v2 apaga el dibujo que la calculaba; antes el salto salía 0 (fallo de la Beta 2) | Lógica propia en la v2 |
 | D14 | El **pico central es normal** (fuga del LO y offset de continua del códec en un receptor de conversión directa). Se quita **solo en pantalla**, nunca en el audio | El audio está desplazado 6 kHz por la traslación de FI, así que el pico no afecta a la escucha | Restarlo en el audio o en el S-metro |
-| D15 | Frecuencia centrada recortando la ventana x1 a 36 kHz simétricos | Con la traslación de 6 kHz el portador no cae en el centro de los 48 kHz | Mostrar los 48 kHz con la marca desplazada (pendiente como opción de menú) |
+| D15 | Frecuencia centrada recortando la ventana x1 a la parte simétrica alrededor del portador; opción de menú para el ancho completo | Con la traslación de FI (6 o 12 kHz) el portador no cae en el centro; con 12 kHz el recorte cuesta mucho ancho, así que el usuario elige | Solo una de las dos vistas |
 | D16 | **96 kHz** solo en el hardware (códec + I2S + DMA de 64 tramas, interrupción a 1500 Hz). Filtro halfband x2 en la entrada y en la salida; toda la cadena DSP sigue a 48 kHz | Cambiar toda la cadena supone unas 60 dependencias y filtros calculados para 48 kHz; así el coste es solo el filtro | Cadena completa a 96 kHz |
 | D17 | Filtro halfband Kaiser de 59 coeficientes, polifásico, con más de 85 dB medidos en la banda eliminada y aplicado también a la TX | Una emisora a +42 kHz se plegaría a −6 kHz (justo la banda útil); en TX deja una imagen a unos 42 kHz | Filtros CMSIS genéricos (más CPU) o más cortos (menos rechazo) |
 | D18 | En modo 96 kHz los zooms siguen sobre la señal de 48 kHz (x2 = 24 kHz) | Cambio mínimo y seguro para un prototipo | Correr todos los zooms un nivel (pendiente) |
 | D19 | Recuperación de 96 kHz con un **marcador en la EEPROM** (0x18F0): se pone antes de arrancar y se borra tras 10 s funcionando bien. Si no se borró, el siguiente arranque vuelve a 48 kHz | BAND- al encender es la tecla del bootloader, y cualquier tecla pulsada abre la prueba de teclas | Combinación de teclas al encender |
 | D20 | Los buffers de 96 kHz se reservan con `malloc` solo si se elige ese modo | A 48 kHz no se pierden los 3,5 KB de RAM | Buffers estáticos |
 | D21 | `ts.samp_rate` sigue a 48 kHz incluso en el modo 96 kHz | RTTY, PSK, CW y los tonos DDS lo usan como frecuencia de la cadena DSP | — |
-| D22 | Trabajo 100 % local, sin subir a GitHub; el usuario flashea siempre a mano | Petición del usuario | — |
+| D23 | Las superposiciones del espectro (etiqueta del ancho, globo de baliza o fuera de banda) no se repintan con las columnas y solo se redibujan al cambiar | La HY28 es lenta: repintar y redibujar en cada cuadro se ve como parpadeo | Doble búfer (no hay RAM) |
+| D24 | 20 huecos de manejadores táctiles (antes 8) | Hay 14 pantallas con manejador; con 8 la principal se quedaba sin hueco y el toque solo pitaba (fallo de la Beta 1 a la 2.3) | Lista dinámica |
+| D25 | La cascada se desplaza con la sintonía guardando la frecuencia central de cada línea (1 KB) en vez de mover los datos | No hay que tocar el búfer nativo de la cascada ni su rutina, y el desplazamiento es exacto al píxel | Dejarla fija como el UHSDR original |
+| D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
@@ -115,7 +121,6 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
   - si los bordes del espectro caen por la parte analógica;
   - TX en carga ficticia, buscando imágenes a 36–48 kHz.
-- **Ventana de 36 kHz en x1:** el modo normal ya no muestra los 48 kHz completos. Opción de menú pendiente.
 - **Funciones sin equivalente en la v2:** VFO/memoria, alternar espectro/cascada, indicador de cambio de filtro.
 - **Medidor de audio en TX:** comprobar si va a saltos.
 - **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: cobertura RX en 4209,5 kHz sin verificar.
@@ -134,7 +139,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–437) | Incluye las EA2OY 432–437: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz |
+| Variables de configuración UHSDR (0–438) | Incluye las EA2OY 432–438: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
 | 0x1880 | Indicativo y locator (`EOY1`) |
