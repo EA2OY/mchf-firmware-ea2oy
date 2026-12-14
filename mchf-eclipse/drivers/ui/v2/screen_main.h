@@ -15,15 +15,28 @@
 #define MAINSCR_SOFTKEY_COUNT 5
 #define MAINSCR_ENC_COUNT     3
 
+/* Same numbering as the native ts.tx_meter_mode (METER_SWR, METER_AUDIO, METER_ALC). */
 typedef enum {
-    MAINSCR_METER_S = 0,     /* RX S-meter (0..100, 50 = S9) */
-    MAINSCR_METER_PO_SWR,    /* TX Po + SWR + ALC */
-    MAINSCR_METER_ALC        /* TX ALC emphasis */
+    MAINSCR_METER_PO_SWR = 0, /* TX: Po bar + selected lower meter = SWR */
+    MAINSCR_METER_AUDIO,      /* TX: lower meter = audio level */
+    MAINSCR_METER_ALC         /* TX: lower meter = ALC */
 } MainScrMeterMode;
+
+/* Status-bar pill identities (touch dispatch is by id, not by slot). */
+typedef enum {
+    MAINSCR_PILL_MODE = 0, MAINSCR_PILL_FILTER, MAINSCR_PILL_AGC, MAINSCR_PILL_NR,
+    MAINSCR_PILL_NB, MAINSCR_PILL_ATT, MAINSCR_PILL_APPS
+} MainScrPillId;
+
+/* Frequency-digit touch zones */
+enum { MAINSCR_FZ_MHZ_KHZ = 0, MAINSCR_FZ_LAST3 = 1 };
 
 typedef struct MainScreenCallbacks {
     void (*on_softkey)(int index, bool hold);
-    void (*on_pill_touch)(int index, bool hold);
+    void (*on_pill_touch)(int pill_id, bool hold);   /* MainScrPillId */
+    void (*on_freq_touch)(int zone, bool hold);      /* MAINSCR_FZ_* */
+    void (*on_power_touch)(bool hold);
+    void (*on_band_select)(int band_id);             /* from the v2 band selector */
     void (*on_clock_touch)(bool hold);
     void (*on_vfo_touch)(bool hold);
     void (*on_meter_touch)(bool hold);
@@ -44,9 +57,29 @@ typedef struct MainScreenState {
     bool     tune_active;
     int32_t  rit_hz;
 
-    /* Status bar */
-    WPill    pills[MAINSCR_MAX_PILLS];
+    /* Status bar (texts are owned copies: the snapshot they come from is a stack temporary) */
+    char     pill_txt[MAINSCR_MAX_PILLS][10];
+    uint8_t  pill_state[MAINSCR_MAX_PILLS];
+    uint8_t  pill_id[MAINSCR_MAX_PILLS];
     uint8_t  npills;
+
+    /* VFO header / frequency extras */
+    char     band_name[8];         /* native band name, "" = none */
+    char     mem_label[8];         /* "" / "CAT" / "Mnn" */
+    char     tx_src[5];            /* TX audio source shown while transmitting ("MIC", "L>L", ...) */
+    char     power_str[6];         /* native power text ("5W", "FULL", ...) */
+    uint8_t  power_state;          /* 0 normal, 1 TX disabled, 2 factor 0, 3 reduced */
+    uint8_t  freq_lock;
+    uint8_t  step_temp;            /* temporary (press-and-hold) step */
+    uint8_t  dyn_tune;
+    uint32_t tuning_step_hz;
+    char     temp_str[8];          /* LO temperature, "" = none */
+    uint8_t  tcxo_on;
+    uint8_t  audio_pct;            /* TX audio peak 0..100 (AUDIO meter) */
+
+    /* Decoder text strip (RTTY / PSK / CW) over the bottom of the waterfall */
+    uint8_t  decoder_active;
+    char     decoder_text[52];
     char     clock_str[16];        /* e.g. "14:32:07Z" */
     char     volts_str[10];        /* e.g. "13.8V" */
     uint8_t  volts_state;          /* WPILL_OFF / WPILL_WARN / WPILL_ALERT */
@@ -80,6 +113,7 @@ typedef struct MainScreenState {
     /* Encoder bar (y = 200..220) */
     char     enc_labels[MAINSCR_ENC_COUNT][8];
     char     enc_values[MAINSCR_ENC_COUNT][12];
+    char     enc_sec[MAINSCR_ENC_COUNT][9]; /* dimmed secondary value of the encoder pair, "" = none */
     int8_t   enc_active;           /* 0..2 or -1 */
 
     /* Softkeys F1..F5 (y = 220..240) */
@@ -95,5 +129,10 @@ void             MainScreen_InitDefaults(MainScreenState* st);
 MainScreenState* MainScreen_State(void);
 void             MainScreen_SetCallbacks(const MainScreenCallbacks* cb);
 void             MainScreen_Invalidate(void);
+/* Set / replace a status-bar pill (copies text). */
+void             MainScreen_SetPill(int slot, uint8_t id, const char* text, uint8_t state);
+/* Opens the v2 band selector over the scope (items from the native band table). */
+struct BandSelItem;
+void             MainScreen_OpenBandSel(const struct BandSelItem* items, int n, int current_id);
 
 #endif

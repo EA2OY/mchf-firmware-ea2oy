@@ -24,6 +24,8 @@ bool UiV2_OnEnc(uint8_t enc, int delta);
 bool UiV2_OnTouch(int x, int y, bool hold);
 
 bool UiV2_IsActive(void);
+/* On-screen one-line/two-line message (overlay on the scope, ~3 s). Main-loop context only. */
+void UiV2_Toast(const char* text);
 bool UiV2_OwnsFtxStep(void);
 bool UiV2_OwnsDecoderStep(void);
 
