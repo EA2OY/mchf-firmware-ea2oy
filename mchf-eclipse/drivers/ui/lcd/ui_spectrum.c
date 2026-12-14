@@ -560,6 +560,16 @@ static void UiSpectrum_ScopeStandard_UpdateVerticalDataLine(uint16_t x, uint16_t
     }
 }
 
+/**
+ * FENIX: public refresh of the pixel/geometry parameters (hz_per_pixel, rx_carrier_pos, marker_pos).
+ * With UI v2 active the legacy scope drawing (which used to refresh them) does not run, so the
+ * v2 code calls this before using the geometry (touch-tune, scope centre/span).
+ */
+void UiSpectrum_RefreshPixelParameters(void)
+{
+    UiSpectrum_UpdateSpectrumPixelParameters();
+}
+
 static void UiSpectrum_CreateDrawArea()
 {
 	//Since we have now highlighted spectrum, the grid is to be drawn in UiSpectrum_DrawScope().

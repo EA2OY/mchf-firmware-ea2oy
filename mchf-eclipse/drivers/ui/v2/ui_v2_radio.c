@@ -529,6 +529,7 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
 
     /* Scope geometry: FFT data is centred on the LO, i.e. the RX carrier sits at
      * sd.rx_carrier_pos (offset by the IF translation when magnify == 0). */
+    UiSpectrum_RefreshPixelParameters();
     {
         const float hzpp = sd.hz_per_pixel;
         const int   sw   = (sd.Slayout != NULL && sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
@@ -1102,6 +1103,10 @@ void UiV2Radio_TouchTune(int col, int ncols)
     if (col < 0) { col = 0; }
     if (col >= ncols) { col = ncols - 1; }
     const int sw = (sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
+    UiSpectrum_RefreshPixelParameters();
+    if (!(sd.hz_per_pixel > 0.0f)) {
+        return;   /* geometry not initialised yet */
+    }
     /* map v2 column to the native scope coordinate system, then reuse the native action */
     ts.tp->hr_x = (int16_t)(sd.Slayout->scope.x + (col * sw + ncols / 2) / ncols);
     UiAction_ChangeFrequencyByTouch();

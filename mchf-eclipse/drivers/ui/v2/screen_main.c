@@ -481,6 +481,32 @@ static int freq_to_spec_col(uint32_t target_hz, uint32_t center_hz, uint32_t spa
     return (int)(((diff + half) * (int64_t)W_SPEC) / (int64_t)span_hz);
 }
 
+/* RX marker column and receive passband columns (-1 = not visible). Shared by scope and waterfall. */
+static void spec_passband_cols(int* rx_col, int* pb_lo, int* pb_hi)
+{
+    uint32_t center = effective_center_freq(&cur_state);
+    uint32_t span   = effective_span_hz(&cur_state);
+    *rx_col = freq_to_spec_col(cur_state.freq_hz, center, span);
+    *pb_lo = -1;
+    *pb_hi = -1;
+    if (cur_state.rx_filter_lo_hz != 0 || cur_state.rx_filter_hi_hz != 0) {
+        int32_t f_lo = (int32_t)cur_state.freq_hz + cur_state.rx_filter_lo_hz;
+        int32_t f_hi = (int32_t)cur_state.freq_hz + cur_state.rx_filter_hi_hz;
+        if (f_lo > f_hi) { int32_t tmp = f_lo; f_lo = f_hi; f_hi = tmp; }
+        int64_t half = (int64_t)(span / 2u);
+        int64_t lo = (int64_t)f_lo - (int64_t)center, hi = (int64_t)f_hi - (int64_t)center;
+        if (hi < -half || lo > half) {
+            return;                       /* passband entirely outside the view */
+        }
+        if (lo < -half) { lo = -half; }
+        if (hi >  half) { hi =  half; }
+        *pb_lo = (int)(((lo + half) * (int64_t)W_SPEC) / (int64_t)span);
+        *pb_hi = (int)(((hi + half) * (int64_t)W_SPEC) / (int64_t)span);
+        if (*pb_hi >= W_SPEC) { *pb_hi = W_SPEC - 1; }
+        if (*pb_hi < *pb_lo) { *pb_hi = *pb_lo; }
+    }
+}
+
 static void draw_spectrum(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -488,21 +514,13 @@ static void draw_spectrum(void)
     uint32_t span   = effective_span_hz(&cur_state);
     uint16_t slen   = cur_state.spec_len ? cur_state.spec_len : W_SPEC;
 
-    int rx_col = freq_to_spec_col(cur_state.freq_hz, center, span);
+    int rx_col, pb_lo, pb_hi;
+    spec_passband_cols(&rx_col, &pb_lo, &pb_hi);
     int tx_col = cur_state.split ? freq_to_spec_col(effective_tx_freq(&cur_state), center, span) : -1;
 
-    int pb_lo = -1, pb_hi = -1;
-    if (rx_col >= 0 && (cur_state.rx_filter_lo_hz != 0 || cur_state.rx_filter_hi_hz != 0)) {
-        int32_t f_lo = (int32_t)cur_state.freq_hz + cur_state.rx_filter_lo_hz;
-        int32_t f_hi = (int32_t)cur_state.freq_hz + cur_state.rx_filter_hi_hz;
-        if (f_lo > f_hi) { int32_t tmp = f_lo; f_lo = f_hi; f_hi = tmp; }
-        pb_lo = freq_to_spec_col((uint32_t)(f_lo > 0 ? f_lo : 0), center, span);
-        pb_hi = freq_to_spec_col((uint32_t)(f_hi > 0 ? f_hi : 0), center, span);
-        if (pb_lo < 0) { pb_lo = 0; }
-        if (pb_hi >= W_SPEC) { pb_hi = W_SPEC - 1; }
-    }
-
-    uint16_t pb_bg = Gfx_Blend16(t->accent, t->panel_alt, 3);
+    /* FENIX: clearly visible receive passband (native "filter band" highlight) with edge lines */
+    uint16_t pb_bg   = Gfx_Blend16(t->accent, t->panel_alt, 6);
+    uint16_t pb_edge = Gfx_Blend16(t->accent, t->panel_alt, 11);
     uint16_t fill_norm = Gfx_Blend16(t->accent, t->panel_alt, 6);
     uint16_t fill_pb   = Gfx_Blend16(t->accent, pb_bg, 7);
     const bool osd_on  = Osd_Visible();
@@ -542,6 +560,8 @@ static void draw_spectrum(void)
             }
             if (col == rx_col) {
                 px = t->warn;
+            } else if (in_pb && (col == pb_lo || col == pb_hi) && row <= top_row) {
+                px = pb_edge;
             } else if (col == tx_col) {
                 px = t->tx;
             }
@@ -681,6 +701,10 @@ static void draw_waterfall(void)
     uint16_t head   = cur_state.wfall_head % nrows;
 
     const int wf_rows = cur_state.decoder_active ? H_WFALL - H_STRIP : H_WFALL;
+    /* FENIX: passband edges (dotted) and RX line (dashed) continue down the waterfall */
+    int rx_col, pb_lo, pb_hi;
+    spec_passband_cols(&rx_col, &pb_lo, &pb_hi);
+    const uint16_t pb_edge = Gfx_Blend16(t->accent, t->panel_alt, 11);
     for (int r = 0; r < wf_rows; r++) {
         uint16_t row_buf[W_SPEC];
         if (r >= (int)nrows) {
@@ -699,6 +723,11 @@ static void draw_waterfall(void)
                 }
             }
         }
+        if ((r & 1) == 0) {
+            if (pb_lo >= 0) { row_buf[pb_lo] = pb_edge; }
+            if (pb_hi >= 0) { row_buf[pb_hi] = pb_edge; }
+        }
+        if (rx_col >= 0 && (r & 3) < 2) { row_buf[rx_col] = t->warn; }
         Gfx_Blit(X_SPEC, Y_WFALL + r, W_SPEC, 1, row_buf);
     }
     Gfx_Fill(0, Y_WFALL + H_WFALL, GFX_SCR_W, 1, t->bg);

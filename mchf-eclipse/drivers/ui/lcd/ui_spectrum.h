@@ -276,4 +276,5 @@ extern SpectrumDisplay      sd;
 #define MinimumWaterfallSize 16
 
 
+void UiSpectrum_RefreshPixelParameters(void);   /* FENIX: geometry refresh for UI v2 */
 #endif
