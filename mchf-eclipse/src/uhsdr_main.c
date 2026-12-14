@@ -72,6 +72,8 @@
 #include "splash.h"
 #include "scope_clean.h"
 #include "iq96.h"
+#include "log_storage.h"
+#include "uhsdr_hw_i2s.h"
 #ifdef bool
 #undef bool   /* splash.h pulls <stdbool.h>; UHSDR uses its own bool type */
 #endif
@@ -126,6 +128,71 @@ void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
  * Detects if a special bootloader is used and configures some settings
  * Used for debugging and testing purposes only
  */
+/* ---- FENIX: 96 kHz safe start --------------------------------------------------------------
+ * Before starting in 96 kHz mode a marker is written to the serial EEPROM. Once the radio has run
+ * for 10 s with the audio interrupt alive, the marker is cleared. If the radio crashed or hung
+ * (marker still set at the next power-on) the setting goes back to 48 kHz automatically. */
+static uint8_t  iq96_boot_pending;
+static uint8_t  iq96_boot_fallback;
+static uint32_t iq96_boot_t0, iq96_boot_irq0;
+
+static uint8_t Iq96Boot_Decide(void)
+{
+    if (ts.ea2oy_iq96 == 0)
+    {
+        return 0;
+    }
+    uint8_t mark = 0;
+    const uint8_t have_ee = LogStor_Size() >= 0x2000u;
+    if (have_ee && LogStor_Read(IQ96_BOOT_MARK_ADDR, &mark, 1) &&
+        (mark == IQ96_BOOT_MARK_PENDING || mark == IQ96_BOOT_MARK_FAILED))
+    {
+        // last 96 kHz start never confirmed (or already failed): stay at 48 kHz until the user
+        // selects 96 kHz again in the menu (which clears the marker)
+        ts.ea2oy_iq96 = 0;
+        if (mark == IQ96_BOOT_MARK_PENDING)
+        {
+            mark = IQ96_BOOT_MARK_FAILED;
+            (void)LogStor_Write(IQ96_BOOT_MARK_ADDR, &mark, 1);
+            iq96_boot_fallback = 1;
+        }
+        return 0;
+    }
+    if (UhsdrHwI2s_Alloc96k() == 0)
+    {
+        ts.ea2oy_iq96 = 0;          // not enough RAM: stay at 48 kHz
+        iq96_boot_fallback = 1;
+        return 0;
+    }
+    if (have_ee)
+    {
+        mark = IQ96_BOOT_MARK_PENDING;
+        (void)LogStor_Write(IQ96_BOOT_MARK_ADDR, &mark, 1);
+        iq96_boot_pending = 1;
+    }
+    iq96_boot_t0   = ts.sysclock;
+    iq96_boot_irq0 = ts.audio_int_counter;
+    return 1;
+}
+
+static void Iq96Boot_Poll(void)
+{
+    if (iq96_boot_fallback && UiV2_IsActive() && ts.sysclock > 300u)
+    {
+        iq96_boot_fallback = 0;
+        UiV2_Toast("96 kHz desactivado: vuelto a 48 kHz");
+    }
+    if (iq96_boot_pending && (ts.sysclock - iq96_boot_t0) > 1000u &&
+        (uint32_t)(ts.audio_int_counter - iq96_boot_irq0) > 10000u && ts.txrx_mode == TRX_MODE_RX)
+    {
+        uint8_t mark = 0;
+        if (LogStor_Write(IQ96_BOOT_MARK_ADDR, &mark, 1))
+        {
+            iq96_boot_pending = 0;
+        }
+    }
+}
+
 void Main_DetectSpecialBootloader()
 {
     // detection routine for special bootloader version strings which do enable debug or development functions
@@ -451,13 +518,9 @@ int mchfMain(void)
     AudioDriver_Init();
     Splash_SetProgress(80, "Audio DSP");
 
-    // FENIX: optional 96 kHz IQ sampling (scope width). Holding BAND- at power-on forces 48 kHz
-    // and resets the setting, in case 96 kHz misbehaves on this radio.
-    if (UiDriver_BandMinusHeld())
-    {
-        ts.ea2oy_iq96 = 0;
-    }
-    Iq96_SetActive(ts.ea2oy_iq96 != 0);
+    // FENIX: optional 96 kHz IQ sampling (scope width), with an automatic fall-back to 48 kHz if a
+    // 96 kHz start did not reach a healthy running state last time (see Iq96Boot_Poll)
+    Iq96_SetActive(Iq96Boot_Decide());
 
     // Audio Driver Hardware Init (ts.samp_rate stays 48 kHz: it is the DSP chain rate)
     ts.codec_present = Codec_Reset(Iq96_Active() ? 96000 : ts.samp_rate) == HAL_OK;
@@ -506,6 +569,7 @@ int mchfMain(void)
     {
         // UI events processing
         UiDriver_TaskHandler_MainTasks();
+        Iq96Boot_Poll();
     }
     return 0;
 }

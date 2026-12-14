@@ -116,6 +116,7 @@ void float2fixedstr(char* buf, int maxchar, float32_t f, uint16_t digitsBefore, 
 #include "log_usb.h"
 #include "scope_clean.h"
 #include "iq96.h"
+#include "log_storage.h"
 #ifdef bool
 #undef bool
 #endif
@@ -4486,6 +4487,11 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         case MENU_EA2OY_IQ96:
             var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_iq96, 0, 1, 0, 1);
+            if (var_change && LogStor_Size() >= 0x2000u)
+            {
+                uint8_t mark = 0;   // explicit user choice: forget an earlier automatic fall-back
+                (void)LogStor_Write(IQ96_BOOT_MARK_ADDR, &mark, 1);
+            }
             if (ts.ea2oy_iq96 != Iq96_Active())
             {
                 txt_ptr = ts.ea2oy_iq96 ? "96k (reinic.)" : "48k (reinic.)";

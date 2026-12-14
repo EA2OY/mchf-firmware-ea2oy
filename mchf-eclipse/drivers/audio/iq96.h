@@ -29,6 +29,12 @@ void Iq96_Decimate(Iq96Decim* st, const float* in64, float* out32);
 /* 32 samples in at 48 kHz -> 64 samples out at 96 kHz (DC gain 1) */
 void Iq96_Interpolate(Iq96Interp* st, const float* in32, float* out64);
 
+/* Safe-start marker in the serial EEPROM (see uhsdr_main.c): 0xA5 = 96k start not yet confirmed,
+ * 0x5A = 96k failed and was disabled automatically, anything else = OK. The menu clears it. */
+#define IQ96_BOOT_MARK_ADDR      0x18F0u
+#define IQ96_BOOT_MARK_PENDING   0xA5u
+#define IQ96_BOOT_MARK_FAILED    0x5Au
+
 /* Firmware side (uhsdr_hw_i2s / boot): the hardware rate actually in use. */
 uint8_t  Iq96_Active(void);
 void     Iq96_SetActive(uint8_t on);

@@ -274,9 +274,11 @@ static void UiSpectrum_UpdateSpectrumPixelParameters()
 
     static bool force_update = true;
 
-    if (sd.magnify != old_magnify || force_update)
+    static float32_t old_rate = 0.0f;   // FENIX: 48/96 kHz scope rate may be set after the first call
+    if (sd.magnify != old_magnify || force_update || UiSpectrum_ScopeRateF() != old_rate)
     {
         old_magnify = sd.magnify;
+        old_rate = UiSpectrum_ScopeRateF();
         sd.hz_per_pixel = UiSpectrum_ScopeRateF()/((1 << sd.magnify) * slayout.scope.w);     // magnify mode is on
         force_update = true;
     }

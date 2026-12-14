@@ -22,6 +22,7 @@
 #include "instr.h"
 #include "timesync.h"
 #include "iq96.h"
+#include <stdlib.h>
 #ifdef bool
 #undef bool
 #endif
@@ -74,18 +75,36 @@ typedef struct
     IqSample_t in[2*IQ96_BLOCK_IN];
 } dma96_buffer_t;
 
-static __UHSDR_DMAMEM dma96_buffer_t dma96;
-static Iq96Decim  s_dec_l, s_dec_r;
-static Iq96Interp s_int_l, s_int_r;
+typedef struct
+{
+    dma96_buffer_t dma;          // must be in normal SRAM (DMA cannot reach CCM): malloc'ed
+    Iq96Decim      dec_l, dec_r;
+    Iq96Interp     int_l, int_r;
+} Iq96Ctx_t;
+
+static Iq96Ctx_t* s96;           // allocated only when 96 kHz mode is selected (48 kHz costs no RAM)
+
+uint8_t UhsdrHwI2s_Alloc96k(void)
+{
+    if (s96 == NULL)
+    {
+        s96 = (Iq96Ctx_t*)malloc(sizeof(Iq96Ctx_t));
+        if (s96 != NULL)
+        {
+            memset(s96, 0, sizeof(*s96));
+        }
+    }
+    return s96 != NULL ? 1 : 0;
+}
 
 void UhsdrHwI2s_Codec_ClearTxDmaBuffer()
 {
     memset((void*)&dma.iq_buf.out, 0, sizeof(dma.iq_buf.out));
     if (Iq96_Active())
     {
-        memset((void*)&dma96.out, 0, sizeof(dma96.out));
-        Iq96_InterpInit(&s_int_l);
-        Iq96_InterpInit(&s_int_r);
+        memset((void*)&s96->dma.out, 0, sizeof(s96->dma.out));
+        Iq96_InterpInit(&s96->int_l);
+        Iq96_InterpInit(&s96->int_r);
     }
 }
 
@@ -117,7 +136,7 @@ static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* i
     const uint16_t off96 = which == 0 ? IQ96_BLOCK_IN : 0;
     float a[IQ96_BLOCK_IN], b[IQ96_BLOCK_IN], o[IQ96_BLOCK_OUT];
 
-    IqSample_t* src = &dma96.in[off96];
+    IqSample_t* src = &s96->dma.in[off96];
     for (uint32_t i = 0; i < IQ96_BLOCK_IN; i++)
     {
         a[i] = Iq96_FromSample(src[i].l);
@@ -125,9 +144,9 @@ static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* i
     }
 
     IqSample_t* stage_in = &dma.iq_buf.in[offset];
-    Iq96_Decimate(&s_dec_l, a, o);
+    Iq96_Decimate(&s96->dec_l, a, o);
     for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { stage_in[i].l = Iq96_ToSample(o[i]); }
-    Iq96_Decimate(&s_dec_r, b, o);
+    Iq96_Decimate(&s96->dec_r, b, o);
     for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { stage_in[i].r = Iq96_ToSample(o[i]); }
 
     if (ts.txrx_mode == TRX_MODE_RX)
@@ -138,11 +157,11 @@ static void Iq96_HandleBlock(uint16_t which, AudioSample_t* audio, IqSample_t* i
     AudioDriver_I2SCallback(audio, iq, audioDst, IQ_BLOCK_SIZE);
 
     IqSample_t* stage_out = &dma.iq_buf.out[offset];
-    IqSample_t* dst = &dma96.out[off96];
+    IqSample_t* dst = &s96->dma.out[off96];
     for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { o[i] = Iq96_FromSample(stage_out[i].l); }
-    Iq96_Interpolate(&s_int_l, o, a);
+    Iq96_Interpolate(&s96->int_l, o, a);
     for (uint32_t i = 0; i < IQ96_BLOCK_OUT; i++) { o[i] = Iq96_FromSample(stage_out[i].r); }
-    Iq96_Interpolate(&s_int_r, o, b);
+    Iq96_Interpolate(&s96->int_r, o, b);
     for (uint32_t i = 0; i < IQ96_BLOCK_IN; i++)
     {
         dst[i].l = Iq96_ToSample(a[i]);
@@ -307,12 +326,12 @@ void UhsdrHwI2s_Codec_StartDMA()
 #ifdef UI_BRD_MCHF
     if (Iq96_Active())
     {
-        Iq96_DecimInit(&s_dec_l);
-        Iq96_DecimInit(&s_dec_r);
-        Iq96_InterpInit(&s_int_l);
-        Iq96_InterpInit(&s_int_r);
-        memset((void*)&dma96, 0, sizeof(dma96));
-        HAL_I2SEx_TransmitReceive_DMA(&hi2s3,(uint16_t*)dma96.out,(uint16_t*)dma96.in,sizeof(dma96.in)/sizeof(dma96.in[0].l));
+        Iq96_DecimInit(&s96->dec_l);
+        Iq96_DecimInit(&s96->dec_r);
+        Iq96_InterpInit(&s96->int_l);
+        Iq96_InterpInit(&s96->int_r);
+        memset((void*)&s96->dma, 0, sizeof(s96->dma));
+        HAL_I2SEx_TransmitReceive_DMA(&hi2s3,(uint16_t*)s96->dma.out,(uint16_t*)s96->dma.in,sizeof(s96->dma.in)/sizeof(s96->dma.in[0].l));
     }
     else
     {

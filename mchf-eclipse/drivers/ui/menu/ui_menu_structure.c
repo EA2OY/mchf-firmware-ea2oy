@@ -515,7 +515,7 @@ const MenuDescriptor ea2oyGroup[] =
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_T1_WATTS, NULL, "Potencia TUNE T1", UiMenuDesc("Target TX drive power for Elecraft T1 closed-loop tune (0.5..2.0 W)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_THEME, NULL, "Tema UI v2", UiMenuDesc("UI v2 color palette: Oscuro, Alto Contr., Noct. Rojo") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CLEAN, NULL, "Pico central", UiMenuDesc("Espectro/cascada: Off, Auto (quita el pico del centro, fuga del oscilador local) o Calibrado (perfil medido sin antena). Solo afecta al dibujo, no al audio") },
-    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_IQ96, NULL, "Ancho espectro", UiMenuDesc("EXPERIMENTAL. 48 kHz (normal) o 96 kHz: el codec muestrea a 96 kHz y el espectro x1 muestra el doble de ancho. Se aplica al reiniciar. Mantener BAND- al encender vuelve a 48 kHz") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_IQ96, NULL, "Ancho espectro", UiMenuDesc("EXPERIMENTAL. 48 kHz (normal) o 96 kHz: el codec muestrea a 96 kHz y el espectro x1 muestra el doble de ancho. Se aplica al reiniciar (guardar config o apagar con POWER). Si el equipo no arranca bien a 96 kHz, al siguiente encendido vuelve solo a 48 kHz") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CAL, NULL, "Calibrar fondo", UiMenuDesc("Sin antena (o con carga) y en RX: mide unos segundos el ruido propio y guarda un perfil para quitar el pico central y espurias fijas. Con zoom distinto se usa Auto") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_BAT_ALARM, NULL, "Alarma Bateria", UiMenuDesc("Low battery voltage warning threshold (Off or 10.5V..12.5V)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_LOG_USB, NULL, "Log / USB", UiMenuDesc("Open QSO Log & USB pendrive manager screen") },

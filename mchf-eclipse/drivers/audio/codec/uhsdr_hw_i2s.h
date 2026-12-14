@@ -21,6 +21,7 @@ void UhsdrHwI2s_Codec_StartDMA(void);
 void UhsdrHwI2s_Codec_StopDMA(void);
 
 void UhsdrHwI2s_Codec_ClearTxDmaBuffer(void);
+uint8_t UhsdrHwI2s_Alloc96k(void);   /* FENIX: 1 = buffers for the 96 kHz mode allocated */
 
 #endif
 
