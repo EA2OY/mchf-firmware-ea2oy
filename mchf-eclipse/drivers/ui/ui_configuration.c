@@ -282,6 +282,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_EA2OY_BAT_ALARM, &ts.ea2oy_bat_alarm, 6, 0, 21 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_SCOPE_CLEAN, &ts.ea2oy_scope_clean, 1, 0, 2 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_IQ96, &ts.ea2oy_iq96, 0, 0, 1 },
+    { ConfigEntry_UInt8, EEPROM_EA2OY_SCOPE_CENTER, &ts.ea2oy_scope_center, 1, 0, 1 },
 	
     // the entry below MUST be the last entry, and only at the last position Stop is allowed
     {

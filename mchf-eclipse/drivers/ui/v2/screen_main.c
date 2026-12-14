@@ -516,6 +516,18 @@ static void spec_passband_cols(int* rx_col, int* pb_lo, int* pb_hi)
     }
 }
 
+/* FENIX: the span label and the TX warning banner sit on top of the scope. Repainting the scope
+ * columns under them and then redrawing them every frame made them flicker on the HY28, so their
+ * rectangles are now left out of the column blits and they are only redrawn when they change. */
+static bool        s_ovl_valid;          /* false after a full-screen repaint */
+static char        s_ovl_label[12];
+static const char* s_ovl_banner;
+#define OVL_LBL_X   (X_SPEC + 2)
+#define OVL_LBL_W   34
+#define OVL_BAN_X   36
+#define OVL_BAN_W   248
+#define OVL_BAN_H   22
+
 static void draw_spectrum(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -535,10 +547,38 @@ static void draw_spectrum(void)
     const bool osd_on  = Osd_Visible();
     const int  osd_c0  = POP_X - X_SPEC, osd_c1 = POP_X + POP_W - X_SPEC;   /* covered columns */
     const int  osd_rows = POP_Y + POP_H - Y_SPEC;                            /* covered rows from the top */
+    static bool osd_prev;
+    if (osd_prev && !osd_on) {
+        s_ovl_valid = false;   /* popup gone: redraw the overlays it may have covered */
+    }
+    osd_prev = osd_on;
 
     Gfx_HLine(0, Y_SPEC_TOP, GFX_SCR_W, t->panel);
     Gfx_Fill(0, Y_SPEC, X_SPEC, H_SPEC, t->bg);
     Gfx_Fill(X_SPEC + W_SPEC, Y_SPEC, GFX_SCR_W - (X_SPEC + W_SPEC), H_SPEC, t->bg);
+
+    /* overlays: span label (always) and TX warning banner (when needed, not under the popup) */
+    char sbuf[12];
+    snprintf(sbuf, sizeof sbuf, "%luk", (unsigned long)(span / 1000u));
+    const char* banner = NULL;
+    if (compute_oob_warning(&cur_state) && !osd_on) {
+        uint32_t tf = effective_tx_freq(&cur_state);
+        BandPlanMode bm = BandPlan_ModeAt(tf);
+        banner = "! OUT OF BAND - TX INHIBITED !";
+        if (!cur_state.force_oob_warning) {
+            if (bm == BP_MODE_BEACON) {
+                banner = "! BEACON SEGMENT - DO NOT TX !";
+            } else if (bm == BP_MODE_GUARD) {
+                banner = "! GUARD CHANNEL - DO NOT TX !";
+            } else if (cur_state.tx_active) {
+                banner = "! TX OUT OF BAND !";
+            }
+        }
+    }
+    const int lbl_c0 = OVL_LBL_X - X_SPEC, lbl_c1 = lbl_c0 + OVL_LBL_W;
+    const int lbl_r0 = 1, lbl_r1 = 2 + Gfx_Font10.height;
+    const int ban_c0 = OVL_BAN_X - X_SPEC, ban_c1 = ban_c0 + OVL_BAN_W;
+    const int ban_r0 = 16, ban_r1 = 16 + OVL_BAN_H;
 
     for (int col = 0; col < W_SPEC; col++) {
         uint16_t cbuf[H_SPEC];
@@ -576,37 +616,43 @@ static void draw_spectrum(void)
             }
             cbuf[row] = px;
         }
+        /* rows to leave alone in this column: popup (from the top), label or banner */
+        int skip0 = 0, skip1 = 0;
         if (osd_on && col >= osd_c0 && col < osd_c1) {
-            /* popup is up: repaint only below it so the popup does not flicker */
-            Gfx_Blit(X_SPEC + col, Y_SPEC + osd_rows, 1, H_SPEC - osd_rows, cbuf + osd_rows);
-        } else {
-            Gfx_Blit(X_SPEC + col, Y_SPEC, 1, H_SPEC, cbuf);
+            skip0 = 0; skip1 = osd_rows;
+        } else if (col >= lbl_c0 && col < lbl_c1) {
+            skip0 = lbl_r0; skip1 = lbl_r1;
+        } else if (banner && col >= ban_c0 && col < ban_c1) {
+            skip0 = ban_r0; skip1 = ban_r1;
         }
-    }
-
-    char sbuf[16];
-    snprintf(sbuf, sizeof sbuf, "%luk", (unsigned long)(span / 1000u));
-    Gfx_Text(X_SPEC + 4, Y_SPEC + 2, sbuf, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
-
-    /* Out-of-band / beacon / guard TX warning banner */
-    if (compute_oob_warning(&cur_state) && !osd_on) {
-        uint32_t tf = effective_tx_freq(&cur_state);
-        BandPlanMode bm = BandPlan_ModeAt(tf);
-        const char* msg = "! OUT OF BAND - TX INHIBITED !";
-        if (!cur_state.force_oob_warning) {
-            if (bm == BP_MODE_BEACON) {
-                msg = "! BEACON SEGMENT - DO NOT TX !";
-            } else if (bm == BP_MODE_GUARD) {
-                msg = "! GUARD CHANNEL - DO NOT TX !";
-            } else if (cur_state.tx_active) {
-                msg = "! TX OUT OF BAND !";
+        if (skip1 <= skip0) {
+            Gfx_Blit(X_SPEC + col, Y_SPEC, 1, H_SPEC, cbuf);
+        } else {
+            if (skip0 > 0) {
+                Gfx_Blit(X_SPEC + col, Y_SPEC, 1, skip0, cbuf);
+            }
+            if (skip1 < H_SPEC) {
+                Gfx_Blit(X_SPEC + col, Y_SPEC + skip1, 1, H_SPEC - skip1, cbuf + skip1);
             }
         }
-        const int bx = 36, by = Y_SPEC + 16, bw = 248, bh = 22;
+    }
+
+    /* label: drawn only when its text changes (or after a full repaint) */
+    if (!s_ovl_valid || strcmp(sbuf, s_ovl_label) != 0) {
+        Gfx_Fill(OVL_LBL_X, Y_SPEC + lbl_r0, OVL_LBL_W, lbl_r1 - lbl_r0, t->panel_alt);
+        Gfx_Text(X_SPEC + 4, Y_SPEC + 2, sbuf, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+        snprintf(s_ovl_label, sizeof s_ovl_label, "%s", sbuf);
+    }
+    /* Out-of-band / beacon / guard TX warning banner: drawn only when it appears or changes */
+    if (banner && (!s_ovl_valid || banner != s_ovl_banner)) {
+        const int bx = OVL_BAN_X, by = Y_SPEC + ban_r0, bw = OVL_BAN_W, bh = OVL_BAN_H;
+        Gfx_Fill(bx, by, bw, bh, t->panel_alt);
         Gfx_RRectAA(bx, by, bw, bh, 4, t->alert, t->panel_alt);
-        Gfx_Text(bx + bw / 2, by + (bh - Gfx_Font12.height) / 2, msg,
+        Gfx_Text(bx + bw / 2, by + (bh - Gfx_Font12.height) / 2, banner,
                  &Gfx_Font12, t->pill_text, t->alert, GFX_ALIGN_CENTER);
     }
+    s_ovl_banner = banner;
+    s_ovl_valid  = true;
 }
 
 static void draw_bandplan_bar(void)
@@ -810,6 +856,7 @@ static void main_exit(void)
 
 static void main_draw_full(void)
 {
+    s_ovl_valid = false;   /* scope overlays must be redrawn after the full repaint */
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, 0, GFX_SCR_W, GFX_SCR_H, t->bg);
     drawn_vfo_big_w = -1;

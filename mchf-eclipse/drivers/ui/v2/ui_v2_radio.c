@@ -545,7 +545,7 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
             /* FENIX: with IF translation (zoom x1) the carrier is off-centre: show the symmetric
              * window around it, so the tuned frequency is always in the middle (48 -> 36 kHz). */
             float half = (cpos < (float)sw - cpos) ? cpos : (float)sw - cpos;
-            if (off_px > 1.0f || off_px < -1.0f) {
+            if (ts.ea2oy_scope_center && (off_px > 1.0f || off_px < -1.0f)) {
                 if (half >= (float)sw * 0.25f) {
                     s_crop_lo = (uint16_t)((cpos - half) * 1024.0f / (float)sw + 0.5f);
                     s_crop_n  = (uint16_t)(2.0f * half * 1024.0f / (float)sw + 0.5f);
