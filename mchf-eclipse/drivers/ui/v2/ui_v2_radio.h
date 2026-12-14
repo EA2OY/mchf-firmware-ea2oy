@@ -71,6 +71,9 @@ typedef struct UiV2Radio_Snapshot {
     uint8_t  spec_magnify;
     uint16_t spec_crop_lo;   /* 1/1024 of the data width, see MainScreenState */
     uint16_t spec_crop_n;
+    uint32_t spec_data_center_hz;   /* centre of the full (uncropped) scope data */
+    uint32_t spec_fft_center_hz;    /* same, when the last spectrum frame was taken */
+    float    spec_data_hzpp;        /* Hz per data pixel (256 px wide) */
 
     /* EA2OY Beta 2: native encoder boxes (what M1/M2/M3 selected), formatted like the native UI.
      * One cell per encoder = the function currently under that encoder. enc_min == enc_max: no bar. */
@@ -220,4 +223,6 @@ void UiV2Radio_InitMenuV2(void (*on_exit)(void*));
 }
 #endif
 
+const uint32_t* UiV2Radio_GetWaterfallRowCenters(void);   /* FENIX: data centre (Hz) per waterfall row */
+void UiV2Radio_ClearWaterfallRowCenters(void);
 #endif /* UI_V2_RADIO_H */

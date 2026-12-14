@@ -99,6 +99,12 @@ typedef struct MainScreenState {
     uint32_t       spec_span_hz;   /* total span in Hz (0 -> 48000) */
     uint16_t       spec_crop_lo;   /* FENIX: shown part of the scope/waterfall data, in 1/1024 of its width */
     uint16_t       spec_crop_n;    /*        (0 = whole width) - used to centre the tuned frequency */
+    /* FENIX: waterfall follows the tuning. Centre frequency of the full data width now and per
+     * waterfall row (NULL / 0 = unknown, no shift), and Hz per data pixel. */
+    uint32_t       spec_data_center_hz;
+    uint32_t       spec_fft_center_hz;   /* data centre when the shown spectrum trace was taken */
+    const uint32_t* wfall_row_center_hz;
+    float          spec_data_hzpp;
     int16_t        rx_filter_lo_hz;/* passband lower offset from RX freq, e.g. +300 */
     int16_t        rx_filter_hi_hz;/* passband upper offset from RX freq, e.g. +2700 */
     const uint8_t* spectrum_bins;  /* spec_len bytes (0..255), NULL = flat */

@@ -580,6 +580,14 @@ static void draw_spectrum(void)
     const int ban_c0 = OVL_BAN_X - X_SPEC, ban_c1 = ban_c0 + OVL_BAN_W;
     const int ban_r0 = 16, ban_r1 = 16 + OVL_BAN_H;
 
+    /* FENIX: while tuning, move the last trace by the tuning change until the next FFT frame */
+    int trace_shift = 0;
+    if (cur_state.spec_fft_center_hz != 0u && cur_state.spec_data_center_hz != 0u && cur_state.spec_data_hzpp > 0.0f) {
+        float d = ((float)(int32_t)(cur_state.spec_data_center_hz - cur_state.spec_fft_center_hz)) / cur_state.spec_data_hzpp;
+        trace_shift = (int)(d >= 0.0f ? d + 0.5f : d - 0.5f);
+        trace_shift = (trace_shift * (int)slen) / 256;   /* data pixels -> trace bins */
+    }
+
     for (int col = 0; col < W_SPEC; col++) {
         uint16_t cbuf[H_SPEC];
         bool in_pb = (pb_lo >= 0 && col >= pb_lo && col <= pb_hi);
@@ -589,9 +597,10 @@ static void draw_spectrum(void)
 
         int sig_h = 0;
         if (cur_state.spectrum_bins) {
-            int bi = crop_index(col, slen);
-            if (bi >= (int)slen) { bi = (int)slen - 1; }
-            sig_h = ((int)cur_state.spectrum_bins[bi] * (H_SPEC - 3)) / 255;
+            int bi = crop_index(col, slen) + trace_shift;
+            if (bi >= 0 && bi < (int)slen) {
+                sig_h = ((int)cur_state.spectrum_bins[bi] * (H_SPEC - 3)) / 255;
+            }
         }
         int top_row = (H_SPEC - 1) - sig_h;
 
@@ -767,15 +776,22 @@ static void draw_waterfall(void)
         } else {
             uint16_t src_row = (uint16_t)((head + nrows - (uint16_t)r) % nrows);
             const uint8_t* src = cur_state.waterfall_ring + (uint32_t)src_row * stride;
-            if (ww == W_SPEC && cur_state.spec_crop_n == 0u) {
+            if (ww == W_SPEC && cur_state.spec_crop_n == 0u && cur_state.wfall_row_center_hz == NULL) {
                 for (int c = 0; c < W_SPEC; c++) {
                     row_buf[c] = waterfall_color(src[c], theme_id);
                 }
             } else {
+                /* FENIX: shift old rows by the tuning change since they were taken, so signals stay
+                 * on their frequency while the VFO moves (as on modern SDRs) */
+                int shift = 0;
+                const uint32_t rc = cur_state.wfall_row_center_hz ? cur_state.wfall_row_center_hz[src_row] : 0u;
+                if (rc != 0u && cur_state.spec_data_center_hz != 0u && cur_state.spec_data_hzpp > 0.0f) {
+                    float d = ((float)(int32_t)(cur_state.spec_data_center_hz - rc)) / cur_state.spec_data_hzpp;
+                    shift = (int)(d >= 0.0f ? d + 0.5f : d - 0.5f);
+                }
                 for (int c = 0; c < W_SPEC; c++) {
-                    int bi = crop_index(c, ww);
-                    if (bi >= (int)ww) { bi = (int)ww - 1; }
-                    row_buf[c] = waterfall_color(src[bi], theme_id);
+                    int bi = crop_index(c, ww) + shift;
+                    row_buf[c] = (bi >= 0 && bi < (int)ww) ? waterfall_color(src[bi], theme_id) : t->panel_alt;
                 }
             }
         }
@@ -990,7 +1006,8 @@ static void main_update(void)
         if (dec_changed ||
             cur_state.waterfall_seq != drawn_state.waterfall_seq ||
             cur_state.waterfall_ring != drawn_state.waterfall_ring ||
-            cur_state.wfall_head != drawn_state.wfall_head) {
+            cur_state.wfall_head != drawn_state.wfall_head ||
+            cur_state.spec_data_center_hz != drawn_state.spec_data_center_hz) {
             draw_waterfall();
             /* the strip rows are not touched by the waterfall rows: repaint it only when needed */
             if (dec_changed || !cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {

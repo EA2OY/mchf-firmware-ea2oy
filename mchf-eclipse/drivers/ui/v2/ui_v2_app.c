@@ -2546,6 +2546,10 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     ms->spec_span_hz    = s->spec_span_hz;
     ms->spec_crop_lo    = s->spec_crop_lo;
     ms->spec_crop_n     = s->spec_crop_n;
+    ms->spec_data_center_hz = s->spec_data_center_hz;
+    ms->spec_fft_center_hz  = s->spec_fft_center_hz;
+    ms->spec_data_hzpp      = s->spec_data_hzpp;
+    ms->wfall_row_center_hz = UiV2Radio_GetWaterfallRowCenters();
 
     MainScreen_SetPill(0, MAINSCR_PILL_MODE,   demod_pill_text(s), WPILL_ACCENT);
     MainScreen_SetPill(1, MAINSCR_PILL_FILTER, s->filter_name, WPILL_ON);

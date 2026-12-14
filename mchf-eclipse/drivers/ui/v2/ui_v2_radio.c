@@ -26,6 +26,23 @@ extern uint32_t SystemCoreClock;
 
 static uint8_t  s_spec_bins[256];
 static uint16_t s_crop_lo = 0u, s_crop_n = 1024u;   /* shown window of the scope data, 1/1024 units */
+#define WF_MAX_ROWS 256u
+static uint32_t s_wf_row_center[WF_MAX_ROWS];         /* data centre (Hz) of each waterfall row */
+static uint32_t s_data_center_hz;                     /* data centre of the latest spectrum */
+static uint32_t s_last_fft_center_hz;                 /* data centre when the last FFT frame was taken */
+
+/* centre frequency of the full scope data (LO, or LO + translate in zoom modes), from the dial */
+static uint32_t scope_data_center_hz(void)
+{
+    const float hzpp = sd.hz_per_pixel;
+    const int   sw   = (sd.Slayout != NULL && sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
+    if (!(hzpp > 0.0f)) {
+        return 0u;
+    }
+    float off_px = sd.rx_carrier_pos + 0.5f - (float)sw * 0.5f;
+    int32_t c = (int32_t)RadioManagement_GetRXDialFrequency() - (int32_t)(off_px * hzpp);
+    return c > 0 ? (uint32_t)c : 0u;
+}
 static uint16_t s_spec_len = 256u;
 static uint32_t s_spec_seq = 1u;
 static uint32_t s_wfall_seq = 1u;
@@ -67,8 +84,16 @@ void UiV2Radio_SpectrumNotify(uint8_t what)
             s_spec_bins[i] = (uint8_t)v;
         }
         s_spec_seq++;
+        s_last_fft_center_hz = scope_data_center_hz();
     }
     if (what & 2u) {
+        /* the row just written (same index rule as UiV2Radio_GetWaterfall) */
+        uint16_t rows = (uint16_t)sd.wfall_size;
+        if (rows == 0u || rows > WF_MAX_ROWS) { rows = (rows == 0u) ? 56u : WF_MAX_ROWS; }
+        uint16_t head = (uint16_t)((sd.wfall_line > 0u) ? (sd.wfall_line - 1u) : (rows - 1u));
+        if (head < WF_MAX_ROWS) {
+            s_wf_row_center[head] = s_last_fft_center_hz;
+        }
         s_wfall_seq++;
     }
 }
@@ -97,6 +122,16 @@ void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t*
     if (rows_out)   { *rows_out   = rows; }
     if (head_out)   { *head_out   = head; }
     if (seq_out)    { *seq_out    = s_wfall_seq; }
+}
+
+const uint32_t* UiV2Radio_GetWaterfallRowCenters(void)
+{
+    return s_wf_row_center;
+}
+
+void UiV2Radio_ClearWaterfallRowCenters(void)
+{
+    memset(s_wf_row_center, 0, sizeof s_wf_row_center);
 }
 
 
@@ -556,6 +591,10 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
         }
         out->spec_crop_lo = s_crop_lo;
         out->spec_crop_n  = s_crop_n;
+        s_data_center_hz  = scope_data_center_hz();
+        out->spec_data_center_hz = s_data_center_hz;
+        out->spec_fft_center_hz  = s_last_fft_center_hz;
+        out->spec_data_hzpp      = hzpp * (float)sw / 256.0f;
         out->spec_magnify = sd.magnify;
     }
     out->undervoltage = pwmt.undervoltage_detected ? 1u : 0u;
