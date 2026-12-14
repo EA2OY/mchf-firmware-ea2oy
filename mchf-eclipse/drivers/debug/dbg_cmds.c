@@ -435,17 +435,19 @@ static void print_fault(const BbFault* f)
                (unsigned long)f->r[6], (unsigned long)f->r[5], (unsigned long)f->r[7]);
     Dbg_Printf("  r0=%08lX r1=%08lX r2=%08lX r3=%08lX r12=%08lX\n", (unsigned long)f->r[0], (unsigned long)f->r[1],
                (unsigned long)f->r[2], (unsigned long)f->r[3], (unsigned long)f->r[4]);
-    Dbg_Printf("  cfsr=%08lX hfsr=%08lX mmfar=%08lX bfar=%08lX exc_lr=%08lX msp=%08lX\n", (unsigned long)f->cfsr,
-               (unsigned long)f->hfsr, (unsigned long)f->mmfar, (unsigned long)f->bfar, (unsigned long)f->exc_lr, (unsigned long)f->msp);
+    Dbg_Printf("  cfsr=%08lX hfsr=%08lX mmfar=%08lX bfar=%08lX exc_lr=%08lX msp=%08lX crumb=%lX\n", (unsigned long)f->cfsr,
+               (unsigned long)f->hfsr, (unsigned long)f->mmfar, (unsigned long)f->bfar, (unsigned long)f->exc_lr, (unsigned long)f->msp,
+               (unsigned long)f->crumb);
     Dbg_Puts("  stack");
-    for (int i = 0; i < 12; i++) { Dbg_Printf(" %08lX", (unsigned long)f->stack[i]); }
+    for (int i = 0; i < 11; i++) { Dbg_Printf(" %08lX", (unsigned long)f->stack[i]); }
     Dbg_Puts("\n");
 }
 static void print_hang(const BbHang* h)
 {
-    Dbg_Printf("hang boot=%lu t_ms=%lu stalled_ms=%lu isr_pm=%lu psv_pm=%lu\n  pcs", (unsigned long)h->boot,
-               (unsigned long)h->t_ms, (unsigned long)h->stalled_ms, (unsigned long)h->isr_pm, (unsigned long)h->psv_pm);
-    for (int i = 0; i < 24; i++) { Dbg_Printf(" %08lX", (unsigned long)h->pcs[i]); }
+    Dbg_Printf("hang boot=%lu t_ms=%lu stalled_ms=%lu isr_pm=%lu psv_pm=%lu crumb=%lX\n  pcs", (unsigned long)h->boot,
+               (unsigned long)h->t_ms, (unsigned long)h->stalled_ms, (unsigned long)h->isr_pm, (unsigned long)h->psv_pm,
+               (unsigned long)h->crumb);
+    for (int i = 0; i < 22; i++) { Dbg_Printf(" %08lX", (unsigned long)h->pcs[i]); }
     Dbg_Puts("\n");
 }
 static int c_crash(DbgCall* c)
@@ -456,7 +458,7 @@ static int c_crash(DbgCall* c)
     if (!f && !h) { Dbg_Puts("no records\n"); }
     if (f) { print_fault(f); }
     if (h) { print_hang(h); }
-    Dbg_Printf("hang_reset=%u\n", Bb_HangReset());
+    Dbg_Printf("hang_reset=%u prev_run_crumb=%lX\n", Bb_HangReset(), (unsigned long)Bb_PrevCrumb());
     return DBG_DONE;
 }
 static int c_crash_clear(DbgCall* c) { (void)c; Bb_ClearRecords(); if (arg(c, 0) && strcmp(arg(c, 0), "all") == 0) { Bb_HistoryClear(); } return DBG_DONE; }

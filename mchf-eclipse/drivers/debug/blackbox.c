@@ -30,10 +30,13 @@ typedef struct {
 } BbStore;
 
 static BbStore bb BB_NOINIT;
+volatile uint32_t g_bb_crumb BB_NOINIT;
+static uint32_t s_prev_crumb;
 
 /* volatile live state (normal .bss) */
-static volatile uint32_t s_pc_ring[BB_PCRING];
-static volatile uint32_t s_pc_idx;
+static volatile uint32_t s_pc_ring[BB_PCRING] BB_NOINIT;   /* kept over a warm reset: last PCs before it */
+static volatile uint32_t s_pc_idx BB_NOINIT;
+static uint32_t s_prev_pcs[8];
 static volatile uint32_t s_beat, s_beat_seen, s_silent_ticks;
 static volatile uint8_t  s_hang_active;
 static volatile uint32_t* s_prof_buf;
@@ -54,12 +57,19 @@ void Bb_Init(void)
 {
     const uint32_t csr = RCC->CSR;
     RCC->CSR |= RCC_CSR_RMVF;
+    if (bb.magic == BB_MAGIC) {
+        /* warm reset (RAM kept): remember where the audio interrupt last found the CPU */
+        for (uint32_t k = 0; k < 8u; k++) { s_prev_pcs[k] = s_pc_ring[(s_pc_idx - 1u - k) % BB_PCRING]; }
+    }
+    s_pc_idx = 0u;
     if (bb.magic != BB_MAGIC) {
         memset(&bb, 0, sizeof bb);
         bb.magic = BB_MAGIC;
         for (int i = 0; i < BBM_COUNT; i++) { bb.lvl[i] = BBL_WARN; }
     }
     bb.boot_count++;
+    s_prev_crumb = (bb.boot_count > 1u) ? g_bb_crumb : 0u;   /* garbage after a cold boot */
+    g_bb_crumb = 0u;
     bb.reset_csr = csr;
     if ((bb.fault.valid == BB_REC_MAGIC && bb.fault.boot + 1u == bb.boot_count) ||
         (bb.hang.valid == BB_REC_MAGIC && bb.hang.boot + 1u == bb.boot_count && bb.hang_reset)) {
@@ -76,6 +86,16 @@ void Bb_Init(void)
 }
 
 uint32_t Bb_BootCount(void)  { return bb.boot_count; }
+uint32_t Bb_PrevCrumb(void)  { return s_prev_crumb; }
+const uint32_t* Bb_PrevPcs(void) { return s_prev_pcs; }
+
+void Bb_Reboot(void)
+{
+    /* without BOOT_REBOOT the bootloader waits ~seconds with the power latch released: the radio switches off */
+    *(__IO uint32_t*)(SRAM2_BASE) = 0x55u;
+    __DSB();
+    NVIC_SystemReset();
+}
 uint32_t Bb_ResetCause(void) { return bb.reset_csr; }
 
 const char* Bb_ResetCauseText(void)
@@ -173,12 +193,15 @@ uint8_t Bb_SaveFault(const uint32_t* frame, uint32_t exc_lr)
     BbFault* f = &bb.fault;
     f->boot = bb.boot_count;
     f->t_ms = now_ms();
-    for (int i = 0; i < 8; i++) { f->r[i] = frame[i]; }
+    const uintptr_t fp = (uintptr_t)frame;
+    const int ok = (fp >= 0x20000000u && fp + 80u <= 0x20020000u) || (fp >= 0x10000000u && fp + 80u <= 0x10010000u);
+    for (int i = 0; i < 8; i++) { f->r[i] = ok ? frame[i] : 0u; }
     f->cfsr = SCB->CFSR; f->hfsr = SCB->HFSR; f->mmfar = SCB->MMFAR; f->bfar = SCB->BFAR;
     f->exc_lr = exc_lr; f->msp = __get_MSP();
-    for (int i = 0; i < 12; i++) { f->stack[i] = frame[8 + i]; }
+    f->crumb = g_bb_crumb;
+    for (int i = 0; i < 11; i++) { f->stack[i] = ok ? frame[8 + i] : 0u; }
     f->valid = BB_REC_MAGIC;
-    Bb_Event(BBE_FAULT_SEEN, 0, (int32_t)frame[6]);
+    Bb_Event(BBE_FAULT_SEEN, 0, (int32_t)f->r[6]);
     /* fault loop protection: 3rd early fault in a row -> safe boot; still failing -> halt as before */
     if (f->t_ms < 15000u && bb.fault_streak >= 4u) { return 0u; }
     if (f->t_ms < 15000u && bb.fault_streak >= 2u) { Dbg_RequestSafeBoot(); }
@@ -291,11 +314,12 @@ __attribute__((used)) void Bb_IsrSample(const uint32_t* frame)
         h->t_ms = now_ms();
         h->stalled_ms = Bb_MainStallMs();
         Instr_GetLoad(&h->isr_pm, &h->psv_pm, NULL, NULL, NULL);
-        for (uint32_t k = 0; k < 24u; k++) { h->pcs[k] = s_pc_ring[(s_pc_idx - 1u - k) % BB_PCRING]; }
+        h->crumb = g_bb_crumb;
+        for (uint32_t k = 0; k < 22u; k++) { h->pcs[k] = s_pc_ring[(s_pc_idx - 1u - k) % BB_PCRING]; }
         h->valid = BB_REC_MAGIC;
         Bb_Event(BBE_HANG, 0, (int32_t)pc);
         if (bb.hang_reset) {
-            NVIC_SystemReset();
+            Bb_Reboot();
         }
     }
 }

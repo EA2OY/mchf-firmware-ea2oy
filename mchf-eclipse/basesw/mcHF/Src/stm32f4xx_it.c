@@ -185,7 +185,7 @@ of this function. */
     /* FENIX: keep the fault in the black box (survives the reset, copied to EEPROM at boot) and restart */
     if (Bb_SaveFault(pulFaultStackAddress, r5x))
     {
-        NVIC_SystemReset();
+        Bb_Reboot();
     }
 
     while (1)

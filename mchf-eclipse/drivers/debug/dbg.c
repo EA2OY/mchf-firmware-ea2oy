@@ -80,9 +80,11 @@ static void flush_to_usb(void)
         if (n > TXR - off) { n = TXR - off; }
         if (n > room) { n = room; }
         if (n > 512u) { n = 512u; }
+        BB_CRUMB(0x301);
         NVIC_DisableIRQ(OTG_FS_IRQn);
         CDC_Transmit_FS((uint8_t*)&s_txr[off], (uint16_t)n);
         NVIC_EnableIRQ(OTG_FS_IRQn);
+        BB_CRUMB(0x302);
         s_txt += n;
         g_dbg.tx_bytes += n;
         room -= n;
@@ -145,16 +147,43 @@ int Dbg_Fail(int code, const char* msg)
     return -code;
 }
 
+/* independent watchdog, armed by the first debug session only: a CPU stuck with interrupts dead
+ * (lockup, endless ISR) is reset after ~16 s. BOOT_REBOOT is kept in place so that reset does not
+ * switch the radio off and RAM (black box, crumbs, last PCs) survives for "!!crash". */
+static uint8_t s_wdg_on;
+static void wdg_keep(void)
+{
+    if (!s_wdg_on) { return; }
+    *(__IO uint32_t*)(SRAM2_BASE) = 0x55u;
+    IWDG->KR = 0xAAAAu;
+}
+static void wdg_arm(void)
+{
+    if (s_wdg_on) { return; }
+    *(__IO uint32_t*)(SRAM2_BASE) = 0x55u;
+    IWDG->KR = 0xCCCCu;          /* start (LSI ~32 kHz) */
+    IWDG->KR = 0x5555u;          /* unlock PR/RLR */
+    IWDG->PR = 6u;               /* /256 -> 125 Hz */
+    IWDG->RLR = 2000u;           /* 16 s */
+    IWDG->KR = 0xAAAAu;
+    s_wdg_on = 1u;
+}
+
 void Dbg_Enter(void)
 {
     if (g_dbg.active) { return; }
+    BB_CRUMB(0x100);
+    wdg_arm();
+    BB_CRUMB(0x101);
     memset(&g_dbg, 0, sizeof g_dbg);
     s_txh = s_txt = 0u;
     g_dbg.active = 1u;
     g_dbg.perm = DBG_PERM_READ;
     g_dbg.last_rx_ms = HAL_GetTick();
     g_dbg.log_cursor = Bb_TextHead();
+    BB_CRUMB(0x102);
     Bb_Event(BBE_DBG_SESSION, 1, 0);
+    BB_CRUMB(0x103);
     Dbg_Printf("\nFENIX debug %s proto %d - 'help' para la lista de comandos\n", FENIX_FW_VERSION, FENIX_DBG_PROTO);
 }
 
@@ -302,28 +331,36 @@ static void background(void)
 
 void Dbg_Poll(void)
 {
+    wdg_keep();
     Bb_MainBeat();
     event_watch();
     Dbg_TxSafetyPoll();
     Dbg_CapPoll();
-    if (!g_dbg.active) { return; }
+    if (!g_dbg.active) { BB_CRUMB(1); return; }
+    BB_CRUMB(0x201);
     if (CatDriver_GetInterfaceState() != CAT_CONNECTED) { session_end("usb closed"); return; }
     if (HAL_GetTick() - g_dbg.last_rx_ms > (g_dbg.timeout_s ? g_dbg.timeout_s : 600u) * 1000u) {
         Dbg_Puts("!timeout\n"); flush_to_usb(); session_end("timeout"); return;
     }
+    BB_CRUMB(0x202);
     read_input();
     if (!g_dbg.active) { return; }
+    BB_CRUMB(0x203);
     run_cmd();
+    BB_CRUMB(0x204);
     if (g_dbg.cmd == NULL) { background(); Dbg_ShotPoll(); }
+    BB_CRUMB(0x205);
     flush_to_usb();
+    BB_CRUMB(0x206);
 }
 
 /* ---------------------------------------------------------------- emergency responder (USB IRQ) */
-static char s_em[240];
+static char s_em[400];
 
 static void em_send(int n)
 {
-    if (n > 0) { CDC_Transmit_FS((uint8_t*)s_em, (uint16_t)n); }
+    /* same guard as flush_to_usb: never overrun the transmit ring (drop the answer instead) */
+    if (n > 0 && (uint32_t)n <= CDC_TxFree_FS()) { CDC_Transmit_FS((uint8_t*)s_em, (uint16_t)n); }
 }
 
 uint8_t Dbg_UsbRxIsr(const uint8_t* buf, uint32_t len)
@@ -338,7 +375,34 @@ uint8_t Dbg_UsbRxIsr(const uint8_t* buf, uint32_t len)
     cmd[k] = '\0';
     int n = 0;
     if (strcmp(cmd, "ping") == 0) {
-        n = snprintf(s_em, sizeof s_em, "!!pong t=%lu stall_ms=%lu\n", (unsigned long)HAL_GetTick(), (unsigned long)Bb_MainStallMs());
+        n = snprintf(s_em, sizeof s_em, "!!pong t=%lu stall_ms=%lu crumb=%lX prev_crumb=%lX fw=%s\n", (unsigned long)HAL_GetTick(),
+                     (unsigned long)Bb_MainStallMs(), (unsigned long)g_bb_crumb, (unsigned long)Bb_PrevCrumb(), FENIX_FW_VERSION);
+    } else if (strcmp(cmd, "crash") == 0) {
+        /* black box without a session: last fault and last hang (pc/lr in hex, resolve with addr2line) */
+        const BbFault* f = Bb_LastFault();
+        const BbHang* h = Bb_LastHang();
+        n = snprintf(s_em, sizeof s_em, "!!crash boots=%lu reset=%s prev_crumb=%lX", (unsigned long)Bb_BootCount(),
+                     Bb_ResetCauseText(), (unsigned long)Bb_PrevCrumb());
+        if (f) {
+            n += snprintf(s_em + n, sizeof s_em - (size_t)n, " | fault boot=%lu t=%lu pc=%08lX lr=%08lX cfsr=%08lX hfsr=%08lX bfar=%08lX mmfar=%08lX exc_lr=%08lX crumb=%lX st=%08lX,%08lX,%08lX,%08lX",
+                          (unsigned long)f->boot, (unsigned long)f->t_ms, (unsigned long)f->r[6], (unsigned long)f->r[5],
+                          (unsigned long)f->cfsr, (unsigned long)f->hfsr, (unsigned long)f->bfar, (unsigned long)f->mmfar,
+                          (unsigned long)f->exc_lr, (unsigned long)f->crumb, (unsigned long)f->stack[0], (unsigned long)f->stack[1],
+                          (unsigned long)f->stack[2], (unsigned long)f->stack[3]);
+        }
+        if (h && n < (int)sizeof s_em - 120) {
+            n += snprintf(s_em + n, sizeof s_em - (size_t)n, " | hang boot=%lu t=%lu crumb=%lX pcs=%08lX,%08lX,%08lX,%08lX,%08lX,%08lX",
+                          (unsigned long)h->boot, (unsigned long)h->t_ms, (unsigned long)h->crumb, (unsigned long)h->pcs[0],
+                          (unsigned long)h->pcs[1], (unsigned long)h->pcs[2], (unsigned long)h->pcs[3], (unsigned long)h->pcs[4],
+                          (unsigned long)h->pcs[5]);
+        }
+        const uint32_t* pp = Bb_PrevPcs();
+        if (n < (int)sizeof s_em - 80) {
+            n += snprintf(s_em + n, sizeof s_em - (size_t)n, " | prev_pcs=%08lX,%08lX,%08lX,%08lX,%08lX,%08lX", (unsigned long)pp[0],
+                          (unsigned long)pp[1], (unsigned long)pp[2], (unsigned long)pp[3], (unsigned long)pp[4], (unsigned long)pp[5]);
+        }
+        if (n > (int)sizeof s_em - 2) { n = (int)sizeof s_em - 2; }
+        s_em[n++] = '\n'; s_em[n] = '\0';
     } else if (strcmp(cmd, "pc") == 0) {
         uint32_t pcs[12];
         int m = Bb_PcRing(pcs, 12);
@@ -363,13 +427,13 @@ uint8_t Dbg_UsbRxIsr(const uint8_t* buf, uint32_t len)
         n += snprintf(s_em + n, sizeof s_em - (size_t)n, "\n");
     } else if (strcmp(cmd, "safe") == 0) {
         Dbg_RequestSafeBoot();
-        NVIC_SystemReset();
+        Bb_Reboot();
     } else if (strcmp(cmd, "reset") == 0) {
-        NVIC_SystemReset();
+        Bb_Reboot();
     } else if (strcmp(cmd, "dfu") == 0) {
         Dbg_RebootDfu();
     } else {
-        n = snprintf(s_em, sizeof s_em, "!!cmds: ping pc perf state trace safe reset dfu\n");
+        n = snprintf(s_em, sizeof s_em, "!!cmds: ping crash pc perf state trace safe reset dfu\n");
     }
     if (n >= (int)sizeof s_em) { n = (int)sizeof s_em - 1; }
     em_send(n);

@@ -25,6 +25,7 @@
 #include "timesync.h"
 #include "log_cat.h"
 #include "dbg.h"
+#include "blackbox.h"
 #ifdef bool
 #undef bool
 #endif
@@ -1362,7 +1363,9 @@ static void CatDriver_HandleCommands()
         case FENIX_DEBUG:
             if (ft817.req[0] == 'F' && ft817.req[1] == 'N' && ft817.req[2] == 'X')
             {
+                BB_CRUMB(0x411);
                 Dbg_Enter();
+                BB_CRUMB(0x412);
                 return;     /* the rest of the buffer belongs to the debug session */
             }
             break;
@@ -1453,7 +1456,7 @@ void CatDriver_HandleProtocol()
                 int hello_done;
                 if (cat_hello_prefix(&hello_done))
                 {
-                    if (hello_done) { Dbg_Enter(); }
+                    if (hello_done) { BB_CRUMB(0x401); Dbg_Enter(); BB_CRUMB(0x402); }
                     break;  /* wait for the rest of "hello" without the CAT timeout dropping it */
                 }
                 CatDriver_HandleCommands();

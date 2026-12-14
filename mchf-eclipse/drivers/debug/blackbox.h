@@ -33,7 +33,8 @@ typedef struct {
     uint32_t t_ms;           /* uptime */
     uint32_t r[8];           /* r0 r1 r2 r3 r12 lr pc xpsr */
     uint32_t cfsr, hfsr, mmfar, bfar, exc_lr, msp;
-    uint32_t stack[12];      /* words above the exception frame */
+    uint32_t crumb;          /* debug-session progress marker when it happened */
+    uint32_t stack[11];      /* words above the exception frame */
 } BbFault;                   /* 128 bytes: one EEPROM page-friendly record */
 
 typedef struct {
@@ -42,7 +43,8 @@ typedef struct {
     uint32_t t_ms;           /* when detected */
     uint32_t stalled_ms;     /* main loop silence when recorded */
     uint32_t isr_pm, psv_pm; /* last published CPU load */
-    uint32_t pcs[24];        /* last interrupted PCs (newest first) */
+    uint32_t crumb;
+    uint32_t pcs[22];        /* last interrupted PCs (newest first) */
 } BbHang;
 
 #define BB_REC_MAGIC   0xFE1D0BB5u
@@ -86,6 +88,13 @@ int         Bb_HistoryRead(int slot, uint8_t* rec128);              /* EEPROM hi
 void        Bb_HistoryClear(void);
 void        Bb_SetHangReset(uint8_t on);
 uint8_t     Bb_HangReset(void);
+
+/* progress marker ("breadcrumb"), survives a reset: shows where the debug path was when it died */
+extern volatile uint32_t g_bb_crumb;
+#define BB_CRUMB(x) (g_bb_crumb = (uint32_t)(x))
+uint32_t    Bb_PrevCrumb(void);
+const uint32_t* Bb_PrevPcs(void);                 /* 8 PCs (newest first) before a warm reset, 0 on cold boot */                    /* last crumb of the previous run */
+void        Bb_Reboot(void);                       /* restart keeping the power latch (bootloader 0x55) */
 
 /* PC sampler (called from the audio DMA IRQ wrapper) */
 void        Bb_IsrSample(const uint32_t* frame);
