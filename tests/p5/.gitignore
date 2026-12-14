@@ -1,0 +1,6 @@
+out/
+__pycache__/
+*.obj
+*.exe
+*.pyc
+
