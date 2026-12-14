@@ -123,7 +123,14 @@
     // OPTION
     // with IS_SMALL_BUILD we are not automatically including USE_FREEDV as it uses lot of memory
     // both RAM and flash
-    #define USE_FREEDV
+    // EA2OY fork: FreeDV is left out by default (saves ~66 KB flash, avoids its
+    // runtime heap use). Build with EXTRACFLAGS=-DWITH_FREEDV to bring it back.
+    #if !defined(WITH_FREEDV) && !defined(NO_FREEDV)
+        #define NO_FREEDV
+    #endif
+    #if !defined(NO_FREEDV)
+        #define USE_FREEDV
+    #endif
 #endif // IS_SMALL_BUILD
 
 // some special switches
