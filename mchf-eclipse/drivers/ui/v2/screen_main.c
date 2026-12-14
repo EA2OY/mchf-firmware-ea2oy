@@ -1,0 +1,898 @@
+/* EA2OY fork - Icom-style 320x240 main screen for UI v2. GPLv3. */
+#include "screen_main.h"
+#include "bandplan_iaru_r1.h"
+#include "gfx.h"
+#include "gfx_theme.h"
+#include "gfx_fonts_gen.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#ifndef GFX_SIM
+#include "uhsdr_board.h"
+#include "../../../hardware/uhsdr_keypad.h"
+#include "../encoder/ui_rotary.h"
+#else
+enum {
+    BUTTON_F3_PRESSED = 9,
+    BUTTON_F1_PRESSED = 10,
+    BUTTON_F2_PRESSED = 11,
+    BUTTON_F4_PRESSED = 12,
+    BUTTON_F5_PRESSED = 14
+};
+enum { ENC1 = 0, ENC2 = 1, ENC3 = 2, ENCFREQ = 3 };
+#endif
+
+/* Layout Y coordinates (total 320x240) */
+#define Y_STATUS     0
+#define H_STATUS     18
+#define Y_VFO        18
+#define H_VFO        60
+#define X_METER      218
+#define W_METER      100
+#define Y_SPEC_TOP   78
+#define Y_SPEC       79
+#define H_SPEC       MAINSCR_SPEC_H   /* 56 -> y=79..135 */
+#define Y_BANDPLAN   135
+#define H_BANDPLAN   8                /* y=135..143 */
+#define Y_WFALL      143
+#define H_WFALL      MAINSCR_WFALL_H  /* 56 -> y=143..199 */
+#define Y_ENC        200
+#define H_ENC        20
+#define Y_SOFTKEY    WIDGET_SOFTKEY_Y /* 220..240 */
+
+#define X_SPEC       2
+#define W_SPEC       MAINSCR_SPEC_W   /* 316 */
+
+static MainScreenState     cur_state;
+static MainScreenState     drawn_state;
+static MainScreenCallbacks callbacks;
+
+static bool       active;
+static bool       dirty_all = true;
+static uint8_t    drawn_theme = 0xFFu;
+static int        drawn_vfo_big_w;
+static uint16_t   pill_x0[MAINSCR_MAX_PILLS];
+static uint16_t   pill_x1[MAINSCR_MAX_PILLS];
+static uint8_t    pill_shown_count;
+
+static WBarMeter  rx_s_meter;
+static WBarMeter  tx_po_meter;
+static WBarMeter  tx_swr_meter;
+static WBarMeter  tx_alc_meter;
+
+/* ---------------------------------------------------------------- helpers */
+
+static uint32_t effective_tx_freq(const MainScreenState* st)
+{
+    return st->tx_freq_hz ? st->tx_freq_hz : st->freq_hz;
+}
+
+static uint32_t effective_center_freq(const MainScreenState* st)
+{
+    return st->spec_center_hz ? st->spec_center_hz : st->freq_hz;
+}
+
+static uint32_t effective_span_hz(const MainScreenState* st)
+{
+    return st->spec_span_hz ? st->spec_span_hz : 48000u;
+}
+
+static bool compute_oob_warning(const MainScreenState* st)
+{
+    if (st->force_oob_warning) {
+        return true;
+    }
+    return !BandPlan_IsTxAllowed(effective_tx_freq(st));
+}
+
+static uint8_t fitted_pills(const MainScreenState* st)
+{
+    const int max_x = GFX_SCR_W - 3 - 38 - 4 - 60 - 2; /* matches Widget_StatusBar clock left */
+    int x = 3;
+    uint8_t n = st->npills > MAINSCR_MAX_PILLS ? MAINSCR_MAX_PILLS : st->npills;
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < n; i++) {
+        int pw = Widget_PillWidth(st->pills[i].text, &Gfx_Font10);
+        if (x + pw > max_x) {
+            break;
+        }
+        pill_x0[i] = (uint16_t)x;
+        pill_x1[i] = (uint16_t)(x + pw);
+        x += pw + 3;
+        count++;
+    }
+    return count;
+}
+
+static void init_meters(void)
+{
+    static const WScaleMark s_marks[] = {
+        { 5, "1" }, { 27, "5" }, { 50, "9" }, { 71, "+20" }, { 93, "+40" }
+    };
+    rx_s_meter = (WBarMeter){
+        220, 21, 96, 32, 100, 22, 15, 18, s_marks, 5, &Gfx_Font10, -1, -1
+    };
+    tx_po_meter = (WBarMeter){
+        246, 22, 40, 10, 100, 10, 9, 0, NULL, 0, &Gfx_Font10, -1, -1
+    };
+    tx_swr_meter = (WBarMeter){
+        246, 40, 40, 10, 200, 12, 5, 9, NULL, 0, &Gfx_Font10, -1, -1
+    };
+    tx_alc_meter = (WBarMeter){
+        246, 58, 40, 10, 100, 10, 8, 9, NULL, 0, &Gfx_Font10, -1, -1
+    };
+}
+
+static uint16_t waterfall_color(uint8_t v, int theme_id)
+{
+    uint8_t r, g, b;
+    if (v > 63u) { v = 63u; }
+    if (theme_id == GFX_THEME_NIGHT_RED) {
+        if (v < 32u) {
+            r = (uint8_t)(v * 6u);
+            g = 0u;
+            b = 0u;
+        } else {
+            r = (uint8_t)(192u + (v - 32u) * 2u);
+            g = (uint8_t)((v - 32u) * 3u);
+            b = 0u;
+        }
+        return GFX_RGB(r, g, b);
+    }
+    /* Classic blue -> cyan -> yellow -> red/white waterfall */
+    if (v < 16u) {
+        r = 0u;
+        g = 0u;
+        b = (uint8_t)(v * 12u);
+    } else if (v < 32u) {
+        uint8_t k = (uint8_t)(v - 16u);
+        r = 0u;
+        g = (uint8_t)(k * 14u);
+        b = (uint8_t)(192u + k * 4u);
+    } else if (v < 48u) {
+        uint8_t k = (uint8_t)(v - 32u);
+        r = (uint8_t)(k * 16u);
+        g = 240u;
+        b = (uint8_t)(252u - k * 16u);
+    } else {
+        uint8_t k = (uint8_t)(v - 48u);
+        r = 255u;
+        g = (uint8_t)(240u - k * 14u);
+        b = (uint8_t)(k > 10u ? (k - 10u) * 40u : 0u);
+    }
+    return GFX_RGB(r, g, b);
+}
+
+/* ---------------------------------------------------------------- zone drawing */
+
+static void draw_status_bar(bool clock_only)
+{
+    if (clock_only) {
+        Widget_StatusBarClock(cur_state.clock_str);
+        return;
+    }
+    pill_shown_count = fitted_pills(&cur_state);
+    Widget_StatusBar(cur_state.pills, pill_shown_count, cur_state.clock_str,
+                     cur_state.volts_str, cur_state.volts_state);
+}
+
+static void draw_vfo_header(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    Gfx_Fill(0, Y_VFO, X_METER, 18, t->bg);
+
+    int x = 4;
+    const char* vfo_lbl = (cur_state.split || cur_state.vfo_b_freq_hz > 0u)
+                          ? (cur_state.active_vfo ? "B" : "A")
+                          : (cur_state.active_vfo ? "VFO B" : "VFO A");
+    x += Widget_PillState(x, Y_VFO + 2, 14, vfo_lbl,
+                          &Gfx_Font10, WPILL_ACCENT, t->bg) + 3;
+
+    const char* trx_lbl = cur_state.tune_active ? "TUNE" : (cur_state.tx_active ? "TX" : "RX");
+    uint8_t trx_st = cur_state.tune_active ? WPILL_WARN : (cur_state.tx_active ? WPILL_ALERT : WPILL_OK);
+    x += Widget_PillState(x, Y_VFO + 2, 14, trx_lbl, &Gfx_Font10, trx_st, t->bg) + 3;
+
+    if (cur_state.split) {
+        x += Widget_PillState(x, Y_VFO + 2, 14, "SPL", &Gfx_Font10, WPILL_WARN, t->bg) + 3;
+    }
+
+    uint32_t tf = effective_tx_freq(&cur_state);
+    const BandPlanBand* b = BandPlan_FindBand(tf);
+    BandPlanMode bm = BandPlan_ModeAt(tf);
+    char btag[16];
+    if (b) {
+        snprintf(btag, sizeof btag, "%s %s", b->name, BandPlan_ModeName(bm));
+    } else {
+        snprintf(btag, sizeof btag, "OOB");
+    }
+    uint8_t bst = (!b || bm == BP_MODE_GUARD) ? WPILL_ALERT
+                  : (bm == BP_MODE_BEACON ? WPILL_WARN : WPILL_OFF);
+    x += Widget_PillState(x, Y_VFO + 2, 14, btag, &Gfx_Font10, bst, t->bg) + 3;
+
+    if (cur_state.vfo_b_freq_hz > 0u) {
+        uint32_t bf = cur_state.vfo_b_freq_hz;
+        char bstr[20];
+        snprintf(bstr, sizeof bstr, "%lu.%03lu.%01lu",
+                 (unsigned long)(bf / 1000000u),
+                 (unsigned long)((bf / 1000u) % 1000u),
+                 (unsigned long)((bf / 100u) % 10u));
+        int avail = X_METER - 4 - x;
+        if (avail >= 48) {
+            Gfx_TextFixedField(x, Y_VFO + 3, avail, bstr, &Gfx_Font10,
+                               cur_state.split ? t->warn : t->text_dim, t->bg, GFX_ALIGN_RIGHT);
+        }
+    }
+}
+
+static void draw_vfo_freq(bool force_clear)
+{
+    const GfxTheme* t = Gfx_Theme();
+    uint32_t f = cur_state.freq_hz;
+    uint32_t mhz = f / 1000000u;
+    uint32_t khz = (f / 1000u) % 1000u;
+    uint32_t h100 = (f / 100u) % 10u;
+    uint32_t sub = f % 100u;
+
+    char big[16];
+    char small[8];
+    snprintf(big, sizeof big, "%lu.%03lu.%01lu",
+             (unsigned long)mhz, (unsigned long)khz, (unsigned long)h100);
+    snprintf(small, sizeof small, "%02lu", (unsigned long)sub);
+
+    int big_w = Gfx_TextWidth(big, &Gfx_FontVfo32);
+    if (force_clear || big_w != drawn_vfo_big_w) {
+        Gfx_Fill(0, Y_VFO + 18, X_METER, H_VFO - 18, t->bg);
+        drawn_vfo_big_w = big_w;
+    }
+
+    uint16_t fcol = cur_state.tx_active ? t->tx : t->text;
+    Gfx_TextFixedField(4, Y_VFO + 20, big_w, big, &Gfx_FontVfo32, fcol, t->bg, GFX_ALIGN_LEFT);
+
+    int sub_x = 4 + big_w + 2;
+    int sub_y = (Y_VFO + 20) + Gfx_FontVfo32.baseline - Gfx_Font16.baseline;
+    int sub_w = X_METER - 4 - sub_x;
+    if (sub_w > 0) {
+        Gfx_TextFixedField(sub_x, sub_y, sub_w, small, &Gfx_Font16, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+    }
+}
+
+static void draw_meter(bool full_reset)
+{
+    const GfxTheme* t = Gfx_Theme();
+    if (full_reset) {
+        Gfx_Fill(X_METER, Y_VFO, GFX_SCR_W - X_METER, H_VFO, t->bg);
+        rx_s_meter.drawn_val = -1;
+        tx_po_meter.drawn_val = -1;
+        tx_swr_meter.drawn_val = -1;
+        tx_alc_meter.drawn_val = -1;
+    }
+
+    if (!cur_state.tx_active) {
+        int sv = cur_state.s_val > 100u ? 100 : (int)cur_state.s_val;
+        int sp = cur_state.s_peak > 100u ? 100 : (int)cur_state.s_peak;
+        Widget_BarMeter(&rx_s_meter, sv, sp);
+        if (full_reset || strcmp(cur_state.s_text, drawn_state.s_text) != 0) {
+            Gfx_TextFixedField(220, 57, 96, cur_state.s_text, &Gfx_Font12,
+                               t->text, t->bg, GFX_ALIGN_LEFT);
+        }
+        return;
+    }
+
+    /* TX multifunction meter: Po + SWR + ALC */
+    uint16_t max_mw = cur_state.po_max_mw ? cur_state.po_max_mw : 10000u;
+    int po_pct = (int)(((uint32_t)cur_state.po_mw * 100u + max_mw / 2u) / max_mw);
+    if (po_pct > 100) { po_pct = 100; }
+
+    int swr_val = (int)cur_state.swr_x100 - 100;
+    if (swr_val < 0) { swr_val = 0; }
+    if (swr_val > 200) { swr_val = 200; }
+
+    int alc = cur_state.alc_pct > 100u ? 100 : (int)cur_state.alc_pct;
+
+    if (full_reset) {
+        Gfx_Text(220, 21, "Po",  &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+        Gfx_Text(220, 39, "SWR", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+        Gfx_Text(220, 57, "ALC", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+    }
+
+    Widget_BarMeter(&tx_po_meter, po_pct, po_pct);
+    Widget_BarMeter(&tx_swr_meter, swr_val, swr_val);
+    Widget_BarMeter(&tx_alc_meter, alc, alc);
+
+    char buf[12];
+    if (full_reset || cur_state.po_mw != drawn_state.po_mw) {
+        uint16_t mw = cur_state.po_mw;
+        snprintf(buf, sizeof buf, "%u.%uW", (unsigned)(mw / 1000u), (unsigned)((mw % 1000u) / 100u));
+        Gfx_TextFixedField(287, 21, 31, buf, &Gfx_Font10, t->text, t->bg, GFX_ALIGN_RIGHT);
+    }
+    if (full_reset || cur_state.swr_x100 != drawn_state.swr_x100) {
+        uint16_t s = cur_state.swr_x100 < 100u ? 100u : cur_state.swr_x100;
+        uint16_t col = s >= 250u ? t->alert : (s >= 200u ? t->warn : t->ok);
+        snprintf(buf, sizeof buf, "%u.%u", (unsigned)(s / 100u), (unsigned)((s % 100u) / 10u));
+        Gfx_TextFixedField(287, 39, 31, buf, &Gfx_Font10, col, t->bg, GFX_ALIGN_RIGHT);
+    }
+    if (full_reset || cur_state.alc_pct != drawn_state.alc_pct) {
+        uint16_t col = alc >= 85 ? t->alert : (alc >= 70 ? t->warn : t->text);
+        snprintf(buf, sizeof buf, "%u%%", (unsigned)alc);
+        Gfx_TextFixedField(287, 57, 31, buf, &Gfx_Font10, col, t->bg, GFX_ALIGN_RIGHT);
+    }
+}
+
+static int freq_to_spec_col(uint32_t target_hz, uint32_t center_hz, uint32_t span_hz)
+{
+    int64_t half = (int64_t)(span_hz / 2u);
+    int64_t diff = (int64_t)target_hz - (int64_t)center_hz;
+    if (diff < -half || diff > half) {
+        return -1;
+    }
+    return (int)(((diff + half) * (int64_t)W_SPEC) / (int64_t)span_hz);
+}
+
+static void draw_spectrum(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    uint32_t center = effective_center_freq(&cur_state);
+    uint32_t span   = effective_span_hz(&cur_state);
+    uint16_t slen   = cur_state.spec_len ? cur_state.spec_len : W_SPEC;
+
+    int rx_col = freq_to_spec_col(cur_state.freq_hz, center, span);
+    int tx_col = cur_state.split ? freq_to_spec_col(effective_tx_freq(&cur_state), center, span) : -1;
+
+    int pb_lo = -1, pb_hi = -1;
+    if (rx_col >= 0 && (cur_state.rx_filter_lo_hz != 0 || cur_state.rx_filter_hi_hz != 0)) {
+        int32_t f_lo = (int32_t)cur_state.freq_hz + cur_state.rx_filter_lo_hz;
+        int32_t f_hi = (int32_t)cur_state.freq_hz + cur_state.rx_filter_hi_hz;
+        if (f_lo > f_hi) { int32_t tmp = f_lo; f_lo = f_hi; f_hi = tmp; }
+        pb_lo = freq_to_spec_col((uint32_t)(f_lo > 0 ? f_lo : 0), center, span);
+        pb_hi = freq_to_spec_col((uint32_t)(f_hi > 0 ? f_hi : 0), center, span);
+        if (pb_lo < 0) { pb_lo = 0; }
+        if (pb_hi >= W_SPEC) { pb_hi = W_SPEC - 1; }
+    }
+
+    uint16_t pb_bg = Gfx_Blend16(t->accent, t->panel_alt, 3);
+    uint16_t fill_norm = Gfx_Blend16(t->accent, t->panel_alt, 6);
+    uint16_t fill_pb   = Gfx_Blend16(t->accent, pb_bg, 7);
+
+    Gfx_HLine(0, Y_SPEC_TOP, GFX_SCR_W, t->panel);
+    Gfx_Fill(0, Y_SPEC, X_SPEC, H_SPEC, t->bg);
+    Gfx_Fill(X_SPEC + W_SPEC, Y_SPEC, GFX_SCR_W - (X_SPEC + W_SPEC), H_SPEC, t->bg);
+
+    for (int col = 0; col < W_SPEC; col++) {
+        uint16_t cbuf[H_SPEC];
+        bool in_pb = (pb_lo >= 0 && col >= pb_lo && col <= pb_hi);
+        uint16_t bg_c   = in_pb ? pb_bg : t->panel_alt;
+        uint16_t fill_c = in_pb ? fill_pb : fill_norm;
+        bool vgrid = (col > 0 && (col % 39) == 0);
+
+        int sig_h = 0;
+        if (cur_state.spectrum_bins) {
+            int bi = (col * (int)slen) / W_SPEC;
+            if (bi >= (int)slen) { bi = (int)slen - 1; }
+            sig_h = ((int)cur_state.spectrum_bins[bi] * (H_SPEC - 3)) / 255;
+        }
+        int top_row = (H_SPEC - 1) - sig_h;
+
+        for (int row = 0; row < H_SPEC; row++) {
+            uint16_t px = bg_c;
+            if (vgrid || row == 14 || row == 28 || row == 42) {
+                px = t->panel;
+            }
+            if (cur_state.spectrum_bins) {
+                if (row > top_row) {
+                    px = fill_c;
+                } else if (row == top_row || (sig_h > 1 && row == top_row + 1)) {
+                    px = t->accent;
+                }
+            }
+            if (col == rx_col) {
+                px = t->warn;
+            } else if (col == tx_col) {
+                px = t->tx;
+            }
+            cbuf[row] = px;
+        }
+        Gfx_Blit(X_SPEC + col, Y_SPEC, 1, H_SPEC, cbuf);
+    }
+
+    char sbuf[16];
+    snprintf(sbuf, sizeof sbuf, "%luk", (unsigned long)(span / 1000u));
+    Gfx_Text(X_SPEC + 4, Y_SPEC + 2, sbuf, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+
+    /* Out-of-band / beacon / guard TX warning banner */
+    if (compute_oob_warning(&cur_state)) {
+        uint32_t tf = effective_tx_freq(&cur_state);
+        BandPlanMode bm = BandPlan_ModeAt(tf);
+        const char* msg = "! OUT OF BAND - TX INHIBITED !";
+        if (!cur_state.force_oob_warning) {
+            if (bm == BP_MODE_BEACON) {
+                msg = "! BEACON SEGMENT - DO NOT TX !";
+            } else if (bm == BP_MODE_GUARD) {
+                msg = "! GUARD CHANNEL - DO NOT TX !";
+            } else if (cur_state.tx_active) {
+                msg = "! TX OUT OF BAND !";
+            }
+        }
+        const int bx = 36, by = Y_SPEC + 16, bw = 248, bh = 22;
+        Gfx_RRectAA(bx, by, bw, bh, 4, t->alert, t->panel_alt);
+        Gfx_Text(bx + bw / 2, by + (bh - Gfx_Font12.height) / 2, msg,
+                 &Gfx_Font12, t->pill_text, t->alert, GFX_ALIGN_CENTER);
+    }
+}
+
+static void draw_bandplan_bar(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    uint32_t center = effective_center_freq(&cur_state);
+    uint32_t span   = effective_span_hz(&cur_state);
+    uint64_t lo_hz  = (center > span / 2u) ? (uint64_t)(center - span / 2u) : 0ULL;
+    int rx_col = freq_to_spec_col(cur_state.freq_hz, center, span);
+
+    Gfx_Fill(0, Y_BANDPLAN, GFX_SCR_W, 1, t->bg);
+    Gfx_Fill(0, Y_BANDPLAN + 1, X_SPEC, 5, t->bg);
+    Gfx_Fill(X_SPEC + W_SPEC, Y_BANDPLAN + 1, GFX_SCR_W - (X_SPEC + W_SPEC), 5, t->bg);
+
+    uint16_t edge_row[W_SPEC];
+    uint16_t mid_row[W_SPEC];
+
+    int seg_idx = 0;
+    const int nseg = BandPlan_SegmentCount();
+    BandPlanMode prev_mode = BP_MODE_OUT_OF_BAND;
+
+    for (int col = 0; col < W_SPEC; col++) {
+        uint32_t f_col = (uint32_t)(lo_hz + ((uint64_t)col * (uint64_t)span) / (uint64_t)W_SPEC);
+        while (seg_idx < nseg) {
+            const BandPlanSegment* s = BandPlan_GetSegment(seg_idx);
+            if (f_col < s->max_hz || (f_col == s->max_hz && BandPlan_FindBand(f_col) &&
+                BandPlan_FindBand(f_col)->max_hz == s->max_hz)) {
+                break;
+            }
+            seg_idx++;
+        }
+        BandPlanMode m = BP_MODE_OUT_OF_BAND;
+        if (seg_idx < nseg) {
+            const BandPlanSegment* s = BandPlan_GetSegment(seg_idx);
+            if (f_col >= s->min_hz &&
+                (f_col < s->max_hz || (f_col == s->max_hz && BandPlan_FindBand(f_col) != NULL))) {
+                m = (BandPlanMode)s->mode;
+            }
+        }
+
+        uint16_t ec, mc;
+        switch (m) {
+        case BP_MODE_CW:     ec = mc = t->accent; break;
+        case BP_MODE_DIGI:   ec = mc = t->warn;   break;
+        case BP_MODE_PHONE:  ec = mc = t->ok;     break;
+        case BP_MODE_BEACON:
+        case BP_MODE_GUARD:  ec = mc = t->alert;  break;
+        default:             ec = t->alert; mc = t->panel_alt; break;
+        }
+        if (col > 0 && m != prev_mode) {
+            ec = mc = t->bg;
+        }
+        if (col == rx_col) {
+            ec = mc = t->text;
+        }
+        edge_row[col] = ec;
+        mid_row[col]  = mc;
+        prev_mode = m;
+    }
+
+    Gfx_Blit(X_SPEC, Y_BANDPLAN + 1, W_SPEC, 1, edge_row);
+    Gfx_Blit(X_SPEC, Y_BANDPLAN + 2, W_SPEC, 1, mid_row);
+    Gfx_Blit(X_SPEC, Y_BANDPLAN + 3, W_SPEC, 1, mid_row);
+    Gfx_Blit(X_SPEC, Y_BANDPLAN + 4, W_SPEC, 1, mid_row);
+    Gfx_Blit(X_SPEC, Y_BANDPLAN + 5, W_SPEC, 1, edge_row);
+
+    Gfx_Fill(0, Y_BANDPLAN + 6, GFX_SCR_W, 2, t->bg);
+}
+
+static void draw_waterfall(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    int theme_id = Gfx_GetTheme();
+
+    Gfx_Fill(0, Y_WFALL, X_SPEC, H_WFALL, t->bg);
+    Gfx_Fill(X_SPEC + W_SPEC, Y_WFALL, GFX_SCR_W - (X_SPEC + W_SPEC), H_WFALL, t->bg);
+
+    if (!cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
+        Gfx_Fill(X_SPEC, Y_WFALL, W_SPEC, H_WFALL, t->panel_alt);
+        Gfx_Fill(0, Y_WFALL + H_WFALL, GFX_SCR_W, 1, t->bg);
+        return;
+    }
+
+    uint16_t ww     = cur_state.wfall_w ? cur_state.wfall_w : W_SPEC;
+    uint16_t stride = cur_state.wfall_stride ? cur_state.wfall_stride : ww;
+    uint16_t nrows  = cur_state.wfall_rows;
+    uint16_t head   = cur_state.wfall_head % nrows;
+
+    for (int r = 0; r < H_WFALL; r++) {
+        uint16_t row_buf[W_SPEC];
+        if (r >= (int)nrows) {
+            for (int c = 0; c < W_SPEC; c++) { row_buf[c] = t->panel_alt; }
+        } else {
+            uint16_t src_row = (uint16_t)((head + nrows - (uint16_t)r) % nrows);
+            const uint8_t* src = cur_state.waterfall_ring + (uint32_t)src_row * stride;
+            if (ww == W_SPEC) {
+                for (int c = 0; c < W_SPEC; c++) {
+                    row_buf[c] = waterfall_color(src[c], theme_id);
+                }
+            } else {
+                for (int c = 0; c < W_SPEC; c++) {
+                    int bi = (c * (int)ww) / W_SPEC;
+                    row_buf[c] = waterfall_color(src[bi], theme_id);
+                }
+            }
+        }
+        Gfx_Blit(X_SPEC, Y_WFALL + r, W_SPEC, 1, row_buf);
+    }
+    Gfx_Fill(0, Y_WFALL + H_WFALL, GFX_SCR_W, 1, t->bg);
+}
+
+static void draw_enc_bar(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    const char* labs[MAINSCR_ENC_COUNT];
+    const char* vals[MAINSCR_ENC_COUNT];
+    for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+        labs[i] = cur_state.enc_labels[i];
+        vals[i] = cur_state.enc_values[i];
+    }
+    Gfx_Fill(0, Y_ENC, GFX_SCR_W, 1, t->bg);
+    Gfx_Fill(0, Y_ENC + 1, 2, 18, t->bg);
+    Gfx_Fill(318, Y_ENC + 1, 2, 18, t->bg);
+    Widget_ValueBar(2, Y_ENC + 1, 316, 18, MAINSCR_ENC_COUNT,
+                    labs, vals, cur_state.enc_active, &Gfx_Font12);
+    Gfx_Fill(0, Y_ENC + 19, GFX_SCR_W, 1, t->bg);
+}
+
+static uint8_t softkey_state(const MainScreenState* st, int idx)
+{
+    if ((st->softkey_disabled_mask >> idx) & 1u) { return WKEY_DISABLED; }
+    if ((st->softkey_active_mask   >> idx) & 1u) { return WKEY_ACTIVE; }
+    return WKEY_NORMAL;
+}
+
+static void draw_softkeys(bool force_all)
+{
+    const GfxTheme* t = Gfx_Theme();
+    if (force_all) {
+        Gfx_Fill(0, Y_SOFTKEY, GFX_SCR_W, WIDGET_SOFTKEY_H, t->bg);
+    }
+    for (int i = 0; i < MAINSCR_SOFTKEY_COUNT; i++) {
+        uint8_t ns = softkey_state(&cur_state, i);
+        uint8_t os = softkey_state(&drawn_state, i);
+        if (force_all || ns != os ||
+            strcmp(cur_state.softkeys[i], drawn_state.softkeys[i]) != 0) {
+            Widget_SoftKey(i, cur_state.softkeys[i], ns, &Gfx_Font12);
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- Screen callbacks */
+
+static bool main_on_touch(int x, int y, bool hold);
+
+static void main_enter(void)
+{
+    active = true;
+    dirty_all = true;
+    init_meters();
+    Screen_SetTouchHandler(&MainScreen, main_on_touch);
+}
+
+static void main_exit(void)
+{
+    active = false;
+}
+
+static void main_draw_full(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    Gfx_Fill(0, 0, GFX_SCR_W, GFX_SCR_H, t->bg);
+    drawn_vfo_big_w = -1;
+
+    draw_status_bar(false);
+    draw_vfo_header();
+    draw_vfo_freq(true);
+    draw_meter(true);
+    draw_spectrum();
+    draw_bandplan_bar();
+    draw_waterfall();
+    draw_enc_bar();
+    draw_softkeys(true);
+
+    drawn_state = cur_state;
+    drawn_theme = (uint8_t)Gfx_GetTheme();
+    dirty_all = false;
+}
+
+static void main_update(void)
+{
+    if (!active) { return; }
+    if (dirty_all || (uint8_t)Gfx_GetTheme() != drawn_theme) {
+        main_draw_full();
+        return;
+    }
+
+    /* Status bar: fast clock-only path when only UTC text changed */
+    bool pills_or_volts_changed =
+        (cur_state.npills != drawn_state.npills) ||
+        (cur_state.volts_state != drawn_state.volts_state) ||
+        (strcmp(cur_state.volts_str, drawn_state.volts_str) != 0);
+    if (!pills_or_volts_changed) {
+        for (uint8_t i = 0; i < cur_state.npills && i < MAINSCR_MAX_PILLS; i++) {
+            if (cur_state.pills[i].state != drawn_state.pills[i].state ||
+                strcmp(cur_state.pills[i].text, drawn_state.pills[i].text) != 0) {
+                pills_or_volts_changed = true;
+                break;
+            }
+        }
+    }
+    if (pills_or_volts_changed) {
+        draw_status_bar(false);
+    } else if (strcmp(cur_state.clock_str, drawn_state.clock_str) != 0) {
+        draw_status_bar(true);
+    }
+
+    /* VFO header & frequency */
+    bool vfo_hdr_changed =
+        (cur_state.active_vfo != drawn_state.active_vfo) ||
+        (cur_state.split != drawn_state.split) ||
+        (cur_state.tx_active != drawn_state.tx_active) ||
+        (cur_state.tune_active != drawn_state.tune_active) ||
+        (cur_state.vfo_b_freq_hz != drawn_state.vfo_b_freq_hz) ||
+        (effective_tx_freq(&cur_state) != effective_tx_freq(&drawn_state));
+    if (vfo_hdr_changed) {
+        draw_vfo_header();
+    }
+    if (cur_state.freq_hz != drawn_state.freq_hz ||
+        cur_state.tx_active != drawn_state.tx_active) {
+        draw_vfo_freq(false);
+    }
+
+    /* Meter */
+    bool meter_mode_changed =
+        (cur_state.tx_active != drawn_state.tx_active) ||
+        (cur_state.meter_mode != drawn_state.meter_mode);
+    bool meter_val_changed = meter_mode_changed ||
+        (!cur_state.tx_active && (cur_state.s_val != drawn_state.s_val ||
+                                  cur_state.s_peak != drawn_state.s_peak ||
+                                  strcmp(cur_state.s_text, drawn_state.s_text) != 0)) ||
+        (cur_state.tx_active && (cur_state.po_mw != drawn_state.po_mw ||
+                                 cur_state.swr_x100 != drawn_state.swr_x100 ||
+                                 cur_state.alc_pct != drawn_state.alc_pct));
+    if (meter_val_changed) {
+        draw_meter(meter_mode_changed);
+    }
+
+    /* Spectrum + bandplan bar */
+    bool bp_changed =
+        (effective_center_freq(&cur_state) != effective_center_freq(&drawn_state)) ||
+        (effective_span_hz(&cur_state) != effective_span_hz(&drawn_state)) ||
+        (cur_state.freq_hz != drawn_state.freq_hz);
+    bool spec_changed = bp_changed ||
+        (cur_state.spectrum_seq != drawn_state.spectrum_seq) ||
+        (cur_state.spectrum_bins != drawn_state.spectrum_bins) ||
+        (cur_state.rx_filter_lo_hz != drawn_state.rx_filter_lo_hz) ||
+        (cur_state.rx_filter_hi_hz != drawn_state.rx_filter_hi_hz) ||
+        (cur_state.split != drawn_state.split) ||
+        (cur_state.tx_freq_hz != drawn_state.tx_freq_hz) ||
+        (cur_state.tx_active != drawn_state.tx_active) ||
+        (cur_state.force_oob_warning != drawn_state.force_oob_warning);
+    if (spec_changed) {
+        draw_spectrum();
+    }
+    if (bp_changed) {
+        draw_bandplan_bar();
+    }
+
+    /* Waterfall */
+    if (cur_state.waterfall_seq != drawn_state.waterfall_seq ||
+        cur_state.waterfall_ring != drawn_state.waterfall_ring ||
+        cur_state.wfall_head != drawn_state.wfall_head) {
+        draw_waterfall();
+    }
+
+    /* Encoder bar */
+    bool enc_changed = (cur_state.enc_active != drawn_state.enc_active);
+    for (int i = 0; i < MAINSCR_ENC_COUNT && !enc_changed; i++) {
+        if (strcmp(cur_state.enc_labels[i], drawn_state.enc_labels[i]) != 0 ||
+            strcmp(cur_state.enc_values[i], drawn_state.enc_values[i]) != 0) {
+            enc_changed = true;
+        }
+    }
+    if (enc_changed) {
+        draw_enc_bar();
+    }
+
+    /* Softkeys */
+    draw_softkeys(false);
+
+    drawn_state = cur_state;
+}
+
+static void fire_softkey(int idx, bool hold)
+{
+    if (idx < 0 || idx >= MAINSCR_SOFTKEY_COUNT) { return; }
+    if ((cur_state.softkey_disabled_mask >> idx) & 1u) { return; }
+    if (callbacks.on_softkey) {
+        callbacks.on_softkey(idx, hold);
+    }
+}
+
+static bool main_on_key(uint8_t key, bool hold)
+{
+    int sk = -1;
+    switch (key) {
+    case BUTTON_F1_PRESSED: sk = 0; break;
+    case BUTTON_F2_PRESSED: sk = 1; break;
+    case BUTTON_F3_PRESSED: sk = 2; break;
+    case BUTTON_F4_PRESSED: sk = 3; break;
+    case BUTTON_F5_PRESSED: sk = 4; break;
+    default: break;
+    }
+    if (sk >= 0) {
+        fire_softkey(sk, hold);
+        return true;
+    }
+    if (callbacks.on_hw_key) {
+        return callbacks.on_hw_key(key, hold);
+    }
+    return false;
+}
+
+static void main_on_enc(uint8_t enc, int delta)
+{
+    if (delta != 0 && callbacks.on_hw_enc) {
+        callbacks.on_hw_enc(enc, delta);
+    }
+}
+
+static bool main_on_touch(int x, int y, bool hold)
+{
+    if (x < 0 || x >= GFX_SCR_W || y < 0 || y >= GFX_SCR_H) {
+        return false;
+    }
+
+    /* Zone 1: Status bar (y = 0..17) */
+    if (y < Y_VFO) {
+        for (uint8_t i = 0; i < pill_shown_count; i++) {
+            if (x >= (int)pill_x0[i] && x < (int)pill_x1[i]) {
+                if (callbacks.on_pill_touch) { callbacks.on_pill_touch((int)i, hold); }
+                return true;
+            }
+        }
+        /* Clock + voltage area on the right */
+        if (x >= GFX_SCR_W - 3 - 38 - 4 - 60) {
+            if (callbacks.on_clock_touch) { callbacks.on_clock_touch(hold); }
+            return true;
+        }
+        return false;
+    }
+
+    /* Zone 2: VFO A/B & Meter (y = 18..77) */
+    if (y < Y_SPEC_TOP) {
+        if (x < X_METER) {
+            if (callbacks.on_vfo_touch) { callbacks.on_vfo_touch(hold); }
+        } else {
+            if (callbacks.on_meter_touch) { callbacks.on_meter_touch(hold); }
+        }
+        return true;
+    }
+
+    /* Zone 3: Spectrum / BandPlan / Waterfall (y = 78..199) */
+    if (y < Y_ENC) {
+        uint32_t center = effective_center_freq(&cur_state);
+        uint32_t span   = effective_span_hz(&cur_state);
+        int col = x - X_SPEC;
+        if (col < 0) { col = 0; }
+        if (col >= W_SPEC) { col = W_SPEC - 1; }
+        int64_t f = (int64_t)center - (int64_t)(span / 2u) +
+                    ((int64_t)col * (int64_t)span) / (int64_t)W_SPEC;
+        if (f < 0) { f = 0; }
+        if (callbacks.on_spectrum_touch) {
+            callbacks.on_spectrum_touch(x, y, (uint32_t)f, hold);
+        }
+        return true;
+    }
+
+    /* Zone 4: Encoder bar (y = 200..219) */
+    if (y < Y_SOFTKEY) {
+        int cell = -1;
+        for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+            int cx0 = 2 + (i * W_SPEC) / MAINSCR_ENC_COUNT;
+            int cx1 = 2 + ((i + 1) * W_SPEC) / MAINSCR_ENC_COUNT - (i + 1 < MAINSCR_ENC_COUNT ? 2 : 0);
+            if (x >= cx0 && x < cx1) {
+                cell = i;
+                break;
+            }
+        }
+        if (cell >= 0) {
+            cur_state.enc_active = (int8_t)cell;
+            if (callbacks.on_enc_touch) { callbacks.on_enc_touch(cell, hold); }
+            return true;
+        }
+        return false;
+    }
+
+    /* Zone 5: F1..F5 Softkey bar (y = 220..239) */
+    for (int i = 0; i < MAINSCR_SOFTKEY_COUNT; i++) {
+        int kx = 1 + i * (WIDGET_SOFTKEY_W + WIDGET_SOFTKEY_GAP);
+        if (x >= kx && x < kx + WIDGET_SOFTKEY_W) {
+            fire_softkey(i, hold);
+            return true;
+        }
+    }
+    return false;
+}
+
+const Screen MainScreen = {
+    .name      = "Main",
+    .enter     = main_enter,
+    .exit      = main_exit,
+    .draw_full = main_draw_full,
+    .update    = main_update,
+    .on_key    = main_on_key,
+    .on_enc    = main_on_enc
+};
+
+/* ---------------------------------------------------------------- public API */
+
+void MainScreen_InitDefaults(MainScreenState* st)
+{
+    if (!st) { return; }
+    memset(st, 0, sizeof *st);
+
+    st->freq_hz         = 14074000u;
+    st->spec_span_hz    = 48000u;
+    st->rx_filter_lo_hz = 300;
+    st->rx_filter_hi_hz = 2700;
+    st->po_max_mw       = 10000u;
+
+    st->pills[0] = (WPill){ "USB",  WPILL_ACCENT };
+    st->pills[1] = (WPill){ "2.4k", WPILL_ON };
+    st->pills[2] = (WPill){ "AGC-M", WPILL_ON };
+    st->pills[3] = (WPill){ "NR",   WPILL_OFF };
+    st->pills[4] = (WPill){ "NB",   WPILL_OFF };
+    st->npills   = 5;
+
+    snprintf(st->clock_str, sizeof st->clock_str, "--:--:--Z");
+    snprintf(st->volts_str, sizeof st->volts_str, "13.8V");
+    st->volts_state = WPILL_OFF;
+
+    snprintf(st->s_text, sizeof st->s_text, "S0");
+
+    snprintf(st->enc_labels[0], sizeof st->enc_labels[0], "AF");
+    snprintf(st->enc_values[0], sizeof st->enc_values[0], "12");
+    snprintf(st->enc_labels[1], sizeof st->enc_labels[1], "RF");
+    snprintf(st->enc_values[1], sizeof st->enc_values[1], "80");
+    snprintf(st->enc_labels[2], sizeof st->enc_labels[2], "RIT");
+    snprintf(st->enc_values[2], sizeof st->enc_values[2], "0");
+    st->enc_active = 0;
+
+    snprintf(st->softkeys[0], sizeof st->softkeys[0], "MENU");
+    snprintf(st->softkeys[1], sizeof st->softkeys[1], "SPLIT");
+    snprintf(st->softkeys[2], sizeof st->softkeys[2], "VFO A/B");
+    snprintf(st->softkeys[3], sizeof st->softkeys[3], "TUNE");
+    snprintf(st->softkeys[4], sizeof st->softkeys[4], "MODE");
+}
+
+MainScreenState* MainScreen_State(void)
+{
+    return &cur_state;
+}
+
+void MainScreen_SetCallbacks(const MainScreenCallbacks* cb)
+{
+    if (cb) {
+        callbacks = *cb;
+    } else {
+        memset(&callbacks, 0, sizeof callbacks);
+    }
+}
+
+void MainScreen_Invalidate(void)
+{
+    dirty_all = true;
+}
