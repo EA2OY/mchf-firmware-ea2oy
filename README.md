@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.5: [Releases → FÉNIX Beta 2.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.5) (`fw-mchf.bin`, MD5 `2679ea484fc49b294a635ef997d24524`). Flasheo manual.
+Binario compilado Beta 2.6: [Releases → FÉNIX Beta 2.6](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.6) (`fw-mchf.bin`, MD5 `2f6658cc2a6a854f72b5f9b7e89f66ef`). Flasheo manual.
 
 ### Funciones añadidas
 
@@ -31,6 +31,8 @@ Binario compilado Beta 2.5: [Releases → FÉNIX Beta 2.5](https://github.com/EA
 - Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom.
 - Tocar para sintonizar (corregido en B2.2 y B2.4); pulsación larga = zoom.
 - **Cascada y traza del espectro siguen al VFO al sintonizar** (B2.5).
+- **Cascada a altura completa (56 líneas)** (B2.6); sin la escala del S-meter viejo en TX (B2.6).
+- Cambio de paso tocando la etiqueta del paso junto a la frecuencia (corto = mayor, largo = menor); STEP-/STEP+ siguen igual (B2.6).
 - Banda del filtro de RX bien visible (también en la cascada) y marcador de TX en split.
 - Frecuencia sintonizada centrada (ancho total − 2 × traslación de FI); opción «Espectro centrado» Sí/No en el menú (No = ancho completo) (B2.4).
 - Supresión del pico central: Off / Auto / Calibrado, con perfil guardado en EEPROM.
@@ -69,7 +71,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.5 compiled binary: [Releases → FÉNIX Beta 2.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.5) (`fw-mchf.bin`, MD5 `2679ea484fc49b294a635ef997d24524`). Manual flashing.
+Beta 2.6 compiled binary: [Releases → FÉNIX Beta 2.6](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.6) (`fw-mchf.bin`, MD5 `2f6658cc2a6a854f72b5f9b7e89f66ef`). Manual flashing.
 
 ### Added features
 
@@ -86,6 +88,8 @@ Beta 2.5 compiled binary: [Releases → FÉNIX Beta 2.5](https://github.com/EA2O
 - True geometry: centre at the LO, ±6 kHz IF shift and zoom.
 - Tap to tune (fixed in B2.2 and B2.4); long press = zoom.
 - **Waterfall and spectrum trace follow the VFO while tuning** (B2.5).
+- **Full-height waterfall (56 rows)** (B2.6); no legacy S-meter scale on TX (B2.6).
+- Tap the step label next to the frequency to change the step (short = up, long = down); STEP-/STEP+ unchanged (B2.6).
 - RX filter passband clearly visible (also on the waterfall) and TX marker in split.
 - Tuned frequency centred (full width − 2 × IF shift); «Espectro centrado» menu option Yes/No (No = full width) (B2.4).
 - Centre-spike suppression: Off / Auto / Calibrated, with profile stored in EEPROM.

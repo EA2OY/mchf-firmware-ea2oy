@@ -18,6 +18,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.3 | `f0a4b0bf` | Compilada |
 | Beta 2.4 | `56ba4b94` | Compilada |
 | Beta 2.5 | `8e2d3ab3` | Compilada |
+| Beta 2.6 | `f6e4c595` | Compilada |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -55,6 +56,8 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 |---|---|---|---|
 | Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom | B2 | `ui_v2_radio.c` (snapshot) | Probado PC |
 | Tocar para sintonizar (lógica nativa: paso según zoom, 5 kHz en AM, respeta el bloqueo); pulsación larga = zoom | B2, corregido en B2.2 y B2.4 | `UiV2Radio_TouchTune` | Probado PC |
+| Cambio de paso tocando la etiqueta del paso junto a la frecuencia (corto = mayor, largo = menor); STEP-/STEP+ siguen igual | B2.6 | `screen_main.c`, `ui_v2_app.c` | Sin probar |
+| Cascada a altura completa (56 líneas) | B2.6 | `ui_spectrum.c` | Sin probar |
 | Cascada y traza del espectro que siguen al VFO al sintonizar (cada línea guarda su frecuencia central y se desplaza) | B2.5 | `screen_main.c`, `ui_v2_radio.c` | Probado PC |
 | Banda del filtro de RX bien visible, también en la cascada; marcador de TX en split | B2.2 | `screen_main.c` | Probado PC |
 | Frecuencia sintonizada en el centro (en x1: ancho total − 2 × traslación de FI; con 12 kHz: 24k/72k). Opción "Espectro centrado" Sí/No (No = ancho completo) | B2.2, opción en B2.4 | `ui_v2_radio.c` (recorte) | Probado PC |
@@ -110,6 +113,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D23 | Las superposiciones del espectro (etiqueta del ancho, globo de baliza o fuera de banda) no se repintan con las columnas y solo se redibujan al cambiar | La HY28 es lenta: repintar y redibujar en cada cuadro se ve como parpadeo | Doble búfer (no hay RAM) |
 | D24 | 20 huecos de manejadores táctiles (antes 8) | Hay 14 pantallas con manejador; con 8 la principal se quedaba sin hueco y el toque solo pitaba (fallo de la Beta 1 a la 2.3) | Lista dinámica |
 | D25 | La cascada se desplaza con la sintonía guardando la frecuencia central de cada línea (1 KB) en vez de mover los datos | No hay que tocar el búfer nativo de la cascada ni su rutina, y el desplazamiento es exacto al píxel | Dejarla fija como el UHSDR original |
+| D26 | Con la UI v2 el núcleo guarda 56 líneas de cascada, independientemente de su diseño nativo oculto | La v2 dibuja 56 y el diseño nativo de 320×240 solo daba ~37 (franja vacía); el búfer ya tiene sitio para 80 | Escalar las líneas |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
