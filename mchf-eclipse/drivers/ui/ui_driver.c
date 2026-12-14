@@ -64,6 +64,7 @@
 #include "audio_convolution.h"
 #include "audio_agc.h"
 #include "instr.h"
+#include "splash.h"
 #include "timesync.h"
 #include "timesync_util.h"
 #include "timesync_wizard.h"
@@ -6058,21 +6059,16 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 }
 
 
-static uint16_t startUpScreen_nextLineY;
 static bool startUpError = false;
 
 /**
- * @brief use this method to report initialization problems on splash screen, may only be used during splash screen presence (!)
- *
- * @param isProblem if set to true, the problem is reported on screen, otherwise nothing is done
- * @param txt pointer to a text string characterizing the problem detected
- *
+ * @brief report initialization problems on the FENIX splash screen (only valid while the splash is shown)
  */
 void UiDriver_StartupScreen_LogIfProblem(bool isProblem, const char* txt)
 {
 	if (isProblem)
 	{
-		startUpScreen_nextLineY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x,startUpScreen_nextLineY,320,txt,Black,Red3,0);
+		Splash_LogProblem(txt);
 		startUpError = true;
 	}
 }
@@ -6109,47 +6105,39 @@ static void UiDriver_FirmwareVersionUpdateConfig()
 }
 
 
+static void startup_backlight_on(void)     { UiLcdHy28_BacklightEnable(true); }
+static uint32_t startup_now_ms(void)        { return HAL_GetTick(); }
+static void startup_delay_ms(uint32_t ms)   { HAL_Delay(ms); }
+static _Bool startup_skip(void)             { return UiLcdHy28_TouchscreenHasProcessableCoordinates() ? 1 : 0; }
+
 /**
- * @brief show initial splash screen, we run AFTER the configuration storage has been initialized!
- * @param hold_time how long the screen to be shown before proceeding (in ms)
+ * @brief show the FENIX splash screen, we run AFTER the configuration storage has been initialized!
  */
 void UiDriver_StartUpScreenInit()
 {
-	char   tx[100];
+	char ver[24];
+	char hw[64];
 	uint32_t clr;
-	// Clear all
+	snprintf(ver, sizeof ver, "%s", UiMenu_GetSystemInfo(&clr, INFO_FW_VERSION));
+	snprintf(hw, sizeof hw, "%s", DEVICE_STRING);   /* config storage not initialised yet at this point */
+
+	SplashInfo si = {
+		.uhsdr_version = ver,
+		.fw_version    = "Beta 2",
+		.hw_line       = hw,
+		.anim_ms       = 1200,
+		.backlight_on  = startup_backlight_on,
+		.now_ms        = startup_now_ms,
+		.delay_ms      = startup_delay_ms,
+		.skip          = NULL,                 /* touch is not initialised yet */
+	};
 	UiLcdHy28_LcdClear(Black);
-	uint16_t nextY = ts.Layout->StartUpScreen_START.y;
-	snprintf(tx,100,"%s",DEVICE_STRING);
-	nextY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x, nextY, 320, tx, Cyan, Black, 1);
-
-#ifdef TRX_HW_LIC
-	snprintf(tx,100,"Hardware License: %s",TRX_HW_LIC);
-	nextY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x, nextY + 3, 320, tx, White,Black, 0);
-#endif
-#ifdef TRX_HW_CREATOR
-	nextY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x, nextY, 320, TRX_HW_CREATOR, White,Black, 0);
-#endif
-
-	snprintf(tx,100,"%s%s","UHSDR Vers. ",UiMenu_GetSystemInfo(&clr,INFO_FW_VERSION));
-	nextY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x, nextY + 8, 320, tx, Yellow, Black, 1);
-
-	nextY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x, nextY + 3, 320, "Firmware License: " UHSDR_LICENCE "\n" UHSDR_REPO, White, Black, 0);
-
-	// show important error status
-	startUpScreen_nextLineY = nextY + 8; // reset y coord to first line of error messages
-
-	UiLcdHy28_BacklightEnable(true);
-
+	Splash_Begin(&si);
 }
 
 void UiDriver_StartUpScreenFinish()
 {
-	const char* txp;
 	char   tx[100];
-	uint32_t clr, fg_clr;
-
-	uint32_t hold_time;
 
 	bool osc_present_problem = osc->isPresent() == false;
 
@@ -6186,35 +6174,19 @@ void UiDriver_StartUpScreenFinish()
               "PA Bias is 0, TX not possible");
     }
 
-	if (UiDriver_FirmwareVersionCheck())
+	bool fw_changed = UiDriver_FirmwareVersionCheck();
+	if (fw_changed)
 	{
-		hold_time = 10000; // 10s
-		txp = "Firmware change detected!\nPlease review settings!";
-		startUpScreen_nextLineY = UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x,startUpScreen_nextLineY + 10,320,txp,White,Black,0);
-
+		Splash_Notice("Firmware change detected! Please review settings!");
 		UiDriver_FirmwareVersionUpdateConfig();
 	}
 
+	uint32_t hold_time = 1800;                  /* animation (<=1.2 s) + 1.8 s ~ the old 3 s */
+	if (fw_changed)   { hold_time = 10000; }    /* native intent: 10 s */
+	if (startUpError) { hold_time = 15000; }    /* native: 15 s on errors/warnings */
 
-	if(startUpError == true)
-	{
-		hold_time = 15000; // 15s
-		//hold_time = 3000; // 3s
-		txp = "Boot Delay because of Errors or Warnings";
-		clr = Red3;
-		fg_clr = Black;
-	}
-	else
-	{
-		hold_time = 3000; // 3s
-		txp = "...starting up normally...";
-		clr =  Black;
-		fg_clr = Green;
-	}
-
-	UiLcdHy28_PrintTextCentered(ts.Layout->StartUpScreen_START.x,startUpScreen_nextLineY + 10,320,txp,fg_clr,clr,0);
-
-	HAL_Delay(hold_time);
+	Splash_SetSkip(startup_skip);               /* a touch ends the hold early */
+	Splash_End(hold_time);
 
 	UiDriver_CreateDesktop();
 }

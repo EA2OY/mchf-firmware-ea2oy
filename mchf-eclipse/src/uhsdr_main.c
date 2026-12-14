@@ -69,6 +69,10 @@
 #include "qso_log.h"
 #include "ui_v2_app.h"
 #include "ui_v2_radio.h"
+#include "splash.h"
+#ifdef bool
+#undef bool   /* splash.h pulls <stdbool.h>; UHSDR uses its own bool type */
+#endif
 #ifdef bool
 #undef bool
 #endif
@@ -393,8 +397,10 @@ int mchfMain(void)
     }
 
     Board_InitFull();
+    Splash_SetProgress(10, "Board");
 
     ConfigStorage_Init();
+    Splash_SetProgress(25, "Config");
 
     Timesync_Init();
     if (SerialEEPROM_eepromTypeDescs[ts.ser_eeprom_type].supported)
@@ -409,11 +415,13 @@ int mchfMain(void)
     // we don't care about the screen being reverse or not
     // here, so we simply set reverse to false
     UiLcdHy28_TouchscreenInit(0);
+    Splash_SetProgress(35, "Touch");
 
 
     Main_DetectSpecialBootloader();
 
     UiDriver_Init();
+    Splash_SetProgress(50, "Display");
 
 
 #ifdef STM32F4
@@ -429,6 +437,7 @@ int mchfMain(void)
     Cw2_Init();
     Navtex_Init();
     PskAfc_Init();
+    Splash_SetProgress(65, "Decoders");
     Ftx_SetRxScale(4.0f);
 
 #ifdef USE_HMC1023
@@ -437,9 +446,11 @@ int mchfMain(void)
 
     // Audio Software Init
     AudioDriver_Init();
+    Splash_SetProgress(80, "Audio DSP");
 
     // Audio Driver Hardware Init
     ts.codec_present = Codec_Reset(ts.samp_rate) == HAL_OK;
+    Splash_SetProgress(92, "Audio codec");
 
     UiDriver_StartupScreen_LogIfProblem(ts.codec_present == false,
             "Audiocodec WM8731 NOT detected!");
