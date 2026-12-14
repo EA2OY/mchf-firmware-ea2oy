@@ -1,47 +1,103 @@
-<div align="center"><h1><b>The UHSDR Project</b></h1></div>
+# FÉNIX — Firmware EA2OY para la M0NKA mcHF
 
-UHSDR stands for **U**niversal**H**am**S**oftware**D**efined**R**adio.
-The project provides  the firmware to run standalone HAM transceivers.
-It currently supports STM32F4 and STM32F7 MCU based QSD designs. The
-current firmware provides receive and transmit for various analog modes
-(SSB,AM, FM) including modes like Synchronous AM, plus digital modes
-like FreeDV, RTTY  and of course CW (including Iambic/Ultimatic keyer).
-An USB CAT and audio interface is part of the firmware as well. The
-bootloader, which is another part of the project, permits to update the
-firmware and bootloader using various means like USB disk or USB cable.
+> **ES/EN** — Firmware personalizado **FÉNIX** (EA2OY) para el transceptor **M0NKA mcHF v0.6** (STM32F407), basado en [UHSDR 2.12.2](https://github.com/df8oe/UHSDR), licencia **GPLv3**. Rama de trabajo: `ea2oy`.
+>
+> **EN** — Custom **FÉNIX** firmware (EA2OY) for the **M0NKA mcHF v0.6** transceiver (STM32F407), based on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR), **GPLv3** licensed. Working branch: `ea2oy`.
 
-The base of the firmware was started by Chris, M0NKA, and Clint, KA7OEI
-as part of the [mcHF](http://www.m0nka.co.uk/) project. In February 2017
-both agreed to change firmware license to GPLv3. Because of this the mcHF
-firmware has been extended in this project with new functionality
-and also with support for use on different transceiver hardware. For
-clarifying different license models on mcHF hardware and mcHF firmware the
-name of the firmware changed to UHSDR.
+---
 
-The intent of this project is to give full support for mcHF [(and all
-other known and listed hardware platforms)](https://github.com/df8oe/UHSDR/wiki/Supported-Hardware) as long as there are
-contributors willing to support the given hardware.
+## 🇪🇸 Español
 
-So this is the best place to start with up-2-date developed firmware and
-bootloader for mcHF.
+### Qué es
 
-Binaries of actual development are available as "bleeding edge builds".
-Since 08-19-2017 all binaries which are populated are archived and can
-accessed at GitHub startup page (see link a few lines down).
+Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitales integrados, reloj y log por software, y soporte nativo del afinador Elecraft T1. Conserva íntegro el modelo de menús, la configuración y la calibración de UHSDR.
 
-If you want to see the recent progress of the project, have a look [at
-the commits here](https://github.com/df8oe/mchf-github/commits/active-devel).
+### Funciones añadidas
 
-You can find descriptions of menus and operating hints at [our WIKI](https://github.com/df8oe/UHSDR/wiki/)
-All this is bundled in [startup page](https://df8oe.github.io/UHSDR/).
+**Interfaz (UI v2, estilo Icom, 320×240)**
+- Capa gráfica nueva: fuentes DejaVu antialias, temas Oscuro, Alto contraste y Nocturno Rojo.
+- Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F.
+- Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS 3×3.
+- Barra de encoders fiel a M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
+- Potencia siempre visible, avisos emergentes estilo Icom (OSD), toasts, mensaje de filtro RX, temperatura/TCXO, selector de banda táctil.
+- Splash de arranque FÉNIX animado con progreso y panel de diagnóstico.
+- Táctil: tocar para sintonizar (paso según zoom), pulsación larga = zoom; teclas: F1 corto = menú rápido, F1 largo = menú técnico, F5 = SALIR en pantallas secundarias.
 
-Have fun - Open-Source opens possibilities!
+**Espectro y cascada**
+- Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom.
+- Banda del filtro de RX bien visible (también en la cascada) y marcador de TX en split.
+- Frecuencia sintonizada siempre centrada (en x1, ventana simétrica de 36 kHz).
+- Supresión del pico central: Off / Auto / Calibrado, con perfil guardado en EEPROM.
+- **Espectro de 96 kHz (experimental)** con vuelta automática a 48 kHz si el arranque falla.
 
-M0NKA, Chris<br/>
-KA7OEI, Clint<br/>
-DF8OE, Andreas<br/>
-DB4PLE, Danilo<br/>
-DD4WH, Frank<br/>
-DL2FW, Michael<br/>
-SP9BSL, Slawek<br/>
-and the complete UHSDR community
+**Modos digitales y decodificadores**
+- **FT8/FT4** RX/TX a pantalla completa: secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo.
+- **SSTV** RX (VIS + 8 modos Robot/Martin/Scottie/PD) y **WEFAX** RX, con guardado BMP en pendrive.
+- **NAVTEX / SITOR-B**, decodificador **CW mejorado (CW2)**, **PSK con AFC** y vista de texto.
+- Balizas **WSPR-2** (con salto de bandas) y **CW/QRSS**.
+- Al entrar en un modo digital: USB + filtro ancho + NR/notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura todo.
+
+**Hora, log y herramientas**
+- Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
+- Log de QSO en EEPROM (~3.800 registros), exportación ADIF, copia y restauración de configuración en pendrive USB, volcado por CAT.
+- Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
+- **Elecraft T1** por el jack KEY, con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE.
+- Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU.
+- Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro.
+
+### Documentación
+
+- [`docs/FENIX.md`](docs/FENIX.md) — referencia completa: funciones, registro de decisiones, limitaciones conocidas y mapa de EEPROM.
+
+### Créditos y licencia
+
+Basado en **UHSDR** (Andreas DF8OE y comunidad) y **mcHF** (Chris M0NKA, Clint KA7OEI). Componentes de terceros: ft8_lib (MIT), fuentes DejaVu (OFL), cty.dat (AD1C), plan de bandas IARU R1. Todo el firmware se distribuye bajo **GPLv3**.
+
+---
+
+## 🇬🇧 English
+
+### What it is
+
+FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated digital modes, software clock and QSO log, plus native Elecraft T1 tuner support. UHSDR's menu model, configuration and calibration are kept intact.
+
+### Added features
+
+**Interface (UI v2, Icom style, 320×240)**
+- New graphics layer: antialiased DejaVu fonts, Dark, High-contrast and Red-Night themes.
+- Icom-style main screen: status bar with pills, large VFO, S/Po/SWR/ALC meter, spectrum, waterfall and F-keys.
+- Full technical menu redrawn + contextual 2×4 quick menu + 3×3 APPS launcher.
+- Encoder bar faithful to M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
+- Always-visible power, Icom-style OSD pop-up warnings, toasts, RX filter message, temperature/TCXO, touch band selector.
+- Animated FÉNIX boot splash with progress and diagnostics panel.
+- Touch: tap to tune (step follows zoom), long press = zoom; keys: F1 short = quick menu, F1 long = technical menu, F5 = EXIT on secondary screens.
+
+**Spectrum and waterfall**
+- True geometry: centre at the LO, ±6 kHz IF shift and zoom.
+- RX filter passband clearly visible (also on the waterfall) and TX marker in split.
+- Tuned frequency always centred (at x1, symmetric 36 kHz window).
+- Centre-spike suppression: Off / Auto / Calibrated, with profile stored in EEPROM.
+- **Experimental 96 kHz spectrum** with automatic fallback to 48 kHz if boot fails.
+
+**Digital modes and decoders**
+- **FT8/FT4** RX/TX full screen: manual, semi-automatic and automatic sequencer, DXCC prefixes (cty.dat), distance and bearing.
+- **SSTV** RX (VIS + 8 Robot/Martin/Scottie/PD modes) and **WEFAX** RX, saving BMP to USB stick.
+- **NAVTEX / SITOR-B**, improved **CW decoder (CW2)**, **PSK with AFC** and text view.
+- **WSPR-2** beacons (with band hopping) and **CW/QRSS** beacons.
+- Entering a digital mode: USB + wide filter + NR/notch off, Band± jumps to standard frequencies; everything is restored on exit.
+
+**Clock, log and tools**
+- Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
+- QSO log in EEPROM (~3,800 records), ADIF export, configuration backup/restore to USB stick, CAT dump.
+- SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.
+- **Elecraft T1** via the KEY jack, closed-loop limited to 1 W (0.5–2 W); F4 = TUNE.
+- Instrumentation in *System Info*: heap, max stack, margins, CPU load.
+- **EA2OY Settings** menu: callsign, locator, KEY jack, T1 power, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width.
+
+### Documentation
+
+- [`docs/FENIX.md`](docs/FENIX.md) — full reference: features, decision log, known limitations and EEPROM map. *(Spanish)*
+
+### Credits and license
+
+Based on **UHSDR** (Andreas DF8OE and community) and **mcHF** (Chris M0NKA, Clint KA7OEI). Third-party components: ft8_lib (MIT), DejaVu fonts (OFL), cty.dat (AD1C), IARU Region 1 band plan. The firmware is distributed under **GPLv3**.

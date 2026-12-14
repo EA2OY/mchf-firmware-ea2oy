@@ -1,0 +1,143 @@
+# FÉNIX: funciones y decisiones
+
+Firmware **FÉNIX** (EA2OY) para la M0NKA mcHF v0.6, basado en UHSDR 2.12.2 y con licencia GPLv3. Este documento reúne, en un solo sitio:
+- §1, todo lo que se ha añadido;
+- §2, por qué se hizo así;
+- §3, lo que se sabe que no funciona o que no se ha comprobado.
+
+El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `git log` (rama `ea2oy` de `UHSDR/`).
+
+**Versiones:**
+
+| Versión | Commit | Estado |
+|---|---|---|
+| Beta 1 | `15cc9a6e` | Flasheada y probada sin antena |
+| Beta 2 | `a1802422` | Compilada |
+| Beta 2.1 | `e678fcf7` | Compilada |
+| Beta 2.2 | `9e284d97` | Compilada |
+| Beta 2.3 | `f0a4b0bf` | Compilada |
+
+De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
+
+---
+
+## 1. Funciones
+
+**Leyenda de la columna "Desde":**
+- **B1–B2.3:** versión en la que entró la función.
+- **Pn:** paquete de trabajo del plan (§6).
+- **"Probado PC":** pruebas en el ordenador.
+- **"Probado radio":** comprobado en la mcHF real.
+
+### 1.1 Interfaz (UI v2, estilo Icom, 320×240)
+| Función | Desde | Código | Comprobado |
+|---|---|---|---|
+| Capa gráfica nueva: fuentes DejaVu antialias, temas Oscuro, Alto contraste y Noct. Rojo, widgets | B1 (P1) | `drivers/ui/v2/gfx*.c`, `widgets.c` (todas las rutas cuelgan de `UHSDR/mchf-eclipse/`) | Probado PC y radio |
+| Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F | B1 (P2) | `screen_main.c` | Probado radio |
+| Plan de bandas IARU R1 sobre el espectro y aviso de TX fuera de banda | B1 (P2) | `bandplan_iaru_r1.c` | Probado PC |
+| Menú técnico completo redibujado (mismo modelo `MenuDescriptor`) y menú rápido contextual 2×4 | B1 (P3) | `menu_v2.c`, `quick_menu.c` | Probado radio |
+| Lanzador APPS 3×3 | B1 (P12) | `ui_v2_app.c` | Probado radio |
+| Barra de encoders fiel a M1–M3, con todas sus funciones (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN) | B2 | `screen_main.c`, `ui_v2_radio.c` | Probado PC |
+| Potencia siempre visible (píldora) | B2 | idem | Probado PC |
+| Avisos emergentes estilo Icom al cambiar un valor | B2 | `osd.c` | Probado PC |
+| Subrayado del paso de sintonía, candado de bloqueo, banda en la cabecera | B2 | `screen_main.c` | Probado PC |
+| Mensajes nativos como avisos breves (toast) | B2 | idem | Probado PC |
+| Franja de texto de los decodificadores RTTY/PSK/CW | B2 | idem | Probado PC |
+| Temperatura y TCXO, selector de banda táctil | B2 | `band_sel.c` | Probado PC |
+| Atajos: pulsación larga en el reloj = guardar configuración; F4 largo = TX deshabilitada | B2 | `ui_v2_app.c` | Probado PC |
+| Mapa de teclas y zonas táctiles | B2 | `drivers/ui/v2/KEYMAP_BETA2.md` | — |
+| Splash de arranque FÉNIX animado: progreso, panel de problemas, aviso de firmware nuevo; tocar = saltar | B2 | `splash.c`, `docs/brand/` | Probado PC |
+
+### 1.2 Espectro y cascada
+| Función | Desde | Código | Comprobado |
+|---|---|---|---|
+| Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom | B2 | `ui_v2_radio.c` (snapshot) | Probado PC |
+| Tocar para sintonizar (lógica nativa: paso según zoom, 5 kHz en AM, respeta el bloqueo); pulsación larga = zoom | B2, corregido en B2.2 | `UiV2Radio_TouchTune` | Probado PC |
+| Banda del filtro de RX bien visible, también en la cascada; marcador de TX en split | B2.2 | `screen_main.c` | Probado PC |
+| Frecuencia sintonizada siempre en el centro (en x1: ventana simétrica de 36 kHz) | B2.2 | `ui_v2_radio.c` (recorte) | Probado PC |
+| Supresión del pico central: Off / **Auto** / Calibrado, con perfil medido sin antena guardado en EEPROM (0x1900) | B2.1 | `scope_clean.c` | Probado PC |
+| **Espectro de 96 kHz (experimental)**: menú "Ancho espectro", aplicado al arrancar, vuelta automática a 48 kHz si no arranca bien | B2.3 | `drivers/audio/iq96.c`, `uhsdr_hw_i2s.c` | Probado PC (filtro) |
+
+### 1.3 Modos digitales y decodificadores
+| Función | Desde | Código | Comprobado |
+|---|---|---|---|
+| FT8/FT4 RX/TX a pantalla completa (ft8_lib, MIT), secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo | B1 (P5, P6) | `drivers/digimodes/ftx/` | Probado PC (590/1289 en 60 WAV) |
+| SSTV RX (VIS, 8 modos Robot/Martin/Scottie/PD) y WEFAX RX, guardando BMP en pendrive | B1 (P8) | `drivers/digimodes/sstv/`, `wefax/` | Probado PC |
+| NAVTEX / SITOR-B, decodificador CW mejorado (CW2), PSK con AFC, vista de texto | B1 (P9) | `drivers/digimodes/navtex/`, `cw2/`, `common/` | Probado PC |
+| Baliza WSPR-2 con salto de bandas, baliza CW/QRSS | B1 (P10) | `drivers/digimodes/wspr/` | Probado PC |
+| Al entrar en un modo digital: USB + filtro ancho + NR y notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura | B1 (P12) | `ui_v2_app.c` | Probado radio (sin antena) |
+
+### 1.4 Hora, log y herramientas
+| Función | Desde | Código | Comprobado |
+|---|---|---|---|
+| Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT | B1 (P4) | `drivers/timesync/` | Probado PC (143/143) |
+| Log de QSO en la EEPROM (~3.800 QSO, anillo en 0x2000+), exportación ADIF, copia y restauración de la configuración en pendrive USB, volcado por CAT | B1 (P7, P12) | `drivers/log/` | Probado PC |
+| Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
+| **Elecraft T1** por el jack KEY (PE1 = DATA, PE0 = TUNE), con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE | B1 (P10) | `digimodes/wspr/elecraft_t1.c`, menú EA2OY | Sin probar en radio |
+| Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
+| Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro | B1 → B2.3 | `ui_menu*.c` | Probado radio (B1) |
+
+---
+
+## 2. Registro de decisiones
+
+| # | Decisión | Por qué | Alternativas descartadas |
+|---|---|---|---|
+| D1 | Partir de UHSDR 2.12.2 y conservar su modelo de menús y su configuración | Toda la configurabilidad y calibración del usuario sigue valiendo | Reescribir los menús desde cero |
+| D2 | Eliminar FreeDV (`NO_FREEDV`) | Libera la RAM y la flash necesarias para FT8/SSTV | Mantenerlo (no cabe junto a FT8) |
+| D3 | Una entrega grande (Beta 1) validada antes en el PC: simulador PNG, pruebas con WAV y 0 avisos ARM | Flashear para probar cada cambio es lento | Ciclo de "una función, flashear y probar" |
+| D4 | Código nuevo en directorios nuevos; los ficheros UHSDR grandes solo se tocan de forma quirúrgica | Facilita revisar y volver atrás | Modificar `ui_driver.c` a fondo |
+| D5 | La memoria de FT8/SSTV reutiliza los arrays del espectro (overlay) en vez de usar `malloc` | La RAM está casi llena (CCM al 97 %) | Montículo dinámico para los decodificadores |
+| D6 | Sin RTC de hardware: reloj por software con SYNC manual y corrección por DT; hora dudosa marcada en el log | El usuario no quiere modificar el hardware | Añadir un módulo RTC |
+| D7 | El log solo se escribe en RX y por páginas | El I²C de la EEPROM se comparte con el códec, y escribir bloquea el cambio TX/RX | Escribir en cualquier momento |
+| D8 | Elecraft T1 con limitación a 1 W en lazo cerrado | La ganancia del PA del mcHF varía por banda | Potencia fija en abierto |
+| D9 | Regla de teclas fija: F1 corto = menú rápido, F1 largo = menú técnico, F5 = SALIR en pantallas secundarias | Coherencia estilo Icom | — |
+| D10 | El dibujo antiguo se apaga (`if (UiV2_IsActive()) return;`), pero los botones y encoders siguen usando el código nativo; la UI v2 solo dibuja | Comportamiento idéntico al original sin duplicar la lógica | Reimplementar las acciones en la v2 |
+| D11 | Avisos emergentes generados comparando el estado anterior con el actual (snapshot) | Un único mecanismo cubre botones, encoders y CAT | Un aviso programado en cada acción |
+| D12 | El tacto solo distingue toque y pulsación larga; no hay arrastre | Lo limita el modelo táctil actual del controlador | Arrastrar para sintonizar (pendiente) |
+| D13 | Tocar para sintonizar reutiliza `UiAction_ChangeFrequencyByTouch` nativo, recalculando antes la geometría (`UiSpectrum_RefreshPixelParameters`) | La v2 apaga el dibujo que la calculaba; antes el salto salía 0 (fallo de la Beta 2) | Lógica propia en la v2 |
+| D14 | El **pico central es normal** (fuga del LO y offset de continua del códec en un receptor de conversión directa). Se quita **solo en pantalla**, nunca en el audio | El audio está desplazado 6 kHz por la traslación de FI, así que el pico no afecta a la escucha | Restarlo en el audio o en el S-metro |
+| D15 | Frecuencia centrada recortando la ventana x1 a 36 kHz simétricos | Con la traslación de 6 kHz el portador no cae en el centro de los 48 kHz | Mostrar los 48 kHz con la marca desplazada (pendiente como opción de menú) |
+| D16 | **96 kHz** solo en el hardware (códec + I2S + DMA de 64 tramas, interrupción a 1500 Hz). Filtro halfband x2 en la entrada y en la salida; toda la cadena DSP sigue a 48 kHz | Cambiar toda la cadena supone unas 60 dependencias y filtros calculados para 48 kHz; así el coste es solo el filtro | Cadena completa a 96 kHz |
+| D17 | Filtro halfband Kaiser de 59 coeficientes, polifásico, con más de 85 dB medidos en la banda eliminada y aplicado también a la TX | Una emisora a +42 kHz se plegaría a −6 kHz (justo la banda útil); en TX deja una imagen a unos 42 kHz | Filtros CMSIS genéricos (más CPU) o más cortos (menos rechazo) |
+| D18 | En modo 96 kHz los zooms siguen sobre la señal de 48 kHz (x2 = 24 kHz) | Cambio mínimo y seguro para un prototipo | Correr todos los zooms un nivel (pendiente) |
+| D19 | Recuperación de 96 kHz con un **marcador en la EEPROM** (0x18F0): se pone antes de arrancar y se borra tras 10 s funcionando bien. Si no se borró, el siguiente arranque vuelve a 48 kHz | BAND- al encender es la tecla del bootloader, y cualquier tecla pulsada abre la prueba de teclas | Combinación de teclas al encender |
+| D20 | Los buffers de 96 kHz se reservan con `malloc` solo si se elige ese modo | A 48 kHz no se pierden los 3,5 KB de RAM | Buffers estáticos |
+| D21 | `ts.samp_rate` sigue a 48 kHz incluso en el modo 96 kHz | RTTY, PSK, CW y los tonos DDS lo usan como frecuencia de la cadena DSP | — |
+| D22 | Trabajo 100 % local, sin subir a GitHub; el usuario flashea siempre a mano | Petición del usuario | — |
+
+---
+
+## 3. Limitaciones conocidas y pendientes
+
+- **Sin probar en la radio:** todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash y 96 kHz). En 96 kHz hay que comprobar:
+  - carga de CPU y margen heap/pila;
+  - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
+  - si los bordes del espectro caen por la parte analógica;
+  - TX en carga ficticia, buscando imágenes a 36–48 kHz.
+- **Ventana de 36 kHz en x1:** el modo normal ya no muestra los 48 kHz completos. Opción de menú pendiente.
+- **Funciones sin equivalente en la v2:** VFO/memoria, alternar espectro/cascada, indicador de cambio de filtro.
+- **Medidor de audio en TX:** comprobar si va a saltos.
+- **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: cobertura RX en 4209,5 kHz sin verificar.
+- **Elecraft T1:** comportamiento del jack KEY en modo T1 con un manipulador conectado.
+- **Ideas (Icom IC-7110), pendientes de decidir:**
+  - presets de un toque;
+  - audio scope;
+  - captura de pantalla a BMP;
+  - controles del decodificador CW;
+  - grabación WAV;
+  - numeración de concurso;
+  - espectro fijo y escaneo;
+  - atenuación de la retroiluminación.
+- **Lote 2 del plan:** JS8Call RX, SSTV TX, memorias con nombre, indicativos sobre la cascada, FT2.
+
+## 4. Mapa de EEPROM propio (24LC1025)
+| Zona | Uso |
+|---|---|
+| Variables de configuración UHSDR (0–437) | Incluye las EA2OY 432–437: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz |
+| 0x1000–0x1257 | Macros del keyer (UHSDR) |
+| 0x1800–0x180F | Estimación de la hora (timesync) |
+| 0x1880 | Indicativo y locator (`EOY1`) |
+| 0x18F0 | Marcador de arranque seguro de 96 kHz |
+| 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`) |
+| 0x2000–0x1FFFF | Log de QSO (anillo) |
