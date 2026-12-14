@@ -1,0 +1,607 @@
+/* EA2OY fork - P10 unit tests & simulator PNG renders (WSPR-2, CW/QRSS, Elecraft T1, Tools Screens). GPLv3. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+#include "wspr.h"
+#include "beacon.h"
+#include "elecraft_t1.h"
+#include "tools_screens.h"
+#include "timesync_util.h"
+#include "lcd_sim.h"
+#include "gfx.h"
+#include "gfx_theme.h"
+#include "screen.h"
+
+enum {
+    TEST_F3 = 9,
+    TEST_F1 = 10,
+    TEST_F2 = 11,
+    TEST_F4 = 12,
+    TEST_F5 = 14
+};
+enum { TEST_ENC1 = 0, TEST_ENC2 = 1, TEST_ENC3 = 2, TEST_ENCFREQ = 3 };
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+static char outdir[512] = ".";
+
+static void save_ppm(const char* name)
+{
+    char p[600];
+    snprintf(p, sizeof p, "%s/%s.ppm", outdir, name);
+    CHECK(Sim_WritePPM(p) == 0);
+}
+
+/* ---------------------------------------------------------------- 1. WSPR-2 encoder & TX */
+
+static void test_wspr_encoder(void)
+{
+    /* Known K1JT / WSJT-X WSPRcode test vector: "K1ABC FN42 37" */
+    uint8_t packed[7] = {0};
+    CHECK(Wspr_PackMessage("K1ABC", "FN42", 37, packed));
+    const uint8_t exp_packed[7] = { 0xF7, 0x0C, 0x23, 0x8B, 0x0D, 0x19, 0x40 };
+    CHECK(memcmp(packed, exp_packed, 7) == 0);
+
+    uint8_t syms[WSPR_SYMBOL_COUNT] = {0};
+    CHECK(Wspr_Encode("K1ABC", "FN42", 37, syms));
+    const uint8_t exp_syms[WSPR_SYMBOL_COUNT] = {
+        3,3,0,0,2,0,0,0,1,0,2,0,1,3,1,2,2,2,1,0,0,3,2,3,1,3,3,2,2,0,
+        2,0,0,0,3,2,0,1,2,3,2,2,0,0,2,2,3,2,1,1,0,2,3,3,2,1,0,2,2,1,
+        3,2,1,2,2,2,0,3,3,0,3,0,3,0,1,2,1,0,2,1,2,0,3,2,1,3,2,0,0,3,
+        3,2,3,0,3,2,2,0,3,0,2,0,2,0,1,0,2,3,0,2,1,1,1,2,3,3,0,2,3,1,
+        2,1,2,2,2,1,3,3,2,0,0,0,0,0,1,2,3,0,0,3,3,2,2,2,2,0,2,2,3,3,
+        2,3,2,3,3,0,0,2,1,3,2,2
+    };
+    CHECK(memcmp(syms, exp_syms, WSPR_SYMBOL_COUNT) == 0);
+
+    /* Other callsign formats (2-letter prefix, digit-prefix, lowercase, 6-char grid). */
+    uint8_t s2[WSPR_SYMBOL_COUNT];
+    CHECK(Wspr_Encode("EA2OY", "IN83lh", 23, s2));
+    CHECK(Wspr_Encode("g4kla", "io90", 30, s2));
+    CHECK(Wspr_Encode("2E0XYZ", "IO91", 20, s2));
+    CHECK(Wspr_Encode("W1AW", "FN31", 37, s2));
+    for (int i = 0; i < WSPR_SYMBOL_COUNT; i++) {
+        CHECK(s2[i] <= 3u);
+    }
+
+    /* Invalid inputs rejected. */
+    CHECK(!Wspr_Encode("BAD", "IN83", 20, s2));
+    CHECK(!Wspr_Encode("EA2OY", "ZZ83", 20, s2));
+    CHECK(!Wspr_Encode("EA2OY", "IN8A", 20, s2));
+    CHECK(Wspr_SnapDbm(35) == 37);
+    CHECK(Wspr_SnapDbm(22) == 23);
+    CHECK(Wspr_SnapDbm(-5) == 0);
+    CHECK(Wspr_SnapDbm(80) == 60);
+}
+
+static double measure_tone_hz(const int16_t* buf, int n)
+{
+    /* Count positive-going zero crossings to measure frequency accurately over 32768 samples. */
+    int first_zc = -1, last_zc = -1, zc = 0;
+    for (int i = 1; i < n; i++) {
+        if (buf[i - 1] <= 0 && buf[i] > 0) {
+            if (first_zc < 0) { first_zc = i; }
+            last_zc = i;
+            zc++;
+        }
+    }
+    if (zc <= 1 || last_zc <= first_zc) { return 0.0; }
+    return (double)(zc - 1) * 48000.0 / (double)(last_zc - first_zc);
+}
+
+static void test_wspr_tx_and_sched(void)
+{
+    Wspr_TxInit();
+    Wspr_TxSetLevel(16000);
+    CHECK(Wspr_TxStart("K1ABC", "FN42", 37, 1500u, 0u));
+    CHECK(Wspr_TxActive());
+
+    /* Inspect first 4 symbols (tones 3, 3, 0, 0) for frequency & phase continuity. */
+    static int16_t sym_buf[WSPR_SYMBOL_SAMPLES];
+    double f_tones[4];
+    int16_t prev_tail = 0;
+    for (int s = 0; s < 4; s++) {
+        for (uint32_t i = 0u; i < WSPR_SYMBOL_SAMPLES; i++) {
+            sym_buf[i] = Wspr_IsrTxSample48k();
+        }
+        if (s > 0) {
+            /* Continuous phase: adjacent sample step must be smooth (< 3500 counts at 1500 Hz). */
+            int diff = (int)sym_buf[0] - (int)prev_tail;
+            if (diff < 0) { diff = -diff; }
+            CHECK(diff < 3500);
+        }
+        prev_tail = sym_buf[WSPR_SYMBOL_SAMPLES - 1u];
+        f_tones[s] = measure_tone_hz(sym_buf, (int)WSPR_SYMBOL_SAMPLES);
+    }
+    /* Symbol 0,1 = tone 3 (~1502.2 Hz); symbol 2,3 = tone 0 (~1497.8 Hz); spacing = 3 * 1.46484 = 4.395 Hz. */
+    double delta_f = f_tones[0] - f_tones[2];
+    CHECK(fabs(delta_f - 3.0 * (12000.0 / 8192.0)) < 0.2);
+
+    /* Abort ramps down cleanly to zero within 240 samples + margin. */
+    Wspr_TxAbort();
+    for (int i = 0; i < 300; i++) {
+        (void)Wspr_IsrTxSample48k();
+    }
+    CHECK(!Wspr_TxActive());
+    CHECK(Wspr_IsrTxSample48k() == 0);
+
+    /* Even-minute band-hopping scheduler test. */
+    WsprSched sc;
+    Wspr_SchedInit(&sc, "EA2OY", "IN83");
+    CHECK(Wspr_SchedAddHop(&sc, Wspr_StandardDialFreq(WSPR_BAND_40M), 1500u, 23, 100u));
+    CHECK(Wspr_SchedAddHop(&sc, Wspr_StandardDialFreq(WSPR_BAND_20M), 1500u, 23, 50u));
+    Wspr_SchedEnable(&sc, true);
+
+    uint32_t dial = 0u;
+    uint16_t aud = 0u;
+    int8_t   dbm = 0;
+    /* Slot 0 at t = 0: tune to 40m */
+    CHECK(Wspr_SchedTick(&sc, 0ULL, &dial, &aud, &dbm) == WSPR_SCHED_TUNE_BAND);
+    CHECK(dial == 7038600u);
+    /* t = 1000 ms: TX starts on 40m (100% duty) */
+    CHECK(Wspr_SchedTick(&sc, 1000ULL, &dial, &aud, &dbm) == WSPR_SCHED_START_TX);
+    CHECK(Wspr_TxActive());
+    Wspr_TxAbort();
+    for (int i = 0; i < 300; i++) { (void)Wspr_IsrTxSample48k(); }
+    CHECK(Wspr_SchedTick(&sc, 5000ULL, &dial, &aud, &dbm) == WSPR_SCHED_STOP_TX);
+
+    /* Slot 1 at t = 120000 ms: hops to 20m */
+    CHECK(Wspr_SchedTick(&sc, 120000ULL, &dial, &aud, &dbm) == WSPR_SCHED_TUNE_BAND);
+    CHECK(dial == 14095600u);
+}
+
+/* ---------------------------------------------------------------- 2. CW / QRSS / FSKCW Beacon */
+
+static void test_beacon(void)
+{
+    CHECK(strcmp(Beacon_MorsePattern('A'), ".-") == 0);
+    CHECK(strcmp(Beacon_MorsePattern('z'), "--..") == 0);
+    CHECK(strcmp(Beacon_MorsePattern('/'), "-..-.") == 0);
+    CHECK(strcmp(Beacon_MorsePattern('9'), "----.") == 0);
+    CHECK(Beacon_MorsePattern('#') == NULL);
+
+    /* "E T" at 12 WPM -> unit = 100 ms.
+     * Sequence: E (100 ON), word space (700 OFF), T (300 ON), end pause (700 OFF). */
+    BeaconCfg cfg;
+    Beacon_InitDefaults(&cfg);
+    cfg.mode = BEACON_MODE_CW;
+    strcpy(cfg.text, "E T");
+    cfg.wpm = 12u;
+    CHECK(Beacon_MessageUnits(&cfg) == 18u);
+    CHECK(Beacon_Start(&cfg));
+    CHECK(Beacon_UnitMs() == 100u);
+
+    CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(50u);  CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(50u);  CHECK(!Beacon_IsKeyDown()); /* at 100 ms: word gap */
+    Beacon_TickMs(650u); CHECK(!Beacon_IsKeyDown()); /* at 750 ms: still gap */
+    Beacon_TickMs(50u);  CHECK(Beacon_IsKeyDown());  /* at 800 ms: T dah starts */
+    Beacon_TickMs(250u); CHECK(Beacon_IsKeyDown());  /* at 1050 ms: T dah */
+    Beacon_TickMs(50u);  CHECK(!Beacon_IsKeyDown()); /* at 1100 ms: end pause */
+    Beacon_TickMs(700u); CHECK(Beacon_IsKeyDown());  /* at 1800 ms: repeats E! */
+    Beacon_Stop();
+
+    /* QRSS3 test: dot = 3000 ms, "A" = 3s mark, 3s space, 9s mark. */
+    Beacon_InitDefaults(&cfg);
+    cfg.mode = BEACON_MODE_QRSS;
+    strcpy(cfg.text, "A");
+    cfg.qrss_dot_ms = 3000u;
+    CHECK(Beacon_Start(&cfg));
+    CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(2900u); CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(100u);  CHECK(!Beacon_IsKeyDown());
+    Beacon_TickMs(3000u); CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(8900u); CHECK(Beacon_IsKeyDown());
+    Beacon_TickMs(100u);  CHECK(!Beacon_IsKeyDown());
+    Beacon_Stop();
+
+    /* FSKCW test: continuous carrier, shifts up 5 Hz on mark. */
+    Beacon_InitDefaults(&cfg);
+    cfg.mode = BEACON_MODE_FSKCW;
+    strcpy(cfg.text, "A");
+    cfg.qrss_dot_ms  = 1000u;
+    cfg.fsk_shift_hz = 5.0f;
+    cfg.audio_hz     = 700u;
+    CHECK(Beacon_Start(&cfg));
+    CHECK(Beacon_IsCarrierOn());
+    CHECK(fabsf(Beacon_CurrentFreqHz() - 705.0f) < 0.01f);
+    for (int i = 0; i < 48000; i++) {
+        (void)Beacon_IsrTxSample48k();
+    }
+    /* At t = 1000 ms, inside 1-unit intra-char space: carrier STILL ON, freq = 700 Hz! */
+    CHECK(Beacon_IsCarrierOn());
+    CHECK(!Beacon_IsKeyDown());
+    CHECK(fabsf(Beacon_CurrentFreqHz() - 700.0f) < 0.01f);
+    int nonzero = 0;
+    for (int i = 0; i < 480; i++) {
+        if (Beacon_IsrTxSample48k() != 0) { nonzero++; }
+    }
+    CHECK(nonzero > 400);
+    Beacon_Stop();
+}
+
+/* ---------------------------------------------------------------- 3. Elecraft T1 + 1W Limiter */
+
+typedef struct {
+    uint32_t t_us;
+    bool     dir_out;
+    bool     out_level;
+    bool     ext_pull_low;
+    bool     tune_active;
+} T1Edge;
+
+static struct {
+    uint32_t now_us;
+    bool     dir_out;
+    bool     out_level;
+    bool     ext_pull_low;
+    bool     tune_active;
+    T1Edge   edges[64];
+    int      nedges;
+} mock_t1;
+
+static void record_t1_edge(void)
+{
+    if (mock_t1.nedges < 64) {
+        mock_t1.edges[mock_t1.nedges++] = (T1Edge){
+            mock_t1.now_us, mock_t1.dir_out, mock_t1.out_level,
+            mock_t1.ext_pull_low, mock_t1.tune_active
+        };
+    }
+}
+
+static void mh_data_dir(bool out)
+{
+    if (mock_t1.dir_out != out) { mock_t1.dir_out = out; record_t1_edge(); }
+}
+static void mh_data_write(bool high)
+{
+    if (mock_t1.out_level != high) { mock_t1.out_level = high; record_t1_edge(); }
+}
+static bool mh_data_read(void)
+{
+    if (mock_t1.dir_out) { return mock_t1.out_level && !mock_t1.ext_pull_low; }
+    return !mock_t1.ext_pull_low;
+}
+static void mh_tune_write(bool act)
+{
+    if (mock_t1.tune_active != act) { mock_t1.tune_active = act; record_t1_edge(); }
+}
+static uint32_t mh_now_us(void) { return mock_t1.now_us; }
+
+static bool decode_t1_edges(uint8_t* out_band, uint32_t* out_turnaround_us)
+{
+    /* Find turnaround start (dir_out=true, out_level=false), then 4 HIGH+LOW bit pairs. */
+    int i = 0;
+    while (i < mock_t1.nedges && !(mock_t1.edges[i].dir_out && !mock_t1.edges[i].out_level)) {
+        i++;
+    }
+    if (i >= mock_t1.nedges) { return false; }
+    uint32_t turn_start = mock_t1.edges[i].t_us;
+    i++;
+    while (i < mock_t1.nedges && !mock_t1.edges[i].out_level) { i++; }
+    if (i >= mock_t1.nedges) { return false; }
+    *out_turnaround_us = mock_t1.edges[i].t_us - turn_start;
+
+    uint8_t val = 0u;
+    for (int bit = 3; bit >= 0; bit--) {
+        if (i >= mock_t1.nedges || !mock_t1.edges[i].out_level) { return false; }
+        uint32_t t_hi = mock_t1.edges[i].t_us;
+        i++;
+        if (i >= mock_t1.nedges || mock_t1.edges[i].out_level) { return false; }
+        uint32_t t_lo = mock_t1.edges[i].t_us;
+        uint32_t hi_w = t_lo - t_hi;
+        i++;
+        if (i >= mock_t1.nedges) { return false; }
+        uint32_t t_end = mock_t1.edges[i].t_us;
+        uint32_t lo_w = t_end - t_lo;
+
+        /* Check +/-15% tolerance on 1.5 ms LOW and 4.0 / 1.5 ms HIGH. */
+        if (lo_w < 1275u || lo_w > 1725u) { return false; }
+        if (hi_w >= 3400u && hi_w <= 4600u) {
+            val |= (uint8_t)(1u << bit);
+        } else if (hi_w >= 1275u && hi_w <= 1725u) {
+            /* 0 bit */
+        } else {
+            return false;
+        }
+        /* Advance past dir_out release at end of bit 0 if needed. */
+        while (i < mock_t1.nedges && bit > 0 && !mock_t1.edges[i].out_level) { i++; }
+    }
+    *out_band = val;
+    return true;
+}
+
+static void test_elecraft_t1(void)
+{
+    CHECK(T1_BandFromFreqHz(1836600u)  == T1_BAND_160M);
+    CHECK(T1_BandFromFreqHz(7074000u)  == T1_BAND_40M);
+    CHECK(T1_BandFromFreqHz(14074000u) == T1_BAND_20M);
+    CHECK(T1_BandFromFreqHz(50313000u) == T1_BAND_6M);
+    CHECK(T1_BandFromFreqHz(144174000u)== T1_BAND_BYPASS);
+
+    T1_Hal hal = { mh_data_dir, mh_data_write, mh_data_read, mh_tune_write, mh_now_us };
+    T1_Ctrl t1;
+
+    /* Test 1: T1 pulls DATA low for 3 ms -> rig answers with band ID (20m = 6, and 6m = 11). */
+    uint8_t test_bands[3] = { T1_BAND_20M, T1_BAND_6M, T1_BAND_BYPASS };
+    for (int b = 0; b < 3; b++) {
+        memset(&mock_t1, 0, sizeof mock_t1);
+        mock_t1.out_level = true;
+        T1_Init(&t1, &hal);
+        T1_SetBand(&t1, test_bands[b], false);
+        mock_t1.nedges = 0;
+
+        /* T1 sends 3 ms low request pulse. */
+        mock_t1.ext_pull_low = true;
+        for (int k = 0; k < 60; k++) {
+            T1_Poll(&t1);
+            mock_t1.now_us += 50u;
+        }
+        mock_t1.ext_pull_low = false;
+        for (int k = 0; k < 1000; k++) {
+            T1_Poll(&t1);
+            mock_t1.now_us += 50u;
+            if (t1.frames_sent > 0u && t1.state == T1_PROT_IDLE) { break; }
+        }
+        CHECK(t1.requests_seen == 1u);
+        CHECK(t1.frames_sent == 1u);
+        CHECK(!mock_t1.dir_out);
+
+        uint8_t decoded = 0u;
+        uint32_t turn_us = 0u;
+        CHECK(decode_t1_edges(&decoded, &turn_us));
+        CHECK(decoded == test_bands[b]);
+        CHECK(turn_us >= 8500u && turn_us <= 11500u);
+    }
+
+    /* Test 2: Proactive band push + PE0 TUNE pulse. */
+    memset(&mock_t1, 0, sizeof mock_t1);
+    mock_t1.out_level = true;
+    T1_Init(&t1, &hal);
+    mock_t1.nedges = 0;
+    T1_TriggerTune(&t1, 150u);
+    CHECK(mock_t1.tune_active);
+    T1_SetBand(&t1, T1_BAND_40M, true);
+    for (int k = 0; k < 4000; k++) {
+        T1_Poll(&t1);
+        mock_t1.now_us += 50u;
+    }
+    CHECK(!mock_t1.tune_active);
+    CHECK(t1.frames_sent == 1u);
+    uint8_t decoded = 0u;
+    uint32_t turn_us = 0u;
+    CHECK(decode_t1_edges(&decoded, &turn_us));
+    CHECK(decoded == T1_BAND_40M);
+
+    /* Test 3: Closed-loop 1 W auto-limiter with unstable-gain PA & relay SWR transient. */
+    T1_LimiterCfg lcfg;
+    T1_LimiterInitDefaults(&lcfg);
+    T1_Limiter lim;
+    T1_LimiterStart(&lim, &lcfg);
+
+    float pa_gain_w_per_drive = 3.0f; /* 100% drive = 3 W */
+    float swr = 3.5f;
+    float max_seen_fwd = 0.0f;
+    for (int step = 0; step < 80; step++) {
+        /* At t = 400 ms (step 20), PA gain jumps 4x (unstable band gain = 12 W/drive)! */
+        if (step == 20) { pa_gain_w_per_drive = 12.0f; }
+        /* At t = 600..740 ms (steps 30..36, 140 ms), T1 relay switching spikes SWR to 14.0! */
+        if (step >= 30 && step <= 36) { swr = 14.0f; }
+        else if (step > 36)           { swr = 1.25f; }
+
+        float fwd = lim.drive * pa_gain_w_per_drive;
+        if (fwd > max_seen_fwd) { max_seen_fwd = fwd; }
+        (void)T1_LimiterStep(&lim, fwd, swr, 20u);
+        CHECK(T1_LimiterIsActive(&lim));
+    }
+    /* After gain jump & transient, power must settle near 1.0 W (<= 1.15 W) and have throttled. */
+    CHECK(lim.throttle_count >= 1u);
+    CHECK(lim.last_fwd_w >= 0.80f && lim.last_fwd_w <= 1.15f);
+
+    /* Test 4: Sustained open/fault antenna (SWR = 18.0 for > 400 ms) MUST abort cleanly. */
+    T1_LimiterStart(&lim, &lcfg);
+    for (int step = 0; step < 100; step++) {
+        float fwd = lim.drive * 6.0f;
+        T1_LimiterStep(&lim, fwd, 18.0f, 20u);
+        if (!T1_LimiterIsActive(&lim)) { break; }
+    }
+    CHECK(lim.state == T1_LIM_ABORT_SWR);
+    CHECK(lim.drive == 0.0f);
+
+    /* Test 5: Timeout abort. */
+    lcfg.timeout_ms = 500u;
+    T1_LimiterStart(&lim, &lcfg);
+    for (int step = 0; step < 40; step++) {
+        T1_LimiterStep(&lim, lim.drive * 0.5f, 1.2f, 20u);
+        if (!T1_LimiterIsActive(&lim)) { break; }
+    }
+    CHECK(lim.state == T1_LIM_ABORT_TIMEOUT);
+    CHECK(lim.drive == 0.0f);
+}
+
+/* ---------------------------------------------------------------- 4. Solar & Battery */
+
+static uint64_t make_utc_ms(int yr, int mon, int day, int hr, int min, int sec)
+{
+    tsu_civil_t c = { (uint16_t)yr, (uint8_t)mon, (uint8_t)day, (uint8_t)hr, (uint8_t)min, (uint8_t)sec, 0u };
+    uint64_t ms = 0ULL;
+    CHECK(Tsu_CivilToMs(&c, &ms));
+    return ms;
+}
+
+static void test_solar_and_battery(void)
+{
+    ToolsSolarInfo sol;
+
+    /* Madrid IN80dj: Winter Solstice 2026-12-21 -> SR ~07:34Z, SS ~16:51Z */
+    CHECK(Tools_CalcSolar("IN80dj", make_utc_ms(2026, 12, 21, 12, 0, 0), &sol));
+    CHECK(sol.valid && sol.daylight && !sol.grayline);
+    CHECK(fabsf(sol.sunrise_utc_min - (7.0f * 60.0f + 33.0f)) < 5.0f);
+    CHECK(fabsf(sol.sunset_utc_min  - (16.0f * 60.0f + 51.0f)) < 5.0f);
+
+    /* Bilbao IN83lh: Summer Solstice 2026-06-21 -> SR ~04:31Z, SS ~19:56Z */
+    CHECK(Tools_CalcSolar("IN83lh", make_utc_ms(2026, 6, 21, 12, 0, 0), &sol));
+    CHECK(sol.valid && sol.daylight && !sol.grayline);
+    CHECK(fabsf(sol.sunrise_utc_min - (4.0f * 60.0f + 31.0f)) < 5.0f);
+    CHECK(fabsf(sol.sunset_utc_min  - (19.0f * 60.0f + 56.0f)) < 5.0f);
+
+    /* Bilbao IN83 at sunset 2026-12-14 16:40Z -> gray-line! */
+    CHECK(Tools_CalcSolar("IN83", make_utc_ms(2026, 12, 14, 16, 40, 0), &sol));
+    CHECK(sol.valid && sol.grayline);
+
+    /* Bilbao IN83 at midnight 00:00Z -> night, not gray-line. */
+    CHECK(Tools_CalcSolar("IN83", make_utc_ms(2026, 12, 14, 0, 0, 0), &sol));
+    CHECK(sol.valid && !sol.daylight && !sol.grayline);
+
+    /* Polar night at Svalbard JQ78 (78 deg N) in December. */
+    CHECK(Tools_CalcSolar("JQ78", make_utc_ms(2026, 12, 21, 12, 0, 0), &sol));
+    CHECK(sol.valid && sol.polar_night);
+
+    /* Battery alarm threshold + hysteresis. */
+    Tools_BatterySetAlarmMv(11000u);
+    Tools_BatteryUpdate(12600u);
+    CHECK(!Tools_BatteryAlarmActive());
+    Tools_BatteryUpdate(10950u);
+    CHECK(Tools_BatteryAlarmActive());
+    Tools_BatteryUpdate(11100u); /* within +200 mV hysteresis -> still alarmed */
+    CHECK(Tools_BatteryAlarmActive());
+    Tools_BatteryUpdate(11250u); /* cleared */
+    CHECK(!Tools_BatteryAlarmActive());
+}
+
+/* ---------------------------------------------------------------- 5. Screens & PNG Simulator */
+
+static float mock_swr_at_freq(uint32_t freq_hz)
+{
+    /* Realistic resonant 20m dipole: min SWR 1.18 at 14.175 MHz, ~3.4 at edges. */
+    float df_khz = ((float)freq_hz - 14175000.0f) * 0.001f;
+    return 1.18f + 0.000075f * df_khz * df_khz;
+}
+
+static uint32_t sim_freq_hz = 14175000u;
+static float    sim_drive = 0.0f;
+static bool     sim_tx = false;
+static int      sim_t1_tune_calls = 0;
+static int      sim_exit_calls = 0;
+
+static void sim_set_freq(uint32_t f) { sim_freq_hz = f; }
+static void sim_set_tx(bool tx, float drv) { sim_tx = tx; sim_drive = drv; }
+static bool sim_read_coupler(float* fwd, float* swr)
+{
+    *fwd = sim_tx ? (sim_drive * 5.0f) : 0.0f;
+    *swr = mock_swr_at_freq(sim_freq_hz);
+    return true;
+}
+static void sim_on_t1_tune(uint32_t f, uint8_t bid) { (void)f; (void)bid; sim_t1_tune_calls++; }
+static void sim_on_exit(void) { sim_exit_calls++; }
+
+static void test_screens_and_renders(void)
+{
+    Gfx_SetTheme(GFX_THEME_DARK);
+
+    /* ---- 1. SWR Analyzer ---- */
+    ToolsSwrCallbacks scb = { sim_set_freq, sim_set_tx, sim_read_coupler, sim_on_t1_tune, sim_on_exit };
+    Tools_SwrSetCallbacks(&scb);
+    Tools_SwrConfigureBand(14000000u, 14350000u, 14175000u);
+
+    Screen_Switch(&SwrAnalyzerScreen);
+    /* Run full 1 W soft-limited sweep through state machine! */
+    CHECK(Screen_OnTouch(20, 230, false)); /* Touch F1 (SWEEP) */
+    for (int step = 0; step < 500; step++) {
+        Tools_SwrStep(20u);
+        if (Tools_SwrState()->mode == TOOLS_SWR_DONE) { break; }
+    }
+    CHECK(Tools_SwrState()->mode == TOOLS_SWR_DONE);
+    CHECK(!sim_tx);
+    CHECK(Tools_SwrState()->min_swr_x100 >= 115u && Tools_SwrState()->min_swr_x100 <= 122u);
+
+    /* Move cursor slightly off min via touch on graph, then render! */
+    CHECK(Screen_OnTouch(110, 100, false));
+    Screen_Update();
+    save_ppm("swr_analyzer");
+
+    /* Trigger T1 TUNE via F3 softkey and render live T1 tune state. */
+    CHECK(Screen_OnKey(TEST_F3, false));
+    CHECK(sim_t1_tune_calls == 1);
+    for (int k = 0; k < 10; k++) { Tools_SwrStep(20u); }
+    Screen_Update();
+    save_ppm("swr_t1_tune");
+    CHECK(Screen_OnKey(TEST_F4, false)); /* STOP */
+    CHECK(!sim_tx);
+
+    /* ---- 2. FT8 Prop Scanner ---- */
+    ToolsPropCallbacks pcb = { sim_set_freq, NULL, sim_on_exit };
+    Tools_PropSetCallbacks(&pcb);
+    Tools_PropScanClear();
+    uint64_t t_now = make_utc_ms(2026, 12, 14, 14, 32, 10);
+    Tools_PropScanFeedDecodes(1,  4,  -12, make_utc_ms(2026, 12, 14, 14, 22, 0)); /* 80m */
+    Tools_PropScanFeedDecodes(3, 18,   +4, make_utc_ms(2026, 12, 14, 14, 28, 0)); /* 40m */
+    Tools_PropScanFeedDecodes(4,  9,   -3, make_utc_ms(2026, 12, 14, 14, 29, 0)); /* 30m */
+    Tools_PropScanFeedDecodes(5, 27,  +11, make_utc_ms(2026, 12, 14, 14, 31, 0)); /* 20m */
+    Tools_PropScanFeedDecodes(6,  6,   -8, make_utc_ms(2026, 12, 14, 14, 26, 0)); /* 17m */
+    Tools_PropScanFeedDecodes(7, 11,   +2, make_utc_ms(2026, 12, 14, 14, 30, 0)); /* 15m */
+    Tools_PropScanFeedDecodes(9,  2,  -17, make_utc_ms(2026, 12, 14, 14, 24, 0)); /* 10m */
+
+    Screen_Switch(&PropScannerScreen);
+    Tools_PropScanStart();
+    Tools_PropScanStep(t_now);
+    CHECK(Screen_OnTouch(100, 38 + 5 * 16 + 4, false)); /* select 20m row via touch */
+    CHECK(Tools_PropState()->selected_band == 5u);
+    Screen_OnEnc(TEST_ENC2, -2); /* move selection to 40m row */
+    CHECK(Tools_PropState()->selected_band == 3u);
+    Screen_Update();
+    save_ppm("prop_scanner");
+    Tools_PropScanPause();
+
+    /* ---- 3. Sun & Battery ---- */
+    ToolsSunBatCallbacks sbcb = { NULL, sim_on_exit };
+    Tools_SunBatSetCallbacks(&sbcb);
+    Tools_SetLocator("IN83lh");
+    Tools_SetUtcMs(make_utc_ms(2026, 12, 14, 16, 36, 0)); /* gray-line in Bilbao */
+    Tools_BatterySetAlarmMv(11000u);
+    Tools_BatteryUpdate(12640u);
+    Tools_BatteryResetMin();
+
+    Screen_Switch(&SunBatteryScreen);
+    Screen_Update();
+    save_ppm("sun_battery");
+
+    /* Low battery alarm view at midday Madrid IN80dj. */
+    Tools_SetLocator("IN80dj");
+    Tools_SetUtcMs(make_utc_ms(2026, 12, 14, 12, 15, 0));
+    Tools_BatteryUpdate(10650u);
+    CHECK(Tools_BatteryAlarmActive());
+    Screen_Update();
+    save_ppm("sun_battery_alarm");
+
+    /* Exit softkey check. */
+    int prev_exit = sim_exit_calls;
+    CHECK(Screen_OnKey(TEST_F5, false));
+    CHECK(sim_exit_calls == prev_exit + 1);
+    Screen_Switch(NULL);
+}
+
+int main(int argc, char** argv)
+{
+    if (argc > 1 && argv[1][0]) {
+        strncpy(outdir, argv[1], sizeof(outdir) - 1u);
+    }
+
+    test_wspr_encoder();
+    test_wspr_tx_and_sched();
+    test_beacon();
+    test_elecraft_t1();
+    test_solar_and_battery();
+    test_screens_and_renders();
+
+    if (fails == 0) {
+        printf("P10 TESTS PASSED (0 failures)\n");
+    } else {
+        printf("P10 TESTS FAILED (%d failures)\n", fails);
+    }
+    return fails ? 1 : 0;
+}
