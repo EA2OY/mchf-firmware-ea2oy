@@ -29,7 +29,7 @@ typedef enum {
 } MainScrPillId;
 
 /* Frequency-digit touch zones */
-enum { MAINSCR_FZ_MHZ_KHZ = 0, MAINSCR_FZ_LAST3 = 1 };
+enum { MAINSCR_FZ_MHZ_KHZ = 0, MAINSCR_FZ_LAST3 = 1, MAINSCR_FZ_STEP = 2 };   /* STEP = the small step label */
 
 typedef struct MainScreenCallbacks {
     void (*on_softkey)(int index, bool hold);

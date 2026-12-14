@@ -1988,6 +1988,7 @@ static void UiDriver_DeleteSMeterLabels()
 
 static void UiDriver_DrawPowerMeterLabels()
 {
+	if (UiV2_IsActive()) { return; }   /* FENIX: legacy meter labels drew over the v2 UI on RX/TX switch */
 
     const uint16_t y_pos = (ts.Layout->SM_IND.y + 5);
     const uint16_t x_pos = (ts.Layout->SM_IND.x + 18);
@@ -2054,6 +2055,7 @@ static void UiDriver_DrawPowerMeterLabels()
 }
 static void UiDriver_DrawSMeterLabels()
 {
+	if (UiV2_IsActive()) { return; }   /* FENIX: legacy meter labels drew over the v2 UI on RX/TX switch */
 	uchar   i,v_s;
 	char    num[20];
 

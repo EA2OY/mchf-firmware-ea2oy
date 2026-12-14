@@ -1105,7 +1105,21 @@ static void UiSpectrum_InitSpectrumDisplayData()
         sd.repeatWaterfallLine = 0;
     }*/
 
-    sd.repeatWaterfallLine = slayout.wfall.h/(sd.wfall_size);
+    if (UiV2_IsActive())
+    {
+        /* FENIX: the v2 screen draws 56 waterfall rows (MAINSCR_WFALL_H) whatever the hidden native
+         * layout is; keep that many lines (the buffer holds WATERFALL_HEIGHT+10) and one line per frame */
+        sd.wfall_size = 56;
+        if (sd.wfall_size * slayout.wfall.w > sizeof(sd.waterfall))
+        {
+            sd.wfall_size = sizeof(sd.waterfall) / slayout.wfall.w;
+        }
+        sd.repeatWaterfallLine = 0;
+    }
+    else
+    {
+        sd.repeatWaterfallLine = slayout.wfall.h/(sd.wfall_size);
+    }
 
     //no need for this variable because we have slayout.wfall.h
     //sd.wfall_disp_lines = sd.wfall_size * (sd.doubleWaterfallLine==true? 2:1);

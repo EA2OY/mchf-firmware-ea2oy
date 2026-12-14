@@ -225,4 +225,5 @@ void UiV2Radio_InitMenuV2(void (*on_exit)(void*));
 
 const uint32_t* UiV2Radio_GetWaterfallRowCenters(void);   /* FENIX: data centre (Hz) per waterfall row */
 void UiV2Radio_ClearWaterfallRowCenters(void);
+void UiV2Radio_StepChange(int dir);   /* FENIX: native tuning step up (+1) / down (-1) */
 #endif /* UI_V2_RADIO_H */

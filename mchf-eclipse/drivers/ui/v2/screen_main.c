@@ -60,6 +60,7 @@ static uint16_t   pill_x0[MAINSCR_MAX_PILLS];
 static uint16_t   pill_x1[MAINSCR_MAX_PILLS];
 static uint8_t    pill_shown_count;
 static int        freq_split_x = X_METER;   /* x of the "last 3 digits" boundary of the big VFO digits */
+static int        step_lbl_x   = X_METER;   /* x of the small step label ("1k") right of the big digits */
 static int        pwr_x0, pwr_x1;           /* hit zone of the power pill in the VFO header */
 
 static WBarMeter  rx_s_meter;
@@ -365,6 +366,7 @@ static void draw_vfo_freq(bool force_clear)
     Gfx_TextFixedField(4, Y_VFO + 20, big_w, big, &Gfx_FontVfo32, fcol, t->bg, GFX_ALIGN_LEFT);
 
     int sub_x = 4 + big_w + 2;
+    step_lbl_x = sub_x;
     int sub_y = (Y_VFO + 20) + Gfx_FontVfo32.baseline - Gfx_Font16.baseline;
     int sub_w = X_METER - 4 - sub_x;
     if (sub_w > 0) {
@@ -1132,8 +1134,15 @@ static bool main_on_touch(int x, int y, bool hold)
                 callbacks.on_vfo_touch(hold);
             }
         } else if (callbacks.on_freq_touch) {
-            /* big digits: MHz/kHz -> band selector, last 3 digits -> round to kHz */
-            callbacks.on_freq_touch(x >= freq_split_x ? MAINSCR_FZ_LAST3 : MAINSCR_FZ_MHZ_KHZ, hold);
+            /* big digits: MHz/kHz -> band selector, last 3 digits -> round to kHz;
+             * small step label (upper half right of the big digits) -> tuning step */
+            int zone = MAINSCR_FZ_MHZ_KHZ;
+            if (x >= step_lbl_x - 4 && y < Y_VFO + 36) {
+                zone = MAINSCR_FZ_STEP;
+            } else if (x >= freq_split_x) {
+                zone = MAINSCR_FZ_LAST3;
+            }
+            callbacks.on_freq_touch(zone, hold);
         }
         return true;
     }

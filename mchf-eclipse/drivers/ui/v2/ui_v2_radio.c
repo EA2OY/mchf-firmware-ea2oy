@@ -124,6 +124,11 @@ void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t*
     if (seq_out)    { *seq_out    = s_wfall_seq; }
 }
 
+void UiV2Radio_StepChange(int dir)
+{
+    UiDriver_ChangeTuningStep(dir > 0 ? 1u : 0u);
+}
+
 const uint32_t* UiV2Radio_GetWaterfallRowCenters(void)
 {
     return s_wf_row_center;

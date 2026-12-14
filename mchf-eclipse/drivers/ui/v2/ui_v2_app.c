@@ -2321,7 +2321,10 @@ static int s_cur_band = -1;
  * last three digits = native "round down to kHz". */
 static void main_cb_freq_touch(int zone, bool hold)
 {
-    (void)hold;
+    if (zone == MAINSCR_FZ_STEP) {
+        UiV2Radio_StepChange(hold ? -1 : +1);   /* tap = bigger step, long press = smaller step */
+        return;
+    }
     if (zone == MAINSCR_FZ_LAST3) {
         UiV2Radio_FreqToKhz();
         return;
