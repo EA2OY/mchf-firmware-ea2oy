@@ -430,6 +430,17 @@ int QuickMenu_GetProfileItems(QuickMenuMode_t mode, const QuickMenuItemDef** out
 
 int QuickMenu_SelectedIndex(void) { return s_qm.selected; }
 
+void QuickMenu_FocusOption(uint16_t opt_id)
+{
+    QuickMenuMode_t mode = active_mode();
+    for (int i = 0; i < QUICKMENU_MAX_ITEMS; i++) {
+        if (s_profiles[mode][i].id == opt_id) {
+            s_qm.selected = i;
+            return;
+        }
+    }
+}
+
 bool QuickMenu_GetTileCached(int index, char* label_out, int label_cap,
                              char* val_out, int val_cap, uint8_t* clr_out)
 {

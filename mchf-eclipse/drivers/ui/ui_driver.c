@@ -586,6 +586,7 @@ static char ui_txt_msg_buffer[ui_txt_msg_buffer_size];
 
 static int ui_txt_msg_idx= 0;
 static bool ui_txt_msg_update = false;
+static volatile uint32_t ui_txt_msg_seq = 0;
 
 
 void UiDriver_TextMsgClear()
@@ -598,9 +599,13 @@ void UiDriver_TextMsgClear()
 	ui_txt_msg_buffer[fillcnt]='\0';
 
 	// FIXME there is more affective way to clear space on the screen.
-    UiLcdHy28_PrintText(ts.Layout->TextMsgLine.x,ts.Layout->TextMsgLine.y, ui_txt_msg_buffer,Yellow,Black,ts.Layout->TextMsg_font);
+    if (!UiV2_IsActive())
+    {
+        UiLcdHy28_PrintText(ts.Layout->TextMsgLine.x,ts.Layout->TextMsgLine.y, ui_txt_msg_buffer,Yellow,Black,ts.Layout->TextMsg_font);
+    }
     ui_txt_msg_idx = 0;
     ui_txt_msg_update = true;
+    ui_txt_msg_seq++;
 }
 
 void UiDriver_TextMsgDisplay()
@@ -645,6 +650,33 @@ void UiDriver_TextMsgPutChar(char ch)
         ui_txt_msg_buffer[ts.Layout->TextMsg_buffer_max-1]=ch;
     }
     ui_txt_msg_update = true;
+    ui_txt_msg_seq++;
+}
+
+/**
+ * @brief EA2OY UI v2: copy the current decoder text line (RTTY/PSK/CW/FreeDV) for display by the main loop.
+ * UiDriver_TextMsgPutChar() may run in interrupt/audio context and only buffers; v2 drawing happens
+ * in the main loop through this getter.
+ * @return a sequence number that changes whenever the line changed
+ */
+uint32_t UiDriver_TextMsgGet(char* out, size_t cap)
+{
+    uint32_t seq;
+    size_t n = 0;
+    if (out == NULL || cap == 0)
+    {
+        return ui_txt_msg_seq;
+    }
+    __disable_irq();
+    seq = ui_txt_msg_seq;
+    while (n + 1 < cap && n < (size_t)(ui_txt_msg_buffer_size - 1) && ui_txt_msg_buffer[n] != '\0')
+    {
+        out[n] = ui_txt_msg_buffer[n];
+        n++;
+    }
+    __enable_irq();
+    out[n] = '\0';
+    return seq;
 }
 
 void UiDriver_TextMsgPutSign(const char *s)
@@ -1242,7 +1274,11 @@ void UiAction_CopyVfoAB()
 
 	UiDriver_FrequencyUpdateLOandDisplay(true);
 
-	if (ts.menu_mode == false && !UiV2_IsActive())
+	if (UiV2_IsActive())
+	{
+		UiV2_Toast(is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B");   // EA2OY v2: on-screen message instead of the legacy text
+	}
+	else if (ts.menu_mode == false)
 	{
 		UiSpectrum_Clear();          // clear display under spectrum scope
 		UiLcdHy28_PrintText(80,160,is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B",Cyan,Black,1);
@@ -2836,9 +2872,16 @@ static void UiDriver_ShowTxErrorMessages()
     	
 		if (display_time > 0 && txp != NULL)
 		{
-        	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Red,Black,0);
+			if (UiV2_IsActive())
+			{
+				UiV2_Toast(txp);   // EA2OY v2: non-blocking message over the scope
+			}
+			else
+			{
+        		UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Red,Black,0);
 
-        	HAL_Delay(display_time);
+        		HAL_Delay(display_time);
+			}
 		}
         UiDriver_DisplayMessageStop();
     }
@@ -4910,7 +4953,10 @@ static bool UiDriver_SaveConfiguration()
 		txp = "Detected problems: Not saving";
 		savedConfiguration = false;
 	}
-	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Blue,Black,0);
+	if (!UiV2_IsActive())
+	{
+		UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Blue,Black,0);
+	}
 
 	if (savedConfiguration)
 	{
@@ -4926,7 +4972,14 @@ static bool UiDriver_SaveConfiguration()
 			txc = Red;
 			savedConfiguration = false;
 		}
-		UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y+6, sd.Slayout->full.w,txp,txc,Black,0);
+		if (!UiV2_IsActive())
+		{
+			UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y+6, sd.Slayout->full.w,txp,txc,Black,0);
+		}
+	}
+	if (UiV2_IsActive())
+	{
+		UiV2_Toast(txp);   // EA2OY v2: final result as an on-screen message
 	}
 	return savedConfiguration;
 }
@@ -6839,6 +6892,28 @@ static void UiAction_ToggleKeyerMode()
 {
 	ts.keyer_mode.active = !ts.keyer_mode.active;
 	UiDriver_CreateFunctionButtons(false);
+}
+
+/**
+ * @brief EA2OY UI v2: same action as pressing (or holding) M1/M2/M3, used by touch on the encoder bar.
+ * @param enc 0..2 = encoder one/two/three
+ */
+void UiAction_EncoderKey(uint8_t enc, bool hold)
+{
+	switch (enc)
+	{
+	case 0:
+		if (hold) { UiAction_ToggleKeyerMode(); } else { UiDriver_ChangeEncoderOneMode(); }
+		break;
+	case 1:
+		if (hold) { UiAction_ToggleNoiseblanker(); } else { UiDriver_ChangeEncoderTwoMode(); }
+		break;
+	case 2:
+		if (hold) { UiAction_ChangeAudioSource(); } else { UiDriver_ChangeEncoderThreeMode(); }
+		break;
+	default:
+		break;
+	}
 }
 
 static void UiAction_BandMinusHold()

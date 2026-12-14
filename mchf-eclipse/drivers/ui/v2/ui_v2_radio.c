@@ -1,5 +1,8 @@
 /* EA2OY fork - UHSDR radio/DSP/spectrum bridge for UI v2. GPLv3. */
 #include "uhsdr_board.h"
+#include "rtty.h"
+#include "psk.h"
+#include "soft_tcxo.h"
 #include "ui_v2_radio.h"
 #include "ui_driver.h"
 #include "ui_spectrum.h"
@@ -95,6 +98,309 @@ void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t*
     if (seq_out)    { *seq_out    = s_wfall_seq; }
 }
 
+
+/* ---------------------------------------------------------------- EA2OY Beta 2: native encoder boxes etc.
+ * The encoder mode enums are private to ui_driver.c; mirrored numerically here (keep in sync with
+ * EncoderOneModes / EncoderTwoModes / EncoderThreeModes there). */
+enum { E1_AUDIO_GAIN = 0, E1_RTTY_SPEED, E1_ST_GAIN, E1_CMP_LEVEL };
+enum { E2_RF_GAIN = 0, E2_RTTY_SHIFT, E2_SIG_PROC, E2_NR, E2_NOTCH_F, E2_PEAK_F, E2_BASS_GAIN, E2_TREBLE_GAIN };
+enum { E3_RIT = 0, E3_CW_SPEED, E3_INPUT_CTRL, E3_PSK_SPEED };
+
+static void set_text(char* dst, size_t cap, const char* src)
+{
+    size_t n = 0;
+    while (n + 1 < cap && src[n] != '\0') { dst[n] = src[n]; n++; }
+    dst[n] = '\0';
+}
+
+static void set_int(char* dst, size_t cap, long v, int plus)
+{
+    char tmp[16];
+    snprintf(tmp, sizeof tmp, plus ? "%+ld" : "%ld", v);
+    set_text(dst, cap, tmp);
+}
+
+static void set_enc(UiV2Radio_Snapshot* o, int i, const char* lab, long num, long mn, long mx)
+{
+    set_text(o->enc_label[i], sizeof o->enc_label[i], lab);
+    o->enc_num[i] = (int16_t)num;
+    o->enc_min[i] = (int16_t)mn;
+    o->enc_max[i] = (int16_t)mx;
+}
+
+static void fill_encoders(UiV2Radio_Snapshot* o)
+{
+    char* v;
+    const size_t vc = sizeof o->enc_value[0];
+
+    /* ---- ENC1: AF gain / RTTY speed / sidetone gain / compression (UiDriver_DisplayEncoderOneMode) */
+    v = o->enc_value[0];
+    switch (ts.enc_one_mode) {
+    case E1_RTTY_SPEED:
+        set_enc(o, 0, "BD", rtty_ctrl_config.speed_idx, 0, RTTY_SPEED_NUM - 1);
+        set_text(v, vc, rtty_speeds[rtty_ctrl_config.speed_idx].label);
+        break;
+    case E1_ST_GAIN:
+        set_enc(o, 0, "STG", ts.cw_sidetone_gain, 0, SIDETONE_MAX_GAIN);
+        set_int(v, vc, ts.cw_sidetone_gain, 0);
+        break;
+    case E1_CMP_LEVEL:
+        set_enc(o, 0, "CMP", ts.tx_comp_level, TX_AUDIO_COMPRESSION_MIN, TX_AUDIO_COMPRESSION_MAX);
+        if (ts.tx_comp_level == TX_AUDIO_COMPRESSION_MIN) { set_text(v, vc, "OFF"); }
+        else if (ts.tx_comp_level < TX_AUDIO_COMPRESSION_MAX) { set_int(v, vc, ts.tx_comp_level, 0); }
+        else { set_text(v, vc, "CUS"); }
+        break;
+    case E1_AUDIO_GAIN:
+    default:
+        set_enc(o, 0, "AF", ts.rx_gain[RX_AUDIO_SPKR].value, 0, ts.rx_gain[RX_AUDIO_SPKR].max);
+        set_int(v, vc, ts.rx_gain[RX_AUDIO_SPKR].value, 0);
+        break;
+    }
+
+    /* ---- ENC2: RF gain (AGC threshold) / SQL / NB or AGC mode / NR / notch / peak / bass / treble / RTTY shift */
+    v = o->enc_value[1];
+    switch (ts.enc_two_mode) {
+    case E2_RTTY_SHIFT:
+        set_enc(o, 1, "SFT", rtty_ctrl_config.shift_idx, 0, RTTY_SHIFT_NUM - 1);
+        set_text(v, vc, rtty_shifts[rtty_ctrl_config.shift_idx].label);
+        break;
+    case E2_SIG_PROC:
+        if (is_dsp_nb()) {
+            set_enc(o, 1, "NB", ts.dsp.nb_setting, 0, MAX_NB_SETTING);
+            set_int(v, vc, ts.dsp.nb_setting, 0);
+        } else {
+            static const char* const agcn[6] = { "vLO", "LON", "SLO", "MED", "FAS", "OFF" };
+            uint8_t m = agc_wdsp_conf.mode;
+            set_enc(o, 1, m < 6u ? agcn[m] : "???", m, 0, 5);
+            set_int(v, vc, (long)(agc_wdsp_conf.tau_decay[m < 6u ? m : 0u] / 10.0), 0);
+        }
+        break;
+    case E2_NR:
+        set_enc(o, 1, "NR", ts.dsp.nr_strength, DSP_NR_STRENGTH_MIN, DSP_NR_STRENGTH_MAX);
+        if (is_dsp_nr()) { set_int(v, vc, ts.dsp.nr_strength, 0); } else { set_text(v, vc, "--"); }
+        break;
+    case E2_NOTCH_F:
+        set_enc(o, 1, "NTC", (long)ts.dsp.notch_frequency, MIN_PEAK_NOTCH_FREQ, 5000);
+        if (is_dsp_mnotch()) { set_int(v, vc, (long)ts.dsp.notch_frequency, 0); } else { set_text(v, vc, "--"); }
+        break;
+    case E2_PEAK_F:
+        set_enc(o, 1, "PK", (long)ts.dsp.peak_frequency, MIN_PEAK_NOTCH_FREQ, 5000);
+        if (is_dsp_mpeak()) { set_int(v, vc, (long)ts.dsp.peak_frequency, 0); } else { set_text(v, vc, "--"); }
+        break;
+    case E2_BASS_GAIN:
+        if (ts.txrx_mode == TRX_MODE_TX) {
+            set_enc(o, 1, "BAS", ts.dsp.tx_bass_gain, MIN_TX_BASS, MAX_TX_BASS);
+            set_int(v, vc, ts.dsp.tx_bass_gain, 0);
+        } else {
+            set_enc(o, 1, "BAS", ts.dsp.bass_gain, MIN_BASS, MAX_BASS);
+            set_int(v, vc, ts.dsp.bass_gain, 0);
+        }
+        break;
+    case E2_TREBLE_GAIN:
+        if (ts.txrx_mode == TRX_MODE_TX) {
+            set_enc(o, 1, "TRE", ts.dsp.tx_treble_gain, MIN_TX_TREBLE, MAX_TX_TREBLE);
+            set_int(v, vc, ts.dsp.tx_treble_gain, 0);
+        } else {
+            set_enc(o, 1, "TRE", ts.dsp.treble_gain, MIN_TREBLE, MAX_TREBLE);
+            set_int(v, vc, ts.dsp.treble_gain, 0);
+        }
+        break;
+    case E2_RF_GAIN:
+    default:
+        if (ts.dmod_mode != DEMOD_FM) {
+            set_enc(o, 1, "RF", agc_wdsp_conf.thresh, -20, 120);
+            set_int(v, vc, agc_wdsp_conf.thresh, 0);
+        } else {
+            set_enc(o, 1, "SQL", ts.fm_sql_threshold, 0, FM_SQUELCH_MAX);
+            set_int(v, vc, ts.fm_sql_threshold, 0);
+        }
+        break;
+    }
+
+    /* ---- ENC3: RIT / CW speed / PSK speed / TX input (MIC, LINE) gain */
+    v = o->enc_value[2];
+    switch (ts.enc_thr_mode) {
+    case E3_CW_SPEED:
+        set_enc(o, 2, "WPM", ts.cw_keyer_speed, CW_KEYER_SPEED_MIN, CW_KEYER_SPEED_MAX);
+        set_int(v, vc, ts.cw_keyer_speed, 0);
+        break;
+    case E3_PSK_SPEED:
+        set_enc(o, 2, "PSK", psk_ctrl_config.speed_idx, 0, PSK_SPEED_NUM - 1);
+        set_text(v, vc, psk_speeds[psk_ctrl_config.speed_idx].label);
+        break;
+    case E3_INPUT_CTRL: {
+        const char* lab = "???";
+        int ext = 0;
+        switch (ts.tx_audio_source) {
+        case TX_AUDIO_MIC:     lab = "MIC"; break;
+        case TX_AUDIO_LINEIN_L: lab = "L>L"; break;
+        case TX_AUDIO_LINEIN_R: lab = "L>R"; break;
+        case TX_AUDIO_DIG:     lab = "DIG"; ext = 1; break;
+        case TX_AUDIO_DIGIQ:   lab = "DIQ"; ext = 1; break;
+        default: break;
+        }
+        int mic = (ts.tx_audio_source == TX_AUDIO_MIC);
+        long g = (ts.tx_audio_source < TX_AUDIO_NUM) ? ts.tx_gain[ts.tx_audio_source] : 0;
+        set_enc(o, 2, lab, g, ext ? 0 : (mic ? MIC_GAIN_MIN : LINE_GAIN_MIN),
+                ext ? 0 : (mic ? MIC_GAIN_MAX : LINE_GAIN_MAX));
+        if (ext) { set_text(v, vc, "EXT"); } else { set_int(v, vc, g, 0); }
+        break;
+    }
+    case E3_RIT:
+    default:
+        set_enc(o, 2, "RIT", ts.rit_value * 20, MIN_RIT_VALUE * 20, MAX_RIT_VALUE * 20);
+        set_int(v, vc, ts.rit_value * 20, ts.rit_value != 0);
+        break;
+    }
+}
+
+static void fill_beta2(UiV2Radio_Snapshot* o)
+{
+    fill_encoders(o);
+
+    /* TX power, native rules of UiDriver_DisplayPowerLevel */
+    UiDriver_Power2String(o->power_str, sizeof o->power_str, (uint32_t)ts.power);
+    if (RadioManagement_IsTxDisabled()) { o->power_state = 1u; }
+    else if (ts.tx_power_factor == 0) { o->power_state = 2u; }
+    else if (ts.power_modified) { o->power_state = 3u; }
+    o->power_count = (uint8_t)mchf_power_levelsInfo.count;
+
+    /* tuning step, lock, dynamic tuning */
+    o->tuning_step_hz = (uint32_t)df.tuning_step;
+    o->step_temp   = ts.tune_step ? 1u : 0u;
+    o->step_marker = (ts.freq_step_config & FREQ_STEP_SHOW_MARKER) ? 1u : 0u;
+    o->dyn_tune    = (ts.flags1 & FLAGS1_DYN_TUNE_ENABLE) ? 1u : 0u;
+    o->freq_lock   = ts.frequency_lock ? 1u : 0u;
+
+    /* band / memory label (native UiDriver_DisplayMemoryLabel) */
+    if (ts.band != NULL) {
+        set_text(o->band_name, sizeof o->band_name, ts.band->name ? ts.band->name : "?");
+        o->band_mode = ts.band->band_mode;
+    }
+    if (ts.cat_band_index != 255) {
+        set_text(o->mem_label, sizeof o->mem_label, "CAT");
+    } else {
+#ifdef USE_MEMORY_MODE
+        if (ts.band != NULL && ts.band->band_mode < MAX_BAND_NUM) {
+            char t[12];
+            snprintf(t, sizeof t, "M%02d", (int)(ts.band->band_mode % 100));
+            set_text(o->mem_label, sizeof o->mem_label, t);
+        }
+#endif
+    }
+
+    /* TX meter */
+    o->tx_meter_mode = ts.tx_meter_mode;
+    {
+        float p = ads.peak_audio * (100.0f / 30000.0f);
+        if (p < 0.0f) { p = 0.0f; }
+        if (p > 100.0f) { p = 100.0f; }
+        o->audio_pct = (uint8_t)p;
+    }
+
+    /* DSP box text (native UiDriver_DisplayDSPMode) */
+    switch (UiDriver_GetActiveDSPFunctions()) {
+    case 0: set_text(o->dsp_text, sizeof o->dsp_text, "OFF"); break;
+    case DSP_NR_ENABLE: set_text(o->dsp_text, sizeof o->dsp_text, "NR"); break;
+    case DSP_NOTCH_ENABLE: set_text(o->dsp_text, sizeof o->dsp_text, "A-NTC"); break;
+    case (DSP_NOTCH_ENABLE | DSP_NR_ENABLE): set_text(o->dsp_text, sizeof o->dsp_text, "NR+NTC"); break;
+    case DSP_MNOTCH_ENABLE: set_text(o->dsp_text, sizeof o->dsp_text, "M-NTC"); break;
+    case DSP_MPEAK_ENABLE: set_text(o->dsp_text, sizeof o->dsp_text, "PEAK"); break;
+    default: set_text(o->dsp_text, sizeof o->dsp_text, "ERR"); break;
+    }
+    o->tx_disabled = RadioManagement_IsTxDisabled() ? 1u : 0u;
+    switch (ts.tx_audio_source) {
+    case TX_AUDIO_MIC:      set_text(o->tx_src, sizeof o->tx_src, "MIC"); break;
+    case TX_AUDIO_LINEIN_L: set_text(o->tx_src, sizeof o->tx_src, "L>L"); break;
+    case TX_AUDIO_LINEIN_R: set_text(o->tx_src, sizeof o->tx_src, "L>R"); break;
+    case TX_AUDIO_DIG:      set_text(o->tx_src, sizeof o->tx_src, "DIG"); break;
+    case TX_AUDIO_DIGIQ:    set_text(o->tx_src, sizeof o->tx_src, "DIQ"); break;
+    default: break;
+    }
+
+    /* native decoders that feed UiDriver_TextMsgPutChar */
+    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY) { o->decoder = 1u; }
+    else if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK) { o->decoder = 2u; }
+    else if (ts.dmod_mode == DEMOD_CW && ts.cw_decoder_enable) { o->decoder = 3u; }
+
+    /* LO temperature / TCXO state (native UiDriver_DisplayTemperature) */
+    if (lo.sensor_present && RadioManagement_TcxoIsEnabled()) {
+        int t = (int)(lo.temp / 1000);          /* tenths of a degree C */
+        if (t < 0 || t > 1000) {
+            set_text(o->temp_str, sizeof o->temp_str, "RANGE");
+        } else {
+            int tt = RadioManagement_TcxoIsFahrenheit() ? ((t * 9) / 5 + 320) : t;
+            char b[16];
+            snprintf(b, sizeof b, "%d.%d%c", tt / 10, tt % 10, RadioManagement_TcxoIsFahrenheit() ? 'F' : 'C');
+            set_text(o->temp_str, sizeof o->temp_str, b);
+        }
+        o->tcxo_on = (RadioManagement_TcxoGetMode() == TCXO_ON) ? 1u : 0u;
+    }
+}
+
+uint32_t UiV2Radio_NowMs(void)
+{
+    return HAL_GetTick();
+}
+
+uint32_t UiV2Radio_DecoderText(char* out, int cap)
+{
+    return UiDriver_TextMsgGet(out, (size_t)(cap > 0 ? cap : 0));
+}
+
+void UiV2Radio_PowerLevelUp(void)
+{
+    UiAction_ChangePowerLevel();
+}
+
+void UiV2Radio_EncoderKey(uint8_t enc, uint8_t hold)
+{
+    UiAction_EncoderKey(enc, hold != 0u);
+}
+
+void UiV2Radio_MeterNext(void)
+{
+    UiAction_ChangeLowerMeterUp();
+}
+
+int UiV2Radio_BandCount(void)
+{
+    return BAND_MODE_GEN;   /* ids 0..16 (GEN excluded) */
+}
+
+const char* UiV2Radio_BandName(int band_mode)
+{
+    const BandInfo* b = RadioManagement_GetBandInfo((uint8_t)band_mode);
+    return (b && b->name) ? b->name : "?";
+}
+
+uint8_t UiV2Radio_BandEnabled(int band_mode)
+{
+    return (band_mode >= 0 && band_mode < MAX_BAND_NUM && band_enabled[band_mode]) ? 1u : 0u;
+}
+
+void UiV2Radio_SelectBand(int band_mode)
+{
+    if (UiV2Radio_BandEnabled(band_mode) && ts.txrx_mode == TRX_MODE_RX) {
+        UiDriver_SelectBandMemory(get_active_vfo(), (uint8_t)band_mode);
+    }
+}
+
+void UiV2Radio_FreqToKhz(void)
+{
+    if (!ts.frequency_lock) {
+        UiAction_ChangeFrequencyToNextKhz();
+    }
+}
+
+void UiV2Radio_PowerLevelDown(void)
+{
+    /* native UiAction_ChangePowerLevel cycles up with wrap: count-1 steps == one step down */
+    for (uint32_t i = 1; i < mchf_power_levelsInfo.count; i++) {
+        UiAction_ChangePowerLevel();
+    }
+}
+
 void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
 {
     if (!out) { return; }
@@ -118,7 +424,7 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
 
     out->nr_on        = is_dsp_nr() ? 1u : 0u;
     out->nr_strength  = ts.dsp.nr_strength;
-    out->nb_on        = (ts.dsp.nb_setting > 0u) ? 1u : 0u;
+    out->nb_on        = is_dsp_nb_active() ? 1u : 0u;   /* native: NB box enabled AND level > 0 */
     out->nb_setting   = ts.dsp.nb_setting;
     out->notch_on     = (is_dsp_notch() || is_dsp_mnotch()) ? 1u : 0u;
     out->agc_mode     = agc_wdsp_conf.mode;
@@ -208,6 +514,8 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
         out->rx_filter_lo_hz = (int16_t)((int32_t)offset - (int32_t)(width / 2u));
         out->rx_filter_hi_hz = (int16_t)(offset + width / 2u);
     }
+
+    fill_beta2(out);
 }
 
 void UiV2Radio_ToggleSplit(void)
@@ -224,11 +532,7 @@ void UiV2Radio_ToggleVfoAB(void)
 
 void UiV2Radio_CopyVfoAB(void)
 {
-    VfoReg* vfo_store = &vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode];
-    vfo_store->dial_value   = df.tune_new;
-    vfo_store->decod_mode   = ts.dmod_mode;
-    vfo_store->digital_mode = ts.digital_mode;
-    UiDriver_FrequencyUpdateLOandDisplay(true);
+    UiAction_CopyVfoAB();   /* native action (also posts the "VFO A -> VFO B" message) */
 }
 
 void UiV2Radio_ToggleTune(void)

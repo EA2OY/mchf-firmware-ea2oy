@@ -69,6 +69,43 @@ typedef struct UiV2Radio_Snapshot {
     uint32_t spec_center_hz;
     uint32_t spec_span_hz;
     uint8_t  spec_magnify;
+
+    /* EA2OY Beta 2: native encoder boxes (what M1/M2/M3 selected), formatted like the native UI.
+     * One cell per encoder = the function currently under that encoder. enc_min == enc_max: no bar. */
+    char     enc_label[3][6];
+    char     enc_value[3][8];
+    int16_t  enc_num[3];
+    int16_t  enc_min[3];
+    int16_t  enc_max[3];
+
+    /* TX power (native UiDriver_Power2String of ts.power) */
+    char     power_str[6];
+    uint8_t  power_state;      /* 0 normal, 1 TX disabled, 2 power factor 0, 3 power reduced/modified */
+    uint8_t  power_count;      /* number of native power levels */
+
+    /* Tuning step / lock / dynamic tuning */
+    uint32_t tuning_step_hz;
+    uint8_t  step_temp;        /* press-and-hold (temporary) step */
+    uint8_t  step_marker;      /* native FREQ_STEP_SHOW_MARKER */
+    uint8_t  dyn_tune;
+    uint8_t  freq_lock;
+
+    /* Band / memory label */
+    char     band_name[8];
+    uint8_t  band_mode;
+    char     mem_label[8];     /* "" (plain band memory), "CAT" or "Mnn" */
+
+    /* TX meter selection (native ts.tx_meter_mode: 0 SWR, 1 AUDIO, 2 ALC) and audio peak */
+    uint8_t  tx_meter_mode;
+    uint8_t  audio_pct;
+
+    /* DSP box text, TX disable, decoder, temperature */
+    char     dsp_text[8];
+    uint8_t  tx_disabled;
+    char     tx_src[5];        /* native TX audio source label: MIC, L>L, L>R, DIG, DIQ */
+    uint8_t  decoder;          /* 0 none, 1 RTTY, 2 PSK, 3 CW (native decoders that write TextMsg) */
+    char     temp_str[8];      /* "" = no sensor / TCXO function off */
+    uint8_t  tcxo_on;
 } UiV2Radio_Snapshot;
 
 /* Tune by touching the scope/waterfall: col in [0, ncols) across the v2 scope width.
@@ -112,6 +149,18 @@ void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t*
 
 /* Radio control actions */
 void    UiV2Radio_ToggleSplit(void);
+uint32_t    UiV2Radio_NowMs(void);                      /* HAL tick, monotonic ms (wraps after 49 days) */
+uint32_t    UiV2Radio_DecoderText(char* out, int cap);  /* native decoder text line; returns change counter */
+void        UiV2Radio_PowerLevelUp(void);               /* native UiAction_ChangePowerLevel */
+void        UiV2Radio_EncoderKey(uint8_t enc, uint8_t hold);   /* native M1/M2/M3 press / hold */
+void        UiV2Radio_MeterNext(void);                  /* native UiAction_ChangeLowerMeterUp */
+/* Band selector data (native band table / band_enabled[]). idx order = native band_mode id. */
+int         UiV2Radio_BandCount(void);
+const char* UiV2Radio_BandName(int band_mode);
+uint8_t     UiV2Radio_BandEnabled(int band_mode);
+void        UiV2Radio_SelectBand(int band_mode);   /* native UiDriver_SelectBandMemory on the active VFO */
+void        UiV2Radio_FreqToKhz(void);             /* native UiAction_ChangeFrequencyToNextKhz */
+void        UiV2Radio_PowerLevelDown(void);        /* long press on the power pill: one level down */
 void    UiV2Radio_ToggleVfoAB(void);
 void    UiV2Radio_CopyVfoAB(void);
 void    UiV2Radio_ToggleTune(void);

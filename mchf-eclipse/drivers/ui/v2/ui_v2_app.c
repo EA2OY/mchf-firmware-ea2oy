@@ -8,6 +8,8 @@
 #include "overlay.h"
 #include "screen.h"
 #include "screen_main.h"
+#include "osd.h"
+#include "band_sel.h"
 #include "menu_v2.h"
 #include "quick_menu.h"
 #include "bandplan_iaru_r1.h"
@@ -2283,24 +2285,62 @@ static void main_cb_softkey(int idx, bool hold)
     }
 }
 
-static void main_cb_pill_touch(int idx, bool hold)
+/* Opens the quick menu with the tile of `opt` pre-selected (0 = no preselection). */
+static void open_quick_menu_for(uint16_t opt)
 {
-    (void)hold;
-    MainScreenState* ms = MainScreen_State();
-    if (idx >= 0 && idx < (int)ms->npills && ms->pills[idx].text) {
-        if (strcmp(ms->pills[idx].text, "APPS") == 0) {
-            UiV2_OpenApps();
-            return;
-        }
-    }
-    switch (idx) {
-    case 0: UiV2Radio_NextDemodMode(0u); break;
-    case 1: UiV2Radio_AdjustFilter(+1);  break;
-    case 2: UiV2Radio_AdjustAGC(+1);     break;
-    case 3: UiV2Radio_AdjustNR(0);       break;
-    case 4: UiV2Radio_AdjustNB(0);       break;
+    if (opt) { QuickMenu_FocusOption(opt); }
+    UiV2_OpenQuickMenu();
+}
+
+/* Status-bar pills: tap = act on the setting, long press = quick menu focused on that setting. */
+static void main_cb_pill_touch(int pill_id, bool hold)
+{
+    switch (pill_id) {
+    case MAINSCR_PILL_APPS:   UiV2_OpenApps(); break;
+    case MAINSCR_PILL_MODE:   if (hold) { open_quick_menu_for(0); }                 else { UiV2Radio_NextDemodMode(0u); } break;
+    case MAINSCR_PILL_FILTER: if (hold) { open_quick_menu_for(QM_OPT_FILTER); }     else { UiV2Radio_AdjustFilter(+1); }  break;
+    case MAINSCR_PILL_AGC:    if (hold) { open_quick_menu_for(QM_OPT_AGC); }        else { UiV2Radio_AdjustAGC(+1); }     break;
+    case MAINSCR_PILL_NR:     if (hold) { open_quick_menu_for(QM_OPT_NR); }         else { UiV2Radio_AdjustNR(0); }       break;
+    case MAINSCR_PILL_NB:     if (hold) { open_quick_menu_for(QM_OPT_NB); }         else { UiV2Radio_AdjustNB(0); }       break;
+    case MAINSCR_PILL_ATT:    if (hold) { open_quick_menu_for(QM_OPT_ATT_PRE); }    else { UiV2Radio_AdjustAttPre(0); }   break;
     default: break;
     }
+}
+
+/* TX power pill (VFO header): tap = native next power level, long press = one level down */
+static void main_cb_power_touch(bool hold)
+{
+    if (hold) { UiV2Radio_PowerLevelDown(); }
+    else      { UiV2Radio_PowerLevelUp(); }
+}
+
+static int s_cur_band = -1;
+
+/* Frequency digits: MHz/kHz = band selector (native virtual keypad cannot take touches under v2),
+ * last three digits = native "round down to kHz". */
+static void main_cb_freq_touch(int zone, bool hold)
+{
+    (void)hold;
+    if (zone == MAINSCR_FZ_LAST3) {
+        UiV2Radio_FreqToKhz();
+        return;
+    }
+    static const uint8_t order[BANDSEL_MAX_ITEMS] = { 14, 15, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+    BandSelItem items[BANDSEL_MAX_ITEMS];
+    int n = 0;
+    for (int i = 0; i < BANDSEL_MAX_ITEMS; i++) {
+        int id = order[i];
+        snprintf(items[n].name, sizeof items[n].name, "%s", UiV2Radio_BandName(id));
+        items[n].id = (uint8_t)id;
+        items[n].enabled = UiV2Radio_BandEnabled(id);
+        n++;
+    }
+    MainScreen_OpenBandSel(items, n, s_cur_band);
+}
+
+static void main_cb_band_select(int band_id)
+{
+    UiV2Radio_SelectBand(band_id);
 }
 
 static void main_cb_clock_touch(bool hold)
@@ -2320,8 +2360,7 @@ static void main_cb_vfo_touch(bool hold)
 static void main_cb_meter_touch(bool hold)
 {
     (void)hold;
-    MainScreenState* ms = MainScreen_State();
-    ms->meter_mode = (uint8_t)((ms->meter_mode + 1u) % 3u);
+    UiV2Radio_MeterNext();   /* native ts.tx_meter_mode; the screen follows the snapshot */
 }
 
 static void main_cb_spectrum_touch(int x, int y, uint32_t freq_hz, bool hold)
@@ -2336,16 +2375,25 @@ static void main_cb_spectrum_touch(int x, int y, uint32_t freq_hz, bool hold)
     UiV2Radio_TouchTune(x - MAINSCR_SPEC_X, MAINSCR_SPEC_W);
 }
 
+static int8_t s_touch_enc = -1;
+
+/* Encoder cell: same as pressing M1/M2/M3 (long press = native M-hold action); shows the popup. */
 static void main_cb_enc_touch(int idx, bool hold)
 {
-    (void)hold;
-    if (idx == 0)      { UiV2_OpenQuickMenu(); }
-    else if (idx == 1) { UiV2Radio_AdjustNR(0); }
+    MainScreen_State()->enc_active = (int8_t)idx;
+    s_touch_enc = (int8_t)idx;
+    if (idx == 0 && hold) {
+        return;   /* native M1-hold toggles the CW keyer F-key set, which v2 does not use */
+    }
+    UiV2Radio_EncoderKey((uint8_t)idx, hold ? 1u : 0u);
 }
 
 static const MainScreenCallbacks s_main_cb = {
     .on_softkey        = main_cb_softkey,
     .on_pill_touch     = main_cb_pill_touch,
+    .on_freq_touch     = main_cb_freq_touch,
+    .on_power_touch    = main_cb_power_touch,
+    .on_band_select    = main_cb_band_select,
     .on_clock_touch    = main_cb_clock_touch,
     .on_vfo_touch      = main_cb_vfo_touch,
     .on_meter_touch    = main_cb_meter_touch,
@@ -2356,6 +2404,123 @@ static const MainScreenCallbacks s_main_cb = {
 };
 
 /* ================================================================ State Synchronization */
+
+/* ---- Beta 2: Icom-style value popup. Compares the previous and the current native snapshot and shows
+ * the changed user-facing value (also when the change came from CAT). S-meter, clock, voltage and
+ * anything that flips with PTT/TUNE (bass/treble TX values, power during tune) never trigger. ---- */
+typedef struct {
+    bool     primed;
+    uint8_t  tx_or_tune;
+    char     enc_label[MAINSCR_ENC_COUNT][6];
+    char     enc_value[MAINSCR_ENC_COUNT][8];
+    char     power[6];
+    char     filter[10];
+    char     dsp[8];
+    uint32_t step;
+    uint8_t  lock, split, vfo, meter, dmod, digi, band, agc, nb, att, tx_dis;
+} OsdPrev;
+static OsdPrev s_op;
+
+static const char* enc_title(const char* l)
+{
+    static const struct { const char* s; const char* t; } m[] = {
+        { "AF", "AF GAIN" }, { "RF", "RF GAIN" }, { "SQL", "SQUELCH" }, { "NB", "NOISE BLANKER" },
+        { "NR", "NOISE RED." }, { "RIT", "RIT" }, { "WPM", "CW SPEED" }, { "PSK", "PSK SPEED" },
+        { "BD", "RTTY BAUD" }, { "SFT", "RTTY SHIFT" }, { "STG", "SIDETONE" }, { "CMP", "COMPRESSION" },
+        { "BAS", "BASS" }, { "TRE", "TREBLE" }, { "NTC", "NOTCH FREQ" }, { "PK", "PEAK FREQ" },
+        { "MIC", "MIC GAIN" }, { "L>L", "LINE GAIN" }, { "L>R", "LINE GAIN" }, { "DIG", "DIGITAL IN" },
+        { "DIQ", "DIGITAL IQ" }, { "vLO", "AGC DECAY" }, { "LON", "AGC DECAY" }, { "SLO", "AGC DECAY" },
+        { "MED", "AGC DECAY" }, { "FAS", "AGC DECAY" }, { "OFF", "AGC DECAY" } };
+    for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
+        if (strcmp(l, m[i].s) == 0) { return m[i].t; }
+    }
+    return l;
+}
+
+static void osd_enc(const UiV2Radio_Snapshot* s, int i, uint32_t now)
+{
+    char val[16];
+    const char* unit = "";
+    if (strcmp(s->enc_label[i], "RIT") == 0 || strcmp(s->enc_label[i], "NTC") == 0 ||
+        strcmp(s->enc_label[i], "PK") == 0) {
+        unit = " Hz";
+    }
+    snprintf(val, sizeof val, "%s%s", s->enc_value[i], unit);
+    int pct = -1;
+    if (s->enc_max[i] > s->enc_min[i]) {
+        pct = (int)(((int32_t)s->enc_num[i] - s->enc_min[i]) * 100 / ((int32_t)s->enc_max[i] - s->enc_min[i]));
+        if (pct < 0) { pct = 0; }
+    }
+    Osd_Show(enc_title(s->enc_label[i]), val, pct, now);
+}
+
+static void osd_store(const UiV2Radio_Snapshot* s)
+{
+    OsdPrev* p = &s_op;
+    for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+        snprintf(p->enc_label[i], sizeof p->enc_label[i], "%s", s->enc_label[i]);
+        snprintf(p->enc_value[i], sizeof p->enc_value[i], "%s", s->enc_value[i]);
+    }
+    snprintf(p->power, sizeof p->power, "%s", s->power_str);
+    snprintf(p->filter, sizeof p->filter, "%s", s->filter_name);
+    snprintf(p->dsp, sizeof p->dsp, "%s", s->dsp_text);
+    p->step = s->tuning_step_hz;
+    p->lock = s->freq_lock; p->split = s->split; p->vfo = s->active_vfo;
+    p->meter = s->tx_meter_mode; p->dmod = s->dmod_mode; p->digi = s->digital_mode;
+    p->band = s->band_mode; p->agc = s->agc_mode; p->nb = s->nb_on; p->att = s->att_on;
+    p->tx_dis = s->tx_disabled;
+    p->tx_or_tune = (uint8_t)((s->tx_active || s->tune_active) ? 1u : 0u);
+}
+
+static void osd_track(const UiV2Radio_Snapshot* s, MainScreenState* ms, uint32_t now)
+{
+    OsdPrev* p = &s_op;
+    const uint8_t txt = (uint8_t)((s->tx_active || s->tune_active) ? 1u : 0u);
+    if (!p->primed || txt != p->tx_or_tune) {
+        osd_store(s);          /* first frame, or PTT/TUNE edge: take the new baseline silently */
+        p->primed = true;
+        s_touch_enc = -1;
+        return;
+    }
+    char b[24];
+    bool enc_shown[MAINSCR_ENC_COUNT] = { false, false, false };
+    for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+        if (strcmp(s->enc_label[i], p->enc_label[i]) != 0 || strcmp(s->enc_value[i], p->enc_value[i]) != 0) {
+            ms->enc_active = (int8_t)i;      /* the encoder that was just used/selected is the active one */
+            osd_enc(s, i, now);
+            enc_shown[i] = true;
+        }
+    }
+    if (s_touch_enc >= 0) {
+        if (!enc_shown[s_touch_enc]) { osd_enc(s, s_touch_enc, now); }
+        s_touch_enc = -1;
+    }
+    if (strcmp(s->power_str, p->power) != 0) {
+        int pct = (s->power_count > 1u) ? (int)((unsigned)s->tx_power_level * 100u / (s->power_count - 1u)) : -1;
+        Osd_Show("TX POWER", s->power_str, pct, now);
+    }
+    if (s->tuning_step_hz != p->step) {
+        if (s->tuning_step_hz >= 1000000u)     { snprintf(b, sizeof b, "%lu MHz", (unsigned long)(s->tuning_step_hz / 1000000u)); }
+        else if (s->tuning_step_hz >= 1000u)   { snprintf(b, sizeof b, "%lu kHz", (unsigned long)(s->tuning_step_hz / 1000u)); }
+        else                                   { snprintf(b, sizeof b, "%lu Hz", (unsigned long)s->tuning_step_hz); }
+        Osd_Show("TUNING STEP", b, -1, now);
+    }
+    if (strcmp(s->filter_name, p->filter) != 0) { Osd_Show("FILTER", s->filter_name, -1, now); }
+    if (s->agc_mode != p->agc)                  { Osd_Show("AGC", agc_pill_text(s->agc_mode), -1, now); }
+    if (strcmp(s->dsp_text, p->dsp) != 0)       { Osd_Show("DSP", s->dsp_text, -1, now); }
+    if (s->nb_on != p->nb)                      { Osd_Show("NOISE BLANKER", s->nb_on ? "ON" : "OFF", -1, now); }
+    if (s->att_on != p->att)                    { Osd_Show("RF ATT", s->att_on ? "ON" : "OFF", -1, now); }
+    if (s->tx_disabled != p->tx_dis)            { Osd_Show("TX", s->tx_disabled ? "DISABLED" : "ENABLED", -1, now); }
+    if (s->split != p->split)                   { Osd_Show("SPLIT", s->split ? "ON" : "OFF", -1, now); }
+    if (s->active_vfo != p->vfo)                { Osd_Show("VFO", s->active_vfo ? "B" : "A", -1, now); }
+    if (s->freq_lock != p->lock)                { Osd_Show("FREQ LOCK", s->freq_lock ? "ON" : "OFF", -1, now); }
+    if (s->tx_meter_mode != p->meter) {
+        Osd_Show("TX METER", s->tx_meter_mode == 1u ? "AUDIO" : (s->tx_meter_mode == 2u ? "ALC" : "SWR"), -1, now);
+    }
+    if (s->dmod_mode != p->dmod || s->digital_mode != p->digi) { Osd_Show("MODE", demod_pill_text(s), -1, now); }
+    if (s->band_mode != p->band)                { Osd_Show("BAND", s->band_name, -1, now); }
+    osd_store(s);
+}
 
 static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
 {
@@ -2373,13 +2538,13 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     ms->spec_center_hz  = s->spec_center_hz;
     ms->spec_span_hz    = s->spec_span_hz;
 
-    ms->pills[0] = (WPill){ demod_pill_text(s), WPILL_ACCENT };
-    ms->pills[1] = (WPill){ s->filter_name, WPILL_ON };
-    ms->pills[2] = (WPill){ agc_pill_text(s->agc_mode), (s->agc_mode == 5u) ? WPILL_OFF : WPILL_ON };
-    ms->pills[3] = (WPill){ "NR", s->nr_on ? WPILL_OK : WPILL_OFF };
-    ms->pills[4] = s->att_on ? (WPill){ "ATT", WPILL_WARN }
-                             : (WPill){ "NB", s->nb_on ? WPILL_ON : WPILL_OFF };
-    ms->pills[5] = (WPill){ "APPS", WPILL_ACCENT };
+    MainScreen_SetPill(0, MAINSCR_PILL_MODE,   demod_pill_text(s), WPILL_ACCENT);
+    MainScreen_SetPill(1, MAINSCR_PILL_FILTER, s->filter_name, WPILL_ON);
+    MainScreen_SetPill(2, MAINSCR_PILL_AGC,    agc_pill_text(s->agc_mode), (s->agc_mode == 5u) ? WPILL_OFF : WPILL_ON);
+    MainScreen_SetPill(3, MAINSCR_PILL_NR,     "NR", s->nr_on ? WPILL_OK : WPILL_OFF);
+    if (s->att_on) { MainScreen_SetPill(4, MAINSCR_PILL_ATT, "ATT", WPILL_WARN); }
+    else           { MainScreen_SetPill(4, MAINSCR_PILL_NB,  "NB", s->nb_on ? WPILL_ON : WPILL_OFF); }
+    MainScreen_SetPill(5, MAINSCR_PILL_APPS,   "APPS", WPILL_ACCENT);
     ms->npills   = 6u;
 
     format_utc_clock(utc_ms, ms->clock_str);
@@ -2405,6 +2570,8 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     ms->po_max_mw = s->po_max_mw;
     ms->swr_x100  = s->swr_x100;
     ms->alc_pct   = s->alc_pct;
+    ms->audio_pct = s->audio_pct;
+    ms->meter_mode = s->tx_meter_mode;       /* native ts.tx_meter_mode */
 
     if (!Overlay_IsActive()) {
         UiV2Radio_GetSpectrum(&ms->spectrum_bins, &ms->spec_len, &ms->spectrum_seq);
@@ -2412,24 +2579,30 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
                                &ms->wfall_rows, &ms->wfall_head, &ms->waterfall_seq);
     }
 
-    snprintf(ms->enc_labels[0], sizeof(ms->enc_labels[0]), "AF");
-    snprintf(ms->enc_values[0], sizeof(ms->enc_values[0]), "%u", (unsigned)s->rx_gain_spkr);
-    if (s->nr_on) {
-        snprintf(ms->enc_labels[1], sizeof(ms->enc_labels[1]), "NR");
-        snprintf(ms->enc_values[1], sizeof(ms->enc_values[1]), "%u", (unsigned)s->nr_strength);
-    } else if (s->nb_on) {
-        snprintf(ms->enc_labels[1], sizeof(ms->enc_labels[1]), "NB");
-        snprintf(ms->enc_values[1], sizeof(ms->enc_values[1]), "%u", (unsigned)s->nb_setting);
-    } else {
-        snprintf(ms->enc_labels[1], sizeof(ms->enc_labels[1]), "RF");
-        snprintf(ms->enc_values[1], sizeof(ms->enc_values[1]), "%d", (int)s->agc_thresh);
+    /* encoder bar: exactly the native encoder boxes (what M1/M2/M3 selected) */
+    for (int i = 0; i < MAINSCR_ENC_COUNT; i++) {
+        snprintf(ms->enc_labels[i], sizeof(ms->enc_labels[i]), "%s", s->enc_label[i]);
+        snprintf(ms->enc_values[i], sizeof(ms->enc_values[i]), "%s", s->enc_value[i]);
     }
-    if (s->dmod_mode == UIV2_DEMOD_CW && s->rit_hz == 0) {
-        snprintf(ms->enc_labels[2], sizeof(ms->enc_labels[2]), "WPM");
-        snprintf(ms->enc_values[2], sizeof(ms->enc_values[2]), "%u", (unsigned)s->cw_keyer_speed);
-    } else {
-        snprintf(ms->enc_labels[2], sizeof(ms->enc_labels[2]), "RIT");
-        snprintf(ms->enc_values[2], sizeof(ms->enc_values[2]), "%d", (int)s->rit_hz);
+
+    /* VFO header / frequency extras */
+    snprintf(ms->band_name, sizeof ms->band_name, "%s", s->band_name);
+    snprintf(ms->mem_label, sizeof ms->mem_label, "%s", s->mem_label);
+    snprintf(ms->tx_src, sizeof ms->tx_src, "%s", s->tx_src);
+    snprintf(ms->power_str, sizeof ms->power_str, "%s", s->power_str);
+    ms->power_state    = s->power_state;
+    ms->freq_lock      = s->freq_lock;
+    ms->step_temp      = s->step_temp;
+    ms->dyn_tune       = s->dyn_tune;
+    ms->tuning_step_hz = s->tuning_step_hz;
+    snprintf(ms->temp_str, sizeof ms->temp_str, "%s", s->temp_str);
+    ms->tcxo_on        = s->tcxo_on;
+    s_cur_band         = s->band_mode;
+
+    /* decoder text line (native RTTY/PSK/CW decoders buffer it in UiDriver_TextMsgPutChar) */
+    ms->decoder_active = (s->decoder != 0u);
+    if (ms->decoder_active) {
+        (void)UiV2Radio_DecoderText(ms->decoder_text, (int)sizeof ms->decoder_text);
     }
 
     snprintf(ms->softkeys[0], sizeof(ms->softkeys[0]), "MENU");
@@ -2439,6 +2612,13 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     snprintf(ms->softkeys[4], sizeof(ms->softkeys[4]), "MODO+");
     ms->softkey_active_mask = (uint8_t)((s->split ? (1u << 1) : 0u) |
                                         (s->tune_active ? (1u << 3) : 0u));
+
+    osd_track(s, ms, UiV2Radio_NowMs());
+}
+
+void UiV2_Toast(const char* text)
+{
+    Osd_ShowMsg(text, UiV2Radio_NowMs());
 }
 
 static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t prop_band,
@@ -2517,6 +2697,7 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
 void UiV2_Init(void)
 {
     s_uiv2_active = true;
+    Osd_Reset();
     s_pending_app = PEND_NONE;
 
     Wspr_TxInit();
@@ -2702,6 +2883,10 @@ void UiV2_Update(void)
     }
 
     const Screen* cs = Screen_Current();
+    Osd_Tick(UiV2Radio_NowMs());
+    if (cs != &MainScreen) {
+        s_op.primed = false;     /* changes made elsewhere (menus) must not pop up when returning */
+    }
     if (cs == &MainScreen) {
         main_t1_step();
         sync_main_state(&snap, utc_ms);

@@ -213,6 +213,9 @@ void UiDriver_TextMsgPutChar(char ch);
 void UiDriver_TextMsgPutSign(const char *s);
 void UiDriver_TextMsgDisplay(void);
 void UiDriver_TextMsgClear(void);
+uint32_t UiDriver_TextMsgGet(char* out, size_t cap);   /* EA2OY v2: main-loop copy of the decoder text line */
+void UiAction_EncoderKey(uint8_t enc, bool hold);      /* EA2OY v2: M1/M2/M3 press (hold = M-hold action) */
+void UiAction_CopyVfoAB(void);
 void UiDriver_DisplayFButton_F1MenuExit(void);
 
 void UiDriver_SetSpectrumMode(SpectrumMode_t mode);
