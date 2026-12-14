@@ -2544,6 +2544,8 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
     ms->rx_filter_hi_hz = s->rx_filter_hi_hz;
     ms->spec_center_hz  = s->spec_center_hz;
     ms->spec_span_hz    = s->spec_span_hz;
+    ms->spec_crop_lo    = s->spec_crop_lo;
+    ms->spec_crop_n     = s->spec_crop_n;
 
     MainScreen_SetPill(0, MAINSCR_PILL_MODE,   demod_pill_text(s), WPILL_ACCENT);
     MainScreen_SetPill(1, MAINSCR_PILL_FILTER, s->filter_name, WPILL_ON);

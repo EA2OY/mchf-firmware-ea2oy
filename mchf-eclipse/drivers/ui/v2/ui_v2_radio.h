@@ -69,6 +69,8 @@ typedef struct UiV2Radio_Snapshot {
     uint32_t spec_center_hz;
     uint32_t spec_span_hz;
     uint8_t  spec_magnify;
+    uint16_t spec_crop_lo;   /* 1/1024 of the data width, see MainScreenState */
+    uint16_t spec_crop_n;
 
     /* EA2OY Beta 2: native encoder boxes (what M1/M2/M3 selected), formatted like the native UI.
      * One cell per encoder = the function currently under that encoder. enc_min == enc_max: no bar. */

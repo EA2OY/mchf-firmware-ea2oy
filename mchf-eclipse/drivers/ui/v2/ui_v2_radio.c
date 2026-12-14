@@ -25,6 +25,7 @@ extern PowerMeter pwmt;
 extern uint32_t SystemCoreClock;
 
 static uint8_t  s_spec_bins[256];
+static uint16_t s_crop_lo = 0u, s_crop_n = 1024u;   /* shown window of the scope data, 1/1024 units */
 static uint16_t s_spec_len = 256u;
 static uint32_t s_spec_seq = 1u;
 static uint32_t s_wfall_seq = 1u;
@@ -533,12 +534,28 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
     {
         const float hzpp = sd.hz_per_pixel;
         const int   sw   = (sd.Slayout != NULL && sd.Slayout->scope.w > 0) ? (int)sd.Slayout->scope.w : 256;
+        s_crop_lo = 0u;
+        s_crop_n  = 1024u;
         if (hzpp > 0.0f) {
-            float off_px = sd.rx_carrier_pos + 0.5f - (float)sw * 0.5f;   /* carrier offset from centre */
+            float cpos   = sd.rx_carrier_pos + 0.5f;                       /* carrier, data pixels */
+            float off_px = cpos - (float)sw * 0.5f;                        /* carrier offset from centre */
             int32_t center = (int32_t)RadioManagement_GetRXDialFrequency() - (int32_t)(off_px * hzpp);
             out->spec_center_hz = (center > 0) ? (uint32_t)center : 0u;
             out->spec_span_hz   = (uint32_t)(hzpp * (float)sw + 0.5f);
+            /* FENIX: with IF translation (zoom x1) the carrier is off-centre: show the symmetric
+             * window around it, so the tuned frequency is always in the middle (48 -> 36 kHz). */
+            float half = (cpos < (float)sw - cpos) ? cpos : (float)sw - cpos;
+            if (off_px > 1.0f || off_px < -1.0f) {
+                if (half >= (float)sw * 0.25f) {
+                    s_crop_lo = (uint16_t)((cpos - half) * 1024.0f / (float)sw + 0.5f);
+                    s_crop_n  = (uint16_t)(2.0f * half * 1024.0f / (float)sw + 0.5f);
+                    out->spec_center_hz = RadioManagement_GetRXDialFrequency();
+                    out->spec_span_hz   = (uint32_t)(hzpp * 2.0f * half + 0.5f);
+                }
+            }
         }
+        out->spec_crop_lo = s_crop_lo;
+        out->spec_crop_n  = s_crop_n;
         out->spec_magnify = sd.magnify;
     }
     out->undervoltage = pwmt.undervoltage_detected ? 1u : 0u;
@@ -1107,8 +1124,10 @@ void UiV2Radio_TouchTune(int col, int ncols)
     if (!(sd.hz_per_pixel > 0.0f)) {
         return;   /* geometry not initialised yet */
     }
-    /* map v2 column to the native scope coordinate system, then reuse the native action */
-    ts.tp->hr_x = (int16_t)(sd.Slayout->scope.x + (col * sw + ncols / 2) / ncols);
+    /* map v2 column (inside the shown crop window) to the native scope coordinate system,
+     * then reuse the native action */
+    int32_t q = (int32_t)s_crop_lo + ((int32_t)col * (int32_t)s_crop_n + ncols / 2) / ncols;   /* 1/1024 */
+    ts.tp->hr_x = (int16_t)(sd.Slayout->scope.x + (q * sw + 512) / 1024);
     UiAction_ChangeFrequencyByTouch();
 }
 

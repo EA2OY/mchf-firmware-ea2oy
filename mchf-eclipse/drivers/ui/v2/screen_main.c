@@ -471,6 +471,15 @@ static void draw_meter(bool full_reset)
     }
 }
 
+/* screen column -> data index inside the shown crop window (whole width when no crop) */
+static int crop_index(int col, uint16_t len)
+{
+    uint32_t lo = cur_state.spec_crop_n ? cur_state.spec_crop_lo : 0u;
+    uint32_t n  = cur_state.spec_crop_n ? cur_state.spec_crop_n  : 1024u;
+    uint32_t q  = lo + ((uint32_t)col * n) / (uint32_t)W_SPEC;     /* 1/1024 */
+    return (int)((q * (uint32_t)len) / 1024u);
+}
+
 static int freq_to_spec_col(uint32_t target_hz, uint32_t center_hz, uint32_t span_hz)
 {
     int64_t half = (int64_t)(span_hz / 2u);
@@ -540,7 +549,7 @@ static void draw_spectrum(void)
 
         int sig_h = 0;
         if (cur_state.spectrum_bins) {
-            int bi = (col * (int)slen) / W_SPEC;
+            int bi = crop_index(col, slen);
             if (bi >= (int)slen) { bi = (int)slen - 1; }
             sig_h = ((int)cur_state.spectrum_bins[bi] * (H_SPEC - 3)) / 255;
         }
@@ -712,13 +721,14 @@ static void draw_waterfall(void)
         } else {
             uint16_t src_row = (uint16_t)((head + nrows - (uint16_t)r) % nrows);
             const uint8_t* src = cur_state.waterfall_ring + (uint32_t)src_row * stride;
-            if (ww == W_SPEC) {
+            if (ww == W_SPEC && cur_state.spec_crop_n == 0u) {
                 for (int c = 0; c < W_SPEC; c++) {
                     row_buf[c] = waterfall_color(src[c], theme_id);
                 }
             } else {
                 for (int c = 0; c < W_SPEC; c++) {
-                    int bi = (c * (int)ww) / W_SPEC;
+                    int bi = crop_index(c, ww);
+                    if (bi >= (int)ww) { bi = (int)ww - 1; }
                     row_buf[c] = waterfall_color(src[bi], theme_id);
                 }
             }

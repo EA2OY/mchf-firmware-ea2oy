@@ -97,6 +97,8 @@ typedef struct MainScreenState {
     /* Spectrum, IARU R1 bandplan & waterfall */
     uint32_t       spec_center_hz; /* 0 = use freq_hz */
     uint32_t       spec_span_hz;   /* total span in Hz (0 -> 48000) */
+    uint16_t       spec_crop_lo;   /* FENIX: shown part of the scope/waterfall data, in 1/1024 of its width */
+    uint16_t       spec_crop_n;    /*        (0 = whole width) - used to centre the tuned frequency */
     int16_t        rx_filter_lo_hz;/* passband lower offset from RX freq, e.g. +300 */
     int16_t        rx_filter_hi_hz;/* passband upper offset from RX freq, e.g. +2700 */
     const uint8_t* spectrum_bins;  /* spec_len bytes (0..255), NULL = flat */
