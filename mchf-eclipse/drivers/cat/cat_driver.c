@@ -23,6 +23,7 @@
 #include "radio_management.h"
 #include "config_storage.h"
 #include "timesync.h"
+#include "log_cat.h"
 #ifdef bool
 #undef bool
 #endif
@@ -741,11 +742,17 @@ typedef enum
     FT817_PTT_STATE     = 0xf7,
     FT817_NOOP          = 0xff,
     FT817_SET_UTC       = 0xa5,
+    FT817_LOG_DUMP      = 0xd1,
 
     UHSDR_ID            = 0x42, // this command is not known to the FT817 so we can use this to identify a UHSDR
 } Ft817_CatCmd_t;
 
 struct FT817 ft817;
+static LogCatIter cat_log_it;
+static bool       cat_log_active;
+static uint8_t    cat_log_buf[64];
+static uint8_t    cat_log_len;
+static uint8_t    cat_log_off;
 
 
 uint8_t CatDriver_Clone_Checksum(uint8_t* buf, size_t len)
@@ -1320,6 +1327,15 @@ static void CatDriver_HandleCommands()
             break;
         }
 
+        case FT817_LOG_DUMP:
+            LogCat_Start(&cat_log_it);
+            cat_log_active = true;
+            cat_log_len = 0;
+            cat_log_off = 0;
+            resp[0] = 0;
+            bc = 1;
+            break;
+
         case UHSDR_ID: /* used to identify the UHSDR EXTEND CAT SUPPORT */
             resp[0] = 'U';
             resp[1] = 'H';
@@ -1342,6 +1358,9 @@ void CatDriver_HandleProtocol()
 
     if (CatDriver_GetInterfaceState() == CAT_DISCONNECTED)
     {
+        cat_log_active = false;
+        cat_log_len = 0;
+        cat_log_off = 0;
         if (ft817.state != CAT_INIT)
         {
             cat_buffer_reset();
@@ -1365,7 +1384,39 @@ void CatDriver_HandleProtocol()
             /* fall through */  // this is for the compiler, the following comment is for Eclipse
             /* no break */
         case CAT_CAT:
-            CatDriver_HandleCommands();
+            if (cat_log_active)
+            {
+                if (cat_log_off < cat_log_len)
+                {
+                    if (CatDriver_InterfaceBufferPutData(&cat_log_buf[cat_log_off], cat_log_len - cat_log_off))
+                    {
+                        cat_log_off = 0;
+                        cat_log_len = 0;
+                    }
+                }
+                else if (CatDriver_InterfaceBufferHasData() == 0)
+                {
+                    int n = LogCat_Next(&cat_log_it, (char*)cat_log_buf, (int)sizeof(cat_log_buf));
+                    if (n > 0)
+                    {
+                        cat_log_len = (uint8_t)n;
+                        cat_log_off = 0;
+                        if (CatDriver_InterfaceBufferPutData(cat_log_buf, cat_log_len))
+                        {
+                            cat_log_off = 0;
+                            cat_log_len = 0;
+                        }
+                    }
+                    else if (n != LOGCAT_PAUSED)
+                    {
+                        cat_log_active = false;
+                    }
+                }
+            }
+            if (!cat_log_active)
+            {
+                CatDriver_HandleCommands();
+            }
             break;
         }
     }

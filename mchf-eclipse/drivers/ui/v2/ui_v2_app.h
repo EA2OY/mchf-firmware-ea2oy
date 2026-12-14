@@ -14,6 +14,8 @@ extern const Screen AppsLauncher_Screen;
 extern const Screen SstvWefax_Screen;
 extern const Screen WsprBeacon_Screen;
 extern const Screen TimesyncWizard_Screen;
+extern const Screen LogUsb_Screen;
+extern const Screen CallGridEditor_Screen;
 
 void UiV2_Init(void);
 void UiV2_Update(void);
@@ -28,9 +30,18 @@ bool UiV2_OwnsDecoderStep(void);
 void UiV2_OpenMenu(void);
 void UiV2_OpenQuickMenu(void);
 void UiV2_OpenApps(void);
+void UiV2_OpenLogUsb(void);
+void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to);
 void UiV2_ReturnToMain(void);
 
-void UiV2_SetCallGrid(const char* callsign, const char* grid);
+void        UiV2_SetCallGrid(const char* callsign, const char* grid);
+const char* UiV2_GetCallsign(void);
+const char* UiV2_GetGrid(void);
+void        UiV2_ResetCallGridDefault(bool reset_call, bool reset_grid);
+void        UiV2_LoadStationConfig(void);
+void        UiV2_SaveStationConfig(void);
+void        UiV2_SyncThemeFromTs(uint8_t theme_idx);
+void        UiV2_SyncBatAlarmFromTs(void);
 
 #ifdef __cplusplus
 }

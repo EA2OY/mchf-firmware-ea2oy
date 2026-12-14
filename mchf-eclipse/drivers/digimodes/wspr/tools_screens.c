@@ -105,6 +105,14 @@ static bool swr_dirty_all = true;
 static bool swr_dirty_graph = true;
 static bool swr_dirty_info = true;
 static bool swr_dirty_keys = true;
+static float swr_t1_target_w = T1_LIM_DEFAULT_TARGET_W;
+
+void Tools_SwrSetT1TargetWatts(float watts)
+{
+    if (watts < T1_LIM_MIN_TARGET_W) { watts = T1_LIM_MIN_TARGET_W; }
+    if (watts > T1_LIM_MAX_TARGET_W) { watts = T1_LIM_MAX_TARGET_W; }
+    swr_t1_target_w = watts;
+}
 
 static uint32_t swr_point_freq(uint8_t idx)
 {
@@ -208,8 +216,10 @@ static void start_point_limiter(bool for_t1)
 {
     T1_LimiterCfg cfg;
     T1_LimiterInitDefaults(&cfg);
+    cfg.target_watts = swr_t1_target_w;
     if (!for_t1) {
         /* Analyzer sweep: allow high-SWR points to be measured safely at <= 1.0 W. */
+        cfg.target_watts     = T1_LIM_DEFAULT_TARGET_W;
         cfg.max_swr_abort    = 25.0f;
         cfg.max_refl_watts   = 1.50f;
         cfg.swr_transient_ms = 500u;

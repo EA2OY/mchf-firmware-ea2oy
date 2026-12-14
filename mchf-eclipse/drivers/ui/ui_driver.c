@@ -75,6 +75,8 @@
 #include "cw2.h"
 #include "psk_afc.h"
 #include "ui_v2_app.h"
+#include "ui_v2_radio.h"
+#include "log_usb.h"
 #ifdef bool
 #undef bool
 #endif
@@ -4966,6 +4968,11 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 		UiConfiguration_SaveEepromValues();     // save EEPROM values
 	}
 
+	if (saveConfiguration && ts.txrx_mode == TRX_MODE_RX)
+	{
+		UiV2_SaveStationConfig();
+	}
+
 	if (ts.txrx_mode == TRX_MODE_RX)
 	{
 		Timesync_SaveEstimate();
@@ -7472,6 +7479,19 @@ void UiDriver_TaskHandler_MainTasks()
 #ifdef USE_USBHOST
     MX_USB_HOST_Process();
 #endif // USE_USBHOST
+
+#ifdef USE_USBDRIVE
+    UsbDrive_Poll();
+    if (ts.txrx_mode == TRX_MODE_RX)
+    {
+        UsbJob_Step();
+        if (ConfigRestore_RebootRequired())
+        {
+            UiV2Radio_RebootNoSave();
+        }
+    }
+#endif
+    UiV2Radio_T1Poll();
 
 	// BELOW ALL CALLING IS BASED ON SYSCLOCK 10ms clock
 	if (UiDriver_TimerExpireAndRewind(SCTimer_ENCODER_KEYS,now,1))

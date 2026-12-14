@@ -58,6 +58,7 @@ typedef struct ToolsSwrState {
 extern const Screen SwrAnalyzerScreen;
 
 void Tools_SwrSetCallbacks(const ToolsSwrCallbacks* cb);
+void Tools_SwrSetT1TargetWatts(float watts);
 void Tools_SwrConfigureBand(uint32_t band_min_hz, uint32_t band_max_hz, uint32_t center_hz);
 void Tools_SwrStartSweep(void);
 void Tools_SwrStartT1Tune(void);

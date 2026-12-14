@@ -612,7 +612,11 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_XVERTER_OFFSET_TX_LOW                429     // Secondary frequency by which the display is offset for transverter use, low word
 #define EEPROM_CW_DECODER_FLAGS                     430     // Various flags controlling operation of CW decoder
 #define EEPROM_BAND_REGION                          431     // store which region the TRX is being used in
-#define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_EA2OY_KEY_JACK                       432     // 0=CW Paddle, 1=Elecraft T1
+#define EEPROM_EA2OY_T1_WATTS                       433     // 0=0.5W, 1=1.0W, 2=1.5W, 3=2.0W
+#define EEPROM_EA2OY_UI_THEME                       434     // 0=Dark, 1=HighContrast, 2=NightRed
+#define EEPROM_EA2OY_BAT_ALARM                      435     // 0=Off, 1..21 = 10.5..12.5V (default 6=11.0V)
+#define EEPROM_FIRST_UNUSED                         436		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)
 

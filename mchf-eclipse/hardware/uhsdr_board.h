@@ -705,6 +705,11 @@ typedef struct TransceiverState
     int16_t  nr_gain_display; // 0 = do not display gains, 1 = display bin gain in spectrum display, 2 = display long_tone_gain
     //                                           3 = display bin gain multiplied with long_tone_gain
 
+    uint8_t ea2oy_key_jack;  /* 0 = Manip. CW, 1 = Elecraft T1 */
+    uint8_t ea2oy_t1_watts;  /* 0 = 0.5 W, 1 = 1.0 W, 2 = 1.5 W, 3 = 2.0 W */
+    uint8_t ea2oy_ui_theme;  /* 0 = Oscuro, 1 = Alto Contr., 2 = Noct. Rojo */
+    uint8_t ea2oy_bat_alarm; /* 0 = Off, 1..21 = 10.5..12.5 V (default 6 = 11.0 V) */
+
 } TransceiverState;
 
 extern __IO TransceiverState ts;

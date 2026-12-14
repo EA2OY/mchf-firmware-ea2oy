@@ -66,9 +66,17 @@
 #include "navtex.h"
 #include "psk_afc.h"
 #include "ftx.h"
+#include "qso_log.h"
+#include "ui_v2_app.h"
+#include "ui_v2_radio.h"
 #ifdef bool
 #undef bool
 #endif
+
+static _Bool ea2oy_qsolog_is_tx(void)
+{
+    return (ts.txrx_mode == TRX_MODE_TX) ? 1 : 0;
+}
 
 void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
 {
@@ -394,6 +402,8 @@ int mchfMain(void)
         Tsstore_SetType(ts.ser_eeprom_type);
     }
     (void)Timesync_LoadEstimate();
+    qsolog_is_tx = ea2oy_qsolog_is_tx;
+    (void)Log_Init();
 
     // init mchf_touchscreen to see if it is present
     // we don't care about the screen being reverse or not
@@ -463,8 +473,8 @@ int mchfMain(void)
     UhsdrHwI2s_Codec_StartDMA();
 
 
-    // now enable paddles/ptt, i.e. external input
-    ts.paddles_active = true;
+    // now enable paddles/ptt or Elecraft T1 on KEY jack depending on EA2OY config
+    UiV2Radio_ApplyKeyJackMode();
 
     Board_RedLed(LED_STATE_OFF);
 

@@ -43,18 +43,25 @@ static const uint16_t varicode_tbl[128] = {
     0x0DFu, 0x05Du, 0x1D5u, 0x2B7u, 0x1BBu, 0x2B5u, 0x16Du, 0x3B5u  /* 120..127 */
 };
 
-/* ------------------------------------------------------------------ ISR / frontend */
-static float            nco_c, nco_s, nco_cr, nco_sr;
-static float            dec_i, dec_q;
-static int              dec_n;
-static volatile float   pend_cr, pend_sr;
-static volatile int     pend_flag;
-static volatile float   bb_i[PA_RING_N], bb_q[PA_RING_N];
-static volatile uint32_t bb_w;
-static int              init_done;
+#if (defined(STM32F4) || defined(STM32F407xx)) && !defined(P9_HOST_TEST)
+#include "overlay.h"
+#define PSK_SHARED_SRAM 1
+#endif
+#define PSK_WS_MAGIC 0x50534B31u
 
-/* ------------------------------------------------------------------ Main-loop state */
-static struct {
+typedef struct {
+    uint32_t          magic;
+    int               init_done;
+    /* ISR / frontend */
+    float             nco_c, nco_s, nco_cr, nco_sr;
+    float             dec_i, dec_q;
+    int               dec_n;
+    volatile float    pend_cr, pend_sr;
+    volatile int      pend_flag;
+    volatile float    bb_i[PA_RING_N], bb_q[PA_RING_N];
+    volatile uint32_t bb_w;
+
+    /* Main-loop state */
     float    nom_fc;
     float    baud;
     int      spb;                       /* samples per bit at 1000 Hz */
@@ -94,24 +101,55 @@ static struct {
     bool     pending_cr;
 
     uint32_t bb_r;
-} P;
+} PskWs;
 
-static void set_isr_nco(float hz, bool immediate)
+static float s_psk_nom_fc = 500.0f;
+static float s_psk_baud   = 31.25f;
+static bool  s_psk_hold   = false;
+static bool  s_psk_demod  = true;
+
+#ifndef PSK_SHARED_SRAM
+static PskWs s_psk_storage;
+#endif
+
+static inline PskWs* psk_ws(void)
+{
+#ifdef PSK_SHARED_SRAM
+    uint32_t bytes = 0u;
+    void* p = Overlay_GetFtxSram(&bytes);
+    return (p && bytes >= (uint32_t)sizeof(PskWs)) ? (PskWs*)p : NULL;
+#else
+    return &s_psk_storage;
+#endif
+}
+
+static inline bool psk_ready(const PskWs* W)
+{
+#ifdef PSK_SHARED_SRAM
+    return W && Overlay_Owner() != OVL_FTX && W->magic == PSK_WS_MAGIC && W->init_done;
+#else
+    return W && W->init_done;
+#endif
+}
+
+#define P (*W)
+
+static void set_isr_nco(PskWs* W, float hz, bool immediate)
 {
     const float w = PA_TWO_PI * hz / PA_FS_IN;
     const float cr = cosf(w);
     const float sr = sinf(w);
     if (immediate)
     {
-        nco_cr = cr;
-        nco_sr = sr;
-        pend_flag = 0;
+        W->nco_cr = cr;
+        W->nco_sr = sr;
+        W->pend_flag = 0;
     }
     else
     {
-        pend_cr = cr;
-        pend_sr = sr;
-        pend_flag = 1;
+        W->pend_cr = cr;
+        W->pend_sr = sr;
+        W->pend_flag = 1;
     }
 }
 
@@ -129,7 +167,7 @@ uint16_t PskAfc_EncodeVaricode(uint8_t ch)
     return (ch < 128u) ? varicode_tbl[ch] : 0u;
 }
 
-static void emit_varicode_char(char ch)
+static void emit_varicode_char(PskWs* W, char ch)
 {
     if (!P.demod_en || ch == '\0') { return; }
     if (ch == '\r') { P.pending_cr = true; return; }
@@ -138,7 +176,7 @@ static void emit_varicode_char(char ch)
     if ((ch >= ' ' && ch <= '~') || ch == '\t') { DigiText_Put(ch); }
 }
 
-static void on_dbpsk_symbol(float sym_i)
+static void on_dbpsk_symbol(PskWs* W, float sym_i)
 {
     const int bit = (P.prev_bit_sym * sym_i >= 0.0f) ? 1 : 0;
     P.prev_bit_sym = sym_i;
@@ -148,7 +186,7 @@ static void on_dbpsk_symbol(float sym_i)
     if (P.last_bit == 0 && bit == 0 && P.rx_word != 0u)
     {
         const char ch = decode_varicode(P.rx_word >> 1);
-        emit_varicode_char(ch);
+        emit_varicode_char(W, ch);
         P.rx_word = 0u;
     }
     else
@@ -159,7 +197,7 @@ static void on_dbpsk_symbol(float sym_i)
     P.last_bit = bit;
 }
 
-static void reset_demod_state(void)
+static void reset_demod_state(PskWs* W)
 {
     P.pll_ph = 0.0f;
     P.lp_i = 0.0f;
@@ -176,7 +214,7 @@ static void reset_demod_state(void)
     P.pending_cr = false;
 }
 
-static void dft_block_done(void)
+static void dft_block_done(PskWs* W)
 {
     float p[PA_NBINS], srt[PA_NBINS];
     int kmax = 0;
@@ -232,7 +270,7 @@ static void dft_block_done(void)
             P.cand_cnt = 0;
             P.nosig_cnt = 0;
             P.switch_cnt = 0;
-            reset_demod_state();
+            reset_demod_state(W);
             DigiText_PutStatus(PSK_AFC_EVT_LOCK, 1);
         }
         return;
@@ -274,7 +312,7 @@ static void dft_block_done(void)
             {
                 P.f_off = df_peak;
                 P.switch_cnt = 0;
-                reset_demod_state();
+                reset_demod_state(W);
             }
         }
         else
@@ -284,7 +322,7 @@ static void dft_block_done(void)
     }
 }
 
-static void process_bb1000(float zi, float zq)
+static void process_bb1000(PskWs* W, float zi, float zq)
 {
     /* 1. Feed coarse DFT bank on squared baseband z^2 (removes 180 deg BPSK modulation) */
     const float z2_r = zi * zi - zq * zq;
@@ -299,7 +337,7 @@ static void process_bb1000(float zi, float zq)
     if (++P.dft_cnt >= PA_DFT_N)
     {
         P.dft_cnt = 0;
-        dft_block_done();
+        dft_block_done(W);
     }
 
     if (!P.locked) { return; }
@@ -373,17 +411,26 @@ static void process_bb1000(float zi, float zq)
     if (P.bit_ph >= (float)P.spb)
     {
         P.bit_ph -= (float)P.spb;
-        on_dbpsk_symbol(sym);
+        on_dbpsk_symbol(W, sym);
     }
 }
 
 void PskAfc_Init(void)
 {
-    memset(&P, 0, sizeof(P));
-    P.nom_fc = 500.0f;
-    P.baud = 31.25f;
-    P.spb = 32;
-    P.demod_en = true;
+#ifdef PSK_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+#endif
+    PskWs* W = psk_ws();
+    if (!W) { return; }
+    memset(W, 0, sizeof(*W));
+    P.nom_fc = s_psk_nom_fc;
+    P.baud = s_psk_baud;
+    int spb = (int)(PA_FS_BB / P.baud + 0.5f);
+    if (spb < 4) { spb = 4; }
+    if (spb > PA_MAX_SPB) { spb = PA_MAX_SPB; }
+    P.spb = spb;
+    P.hold = s_psk_hold;
+    P.demod_en = s_psk_demod;
 
     for (int b = 0; b < PA_NBINS; b++)
     {
@@ -393,65 +440,63 @@ void PskAfc_Init(void)
         P.rot_i[b] = -sinf(w);
     }
 
-    nco_c = 1.0f;
-    nco_s = 0.0f;
-    set_isr_nco(P.nom_fc, true);
-    dec_i = 0.0f;
-    dec_q = 0.0f;
-    dec_n = 0;
-    bb_w = 0;
-    init_done = 1;
+    W->nco_c = 1.0f;
+    W->nco_s = 0.0f;
+    set_isr_nco(W, P.nom_fc, true);
+    W->init_done = 1;
+    W->magic = PSK_WS_MAGIC;
 }
 
 void PskAfc_Reset(void)
 {
-    const float fc = P.nom_fc;
-    const float baud = P.baud;
-    const bool hold = P.hold;
-    const bool dem = P.demod_en;
     PskAfc_Init();
-    PskAfc_SetCenterHz(fc);
-    PskAfc_SetBaud(baud);
-    P.hold = hold;
-    P.demod_en = dem;
 }
 
 void PskAfc_SetCenterHz(float hz)
 {
     if (hz < 250.0f)  { hz = 250.0f; }
     if (hz > 2200.0f) { hz = 2200.0f; }
-    P.nom_fc = hz;
-    set_isr_nco(hz, false);
+    s_psk_nom_fc = hz;
+    PskWs* W = psk_ws();
+    if (psk_ready(W)) {
+        P.nom_fc = hz;
+        set_isr_nco(W, hz, false);
+    }
 }
 
 void PskAfc_SetBaud(float baud)
 {
     if (baud < 20.0f)  { baud = 20.0f; }
     if (baud > 200.0f) { baud = 200.0f; }
-    P.baud = baud;
-    int spb = (int)(PA_FS_BB / baud + 0.5f);
-    if (spb < 4) { spb = 4; }
-    if (spb > PA_MAX_SPB) { spb = PA_MAX_SPB; }
-    P.spb = spb;
-    reset_demod_state();
+    s_psk_baud = baud;
+    PskWs* W = psk_ws();
+    if (psk_ready(W)) {
+        P.baud = baud;
+        int spb = (int)(PA_FS_BB / baud + 0.5f);
+        if (spb < 4) { spb = 4; }
+        if (spb > PA_MAX_SPB) { spb = PA_MAX_SPB; }
+        P.spb = spb;
+        reset_demod_state(W);
+    }
 }
 
-void  PskAfc_Hold(bool hold)         { P.hold = hold; }
-void  PskAfc_EnableDemod(bool en)    { P.demod_en = en; }
-float PskAfc_FreqHz(void)            { return P.nom_fc + P.f_off; }
-float PskAfc_OffsetHz(void)          { return P.locked ? P.f_off : 0.0f; }
+void  PskAfc_Hold(bool hold)         { s_psk_hold = hold; PskWs* W = psk_ws(); if (psk_ready(W)) { P.hold = hold; } }
+void  PskAfc_EnableDemod(bool en)    { s_psk_demod = en; PskWs* W = psk_ws(); if (psk_ready(W)) { P.demod_en = en; } }
+float PskAfc_FreqHz(void)            { PskWs* W = psk_ws(); return psk_ready(W) ? (P.nom_fc + P.f_off) : s_psk_nom_fc; }
+float PskAfc_OffsetHz(void)          { PskWs* W = psk_ws(); return (psk_ready(W) && P.locked) ? P.f_off : 0.0f; }
 int   PskAfc_TuningOffsetHz(void)    { const float o = PskAfc_OffsetHz(); return (int)(o + (o >= 0.0f ? 0.5f : -0.5f)); }
-float PskAfc_Baud(void)              { return P.baud; }
-float PskAfc_Snr(void)               { return P.snr_db; }
-bool  PskAfc_IsLocked(void)          { return P.locked; }
+float PskAfc_Baud(void)              { return s_psk_baud; }
+float PskAfc_Snr(void)               { PskWs* W = psk_ws(); return psk_ready(W) ? P.snr_db : 0.0f; }
+bool  PskAfc_IsLocked(void)          { PskWs* W = psk_ws(); return psk_ready(W) && P.locked; }
 
 void PskAfc_IsrRx12k(const float* x, int n)
 {
-    if (!init_done) { return; }
-    float c = nco_c, s = nco_s;
-    float ai = dec_i, aq = dec_q;
-    const float cr = nco_cr, sr = nco_sr;
-    int dn = dec_n;
+    PskWs* W = psk_ws();
+    if (!psk_ready(W)) { return; }
+    float c = W->nco_c, s = W->nco_s;
+    float ai = W->dec_i, aq = W->dec_q;
+    const float cr = W->nco_cr, sr = W->nco_sr;
+    int dn = W->dec_n;
 
     for (int i = 0; i < n; i++)
     {
@@ -465,10 +510,10 @@ void PskAfc_IsrRx12k(const float* x, int n)
         if (++dn == PA_DECIM)
         {
             dn = 0;
-            const uint32_t w = bb_w;
-            bb_i[w & PA_RING_MASK] = ai * (2.0f / (float)PA_DECIM);
-            bb_q[w & PA_RING_MASK] = aq * (2.0f / (float)PA_DECIM);
-            bb_w = w + 1u;
+            const uint32_t w = W->bb_w;
+            W->bb_i[w & PA_RING_MASK] = ai * (2.0f / (float)PA_DECIM);
+            W->bb_q[w & PA_RING_MASK] = aq * (2.0f / (float)PA_DECIM);
+            W->bb_w = w + 1u;
             ai = 0.0f;
             aq = 0.0f;
 
@@ -476,41 +521,48 @@ void PskAfc_IsrRx12k(const float* x, int n)
             c *= k;
             s *= k;
 
-            if (pend_flag)
+            if (W->pend_flag)
             {
-                nco_cr = pend_cr;
-                nco_sr = pend_sr;
-                pend_flag = 0;
+                W->nco_cr = W->pend_cr;
+                W->nco_sr = W->pend_sr;
+                W->pend_flag = 0;
             }
         }
     }
-    dec_n = dn;
-    nco_c = c;
-    nco_s = s;
-    dec_i = ai;
-    dec_q = aq;
+    W->dec_n = dn;
+    W->nco_c = c;
+    W->nco_s = s;
+    W->dec_i = ai;
+    W->dec_q = aq;
 }
 
 void PskAfc_Step(uint32_t budget_us)
 {
-    if (!init_done) { return; }
-    uint32_t w = bb_w;
+    PskWs* W = psk_ws();
+    if (!W) { return; }
+#ifdef PSK_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+    if (W->magic != PSK_WS_MAGIC || !W->init_done) { PskAfc_Init(); }
+#endif
+    if (!W->init_done) { return; }
+    uint32_t w = W->bb_w;
     uint32_t r = P.bb_r;
     if ((uint32_t)(w - r) > PA_RING_N) { r = w - PA_RING_N; }
     uint32_t max_samp = (budget_us / 4u) + 32u;
     while (r != w && max_samp--)
     {
-        const float zi = bb_i[r & PA_RING_MASK];
-        const float zq = bb_q[r & PA_RING_MASK];
+        const float zi = W->bb_i[r & PA_RING_MASK];
+        const float zq = W->bb_q[r & PA_RING_MASK];
         r++;
-        process_bb1000(zi, zq);
+        process_bb1000(W, zi, zq);
     }
     P.bb_r = r;
 }
 
 void PskAfc_ProcessSample(float sample)
 {
-    if (!init_done) { PskAfc_Init(); }
+    PskWs* W = psk_ws();
+    if (!psk_ready(W)) { PskAfc_Init(); }
     PskAfc_IsrRx12k(&sample, 1);
     PskAfc_Step(100u);
 }

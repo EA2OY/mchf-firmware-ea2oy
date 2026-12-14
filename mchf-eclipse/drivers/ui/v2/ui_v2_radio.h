@@ -117,6 +117,18 @@ void    UiV2Radio_SetTxDrive(uint8_t tx_on, float drive_0_to_1);
 uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr);
 void    UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz);
 
+/* Elecraft T1 ATU on KEY jack (PE1=DATA, PE0=TUNE) & EA2OY config helpers */
+void    UiV2Radio_ApplyKeyJackMode(void);
+void    UiV2Radio_T1Poll(void);
+void    UiV2Radio_T1StartTune(uint32_t freq_hz, uint8_t band_id);
+uint8_t UiV2Radio_IsT1Enabled(void);
+float   UiV2Radio_GetT1TargetWatts(void);
+uint16_t UiV2Radio_GetBatAlarmMv(void);
+void    UiV2Radio_SetBatAlarmMv(uint16_t alarm_mv);
+uint8_t UiV2Radio_GetUiTheme(void);
+void    UiV2Radio_SetUiTheme(uint8_t theme_idx);
+void    UiV2Radio_RebootNoSave(void);
+
 /* Standard mode save/force/restore */
 void UiV2Radio_SaveAndEnterDigiMode(uint8_t digital_mode, uint32_t freq_hz);
 void UiV2Radio_RestoreSavedMode(void);

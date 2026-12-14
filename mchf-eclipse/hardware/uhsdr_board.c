@@ -748,6 +748,9 @@ void Board_EnableTXSignalPath(bool tx_enable)
  * Is the hardware contact named DAH pressed
  */
 bool Board_PttDahLinePressed() {
+    if (ts.ea2oy_key_jack != 0u) {
+        return false;
+    }
     return  !HAL_GPIO_ReadPin(PADDLE_DAH_PIO,PADDLE_DAH);
 }
 
@@ -755,5 +758,8 @@ bool Board_PttDahLinePressed() {
  * Is the hardware contact named DIT pressed
  */
 bool Board_DitLinePressed() {
+    if (ts.ea2oy_key_jack != 0u) {
+        return false;
+    }
     return  !HAL_GPIO_ReadPin(PADDLE_DIT_PIO,PADDLE_DIT);
 }

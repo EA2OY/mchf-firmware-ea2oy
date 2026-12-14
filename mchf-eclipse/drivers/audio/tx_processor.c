@@ -976,6 +976,10 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         }
         signal_active = true;
     }
+    else if (tune && ts.dvmode == true)
+    {
+        signal_active = TxProcessor_CW(adb.a_buffer[0], &adb.iq_buf, blockSize);
+    }
     else if (ts.dvmode == true)
     {
         switch(ts.digital_mode)

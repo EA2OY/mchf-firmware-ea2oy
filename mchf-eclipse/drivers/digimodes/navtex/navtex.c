@@ -81,76 +81,28 @@ static const CcirEntry ccir_tbl[35] = {
     { 0x78u, '\r','\r'}  /* CR */
 };
 
-static int8_t ccir_lut[128];            /* maps 7-bit code -> index in ccir_tbl, or -1 */
-
-/* ------------------------------------------------------------------ ISR side */
-static float          nco_c, nco_s, nco_cr, nco_sr;
-static float          dec_i, dec_q;
-static int            dec_n;
-static volatile float iq_i[NV_IQ_RING], iq_q[NV_IQ_RING];
-static volatile uint32_t iq_w;
-static volatile float pend_cr, pend_sr;
-static volatile int   pend_flag;
-static int            init_done;
-
-static void set_nco_now(float hz)
-{
-    const float w = NV_TWO_PI * hz / NV_FS_IN;
-    nco_cr = cosf(w);
-    nco_sr = sinf(w);
-}
-
-void Navtex_IsrRx12k(const float* x, int n)
-{
-    if (!init_done) { return; }
-    float c = nco_c, s = nco_s;
-    float ai = dec_i, aq = dec_q;
-    const float cr = nco_cr, sr = nco_sr;
-    int dn = dec_n;
-
-    for (int i = 0; i < n; i++)
-    {
-        const float v = x[i];
-        ai += v * c;
-        aq += v * s;
-        const float nc = c * cr - s * sr;
-        s = s * cr + c * sr;
-        c = nc;
-
-        if (++dn == NV_DECIM)
-        {
-            dn = 0;
-            const uint32_t w = iq_w;
-            iq_i[w & NV_IQ_MASK] = ai * (2.0f / (float)NV_DECIM);
-            iq_q[w & NV_IQ_MASK] = aq * (2.0f / (float)NV_DECIM);
-            iq_w = w + 1u;
-            ai = 0.0f;
-            aq = 0.0f;
-
-            const float k = 1.5f - 0.5f * (c * c + s * s);
-            c *= k;
-            s *= k;
-
-            if (pend_flag)
-            {
-                nco_cr = pend_cr;
-                nco_sr = pend_sr;
-                pend_flag = 0;
-            }
-        }
-    }
-    dec_n = dn;
-    nco_c = c;
-    nco_s = s;
-    dec_i = ai;
-    dec_q = aq;
-}
-
-/* ------------------------------------------------------------------ main loop state */
+#if (defined(STM32F4) || defined(STM32F407xx)) && !defined(P9_HOST_TEST)
+#include "overlay.h"
+#define NAVTEX_SHARED_SRAM 1
+#endif
+#define NAVTEX_WS_MAGIC 0x4E415631u
 #define SLOT_HIST 8u
 #define SLOT_MASK (SLOT_HIST - 1u)
 
-static struct {
+typedef struct {
+    uint32_t          magic;
+    int               init_done;
+    int8_t            ccir_lut[128];    /* maps 7-bit code -> index in ccir_tbl, or -1 */
+
+    /* ISR side */
+    float             nco_c, nco_s, nco_cr, nco_sr;
+    float             dec_i, dec_q;
+    int               dec_n;
+    volatile float    iq_i[NV_IQ_RING], iq_q[NV_IQ_RING];
+    volatile uint32_t iq_w;
+    volatile float    pend_cr, pend_sr;
+    volatile int      pend_flag;
+
     /* NCO / AFC */
     float    nom_fc;
     float    cur_fc;
@@ -212,7 +164,92 @@ static struct {
     uint32_t msg_count;
     uint32_t err_count;
     uint32_t fec_rec_count;
-} N;
+} NavtexWs;
+
+static float s_nv_nom_fc = NV_DEF_FC;
+static bool  s_nv_hold   = false;
+static int   s_nv_inv    = -1;
+static bool  s_nv_strict = false;
+
+#ifndef NAVTEX_SHARED_SRAM
+static NavtexWs s_nv_storage;
+#endif
+
+static inline NavtexWs* nv_ws(void)
+{
+#ifdef NAVTEX_SHARED_SRAM
+    uint32_t bytes = 0u;
+    void* p = Overlay_GetFtxSram(&bytes);
+    return (p && bytes >= (uint32_t)sizeof(NavtexWs)) ? (NavtexWs*)p : NULL;
+#else
+    return &s_nv_storage;
+#endif
+}
+
+static inline bool nv_ready(const NavtexWs* W)
+{
+#ifdef NAVTEX_SHARED_SRAM
+    return W && Overlay_Owner() != OVL_FTX && W->magic == NAVTEX_WS_MAGIC && W->init_done;
+#else
+    return W && W->init_done;
+#endif
+}
+
+#define N (*W)
+
+static void set_nco_now(NavtexWs* W, float hz)
+{
+    const float w = NV_TWO_PI * hz / NV_FS_IN;
+    W->nco_cr = cosf(w);
+    W->nco_sr = sinf(w);
+}
+
+void Navtex_IsrRx12k(const float* x, int n)
+{
+    NavtexWs* W = nv_ws();
+    if (!nv_ready(W)) { return; }
+    float c = W->nco_c, s = W->nco_s;
+    float ai = W->dec_i, aq = W->dec_q;
+    const float cr = W->nco_cr, sr = W->nco_sr;
+    int dn = W->dec_n;
+
+    for (int i = 0; i < n; i++)
+    {
+        const float v = x[i];
+        ai += v * c;
+        aq += v * s;
+        const float nc = c * cr - s * sr;
+        s = s * cr + c * sr;
+        c = nc;
+
+        if (++dn == NV_DECIM)
+        {
+            dn = 0;
+            const uint32_t w = W->iq_w;
+            W->iq_i[w & NV_IQ_MASK] = ai * (2.0f / (float)NV_DECIM);
+            W->iq_q[w & NV_IQ_MASK] = aq * (2.0f / (float)NV_DECIM);
+            W->iq_w = w + 1u;
+            ai = 0.0f;
+            aq = 0.0f;
+
+            const float k = 1.5f - 0.5f * (c * c + s * s);
+            c *= k;
+            s *= k;
+
+            if (W->pend_flag)
+            {
+                W->nco_cr = W->pend_cr;
+                W->nco_sr = W->pend_sr;
+                W->pend_flag = 0;
+            }
+        }
+    }
+    W->dec_n = dn;
+    W->nco_c = c;
+    W->nco_s = s;
+    W->dec_i = ai;
+    W->dec_q = aq;
+}
 
 static uint8_t popcount7(uint8_t v)
 {
@@ -221,7 +258,7 @@ static uint8_t popcount7(uint8_t v)
     return c;
 }
 
-static void apply_fc(float hz)
+static void apply_fc(NavtexWs* W, float hz)
 {
     const float lo = N.nom_fc - NV_AFC_MAX_OFF;
     const float hi = N.nom_fc + NV_AFC_MAX_OFF;
@@ -231,12 +268,12 @@ static void apply_fc(float hz)
     if (hz > 2700.0f) { hz = 2700.0f; }
     N.cur_fc = hz;
     const float w = NV_TWO_PI * hz / NV_FS_IN;
-    pend_cr = cosf(w);
-    pend_sr = sinf(w);
-    pend_flag = 1;
+    W->pend_cr = cosf(w);
+    W->pend_sr = sinf(w);
+    W->pend_flag = 1;
 }
 
-static void reset_sync_state(void)
+static void reset_sync_state(NavtexWs* W)
 {
     memset(N.bit_sh, 0, sizeof(N.bit_sh));
     memset(N.score_n, 0, sizeof(N.score_n));
@@ -264,13 +301,20 @@ static void reset_sync_state(void)
 
 void Navtex_Init(void)
 {
-    for (int i = 0; i < 128; i++) { ccir_lut[i] = -1; }
-    for (int i = 0; i < 35; i++) { ccir_lut[ccir_tbl[i].code] = (int8_t)i; }
+#ifdef NAVTEX_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+#endif
+    NavtexWs* W = nv_ws();
+    if (!W) { return; }
+    memset(W, 0, sizeof(*W));
+    for (int i = 0; i < 128; i++) { W->ccir_lut[i] = -1; }
+    for (int i = 0; i < 35; i++) { W->ccir_lut[ccir_tbl[i].code] = (int8_t)i; }
 
-    memset(&N, 0, sizeof(N));
-    N.nom_fc = NV_DEF_FC;
-    N.cur_fc = NV_DEF_FC;
-    N.inv_cfg = -1;
+    N.nom_fc = s_nv_nom_fc;
+    N.cur_fc = s_nv_nom_fc;
+    N.hold = s_nv_hold;
+    N.inv_cfg = s_nv_inv;
+    N.strict_framing = s_nv_strict;
 
     for (int k = 0; k < NV_SPB; k++)
     {
@@ -279,55 +323,48 @@ void Navtex_Init(void)
         N.ref_sin[k] = sinf(ang);
     }
 
-    nco_c = 1.0f;
-    nco_s = 0.0f;
-    set_nco_now(NV_DEF_FC);
-    dec_i = 0.0f;
-    dec_q = 0.0f;
-    dec_n = 0;
-    iq_w = 0;
-    pend_flag = 0;
-    reset_sync_state();
-    init_done = 1;
+    W->nco_c = 1.0f;
+    W->nco_s = 0.0f;
+    set_nco_now(W, N.nom_fc);
+    reset_sync_state(W);
+    W->init_done = 1;
+    W->magic = NAVTEX_WS_MAGIC;
 }
 
 void Navtex_Reset(void)
 {
-    const float fc = N.nom_fc;
-    const bool hold = N.hold;
-    const int inv = N.inv_cfg;
-    const bool strict = N.strict_framing;
     Navtex_Init();
-    N.nom_fc = fc;
-    N.hold = hold;
-    N.inv_cfg = inv;
-    N.strict_framing = strict;
-    apply_fc(fc);
 }
 
 void Navtex_SetCenterHz(float hz)
 {
     if (hz < 400.0f) { hz = 400.0f; }
     if (hz > 2500.0f) { hz = 2500.0f; }
-    N.nom_fc = hz;
-    apply_fc(hz);
+    s_nv_nom_fc = hz;
+    NavtexWs* W = nv_ws();
+    if (nv_ready(W)) {
+        N.nom_fc = hz;
+        apply_fc(W, hz);
+    }
 }
 
-float Navtex_CenterHz(void)            { return N.cur_fc; }
-void  Navtex_Hold(bool hold)           { N.hold = hold; }
-void  Navtex_SetInverted(int inv)      { N.inv_cfg = (inv < 0) ? -1 : (inv ? 1 : 0); }
-void  Navtex_SetStrictFraming(bool st) { N.strict_framing = st; }
-bool  Navtex_IsLocked(void)            { return N.locked; }
-bool  Navtex_InMessage(void)           { return N.in_msg; }
-float Navtex_Snr(void)                 { return N.snr_db; }
-int   Navtex_TuningOffsetHz(void)      { return (int)(N.cur_fc - N.nom_fc + (N.cur_fc >= N.nom_fc ? 0.5f : -0.5f)); }
-uint32_t Navtex_MsgCount(void)         { return N.msg_count; }
-uint32_t Navtex_ErrorCount(void)       { return N.err_count; }
-uint32_t Navtex_FecRecoveredCount(void){ return N.fec_rec_count; }
+float Navtex_CenterHz(void)            { NavtexWs* W = nv_ws(); return nv_ready(W) ? N.cur_fc : s_nv_nom_fc; }
+void  Navtex_Hold(bool hold)           { s_nv_hold = hold; NavtexWs* W = nv_ws(); if (nv_ready(W)) { N.hold = hold; } }
+void  Navtex_SetInverted(int inv)      { s_nv_inv = (inv < 0) ? -1 : (inv ? 1 : 0); NavtexWs* W = nv_ws(); if (nv_ready(W)) { N.inv_cfg = s_nv_inv; } }
+void  Navtex_SetStrictFraming(bool st) { s_nv_strict = st; NavtexWs* W = nv_ws(); if (nv_ready(W)) { N.strict_framing = st; } }
+bool  Navtex_IsLocked(void)            { NavtexWs* W = nv_ws(); return nv_ready(W) && N.locked; }
+bool  Navtex_InMessage(void)           { NavtexWs* W = nv_ws(); return nv_ready(W) && N.in_msg; }
+float Navtex_Snr(void)                 { NavtexWs* W = nv_ws(); return nv_ready(W) ? N.snr_db : 0.0f; }
+int   Navtex_TuningOffsetHz(void)      { NavtexWs* W = nv_ws(); if (!nv_ready(W)) { return 0; } return (int)(N.cur_fc - N.nom_fc + (N.cur_fc >= N.nom_fc ? 0.5f : -0.5f)); }
+uint32_t Navtex_MsgCount(void)         { NavtexWs* W = nv_ws(); return nv_ready(W) ? N.msg_count : 0u; }
+uint32_t Navtex_ErrorCount(void)       { NavtexWs* W = nv_ws(); return nv_ready(W) ? N.err_count : 0u; }
+uint32_t Navtex_FecRecoveredCount(void){ NavtexWs* W = nv_ws(); return nv_ready(W) ? N.fec_rec_count : 0u; }
 
 void Navtex_LastHeader(char out[16])
 {
     if (!out) { return; }
+    NavtexWs* W = nv_ws();
+    if (!nv_ready(W)) { out[0] = '\0'; return; }
     memcpy(out, N.last_hdr, 16);
 }
 
@@ -361,7 +398,7 @@ uint8_t Navtex_EncodeCcir476(char ch, bool* need_figs)
 }
 
 /* Attempt 1-bit soft repair on a 7-bit word with weight 3 or 5. */
-static bool try_soft_repair(uint8_t w, const float soft[7], uint8_t* fixed_out)
+static bool try_soft_repair(NavtexWs* W, uint8_t w, const float soft[7], uint8_t* fixed_out)
 {
     const uint8_t pc = popcount7(w);
     if (pc != 3u && pc != 5u) { return false; }
@@ -378,10 +415,10 @@ static bool try_soft_repair(uint8_t w, const float soft[7], uint8_t* fixed_out)
     }
     if (best_b < 0) { return false; }
     *fixed_out = (uint8_t)(w ^ (1u << best_b));
-    return ccir_lut[*fixed_out] >= 0;
+    return W->ccir_lut[*fixed_out] >= 0;
 }
 
-static void emit_decoded_char(char ch)
+static void emit_decoded_char(NavtexWs* W, char ch)
 {
     /* Track sliding 4-char window for ZCZC / NNNN framing */
     N.tail4[0] = N.tail4[1];
@@ -442,7 +479,7 @@ static void emit_decoded_char(char ch)
     }
 }
 
-static void process_ccir_word(uint8_t code)
+static void process_ccir_word(NavtexWs* W, uint8_t code)
 {
     if (code == CCIR_SIA || code == CCIR_SIB || code == CCIR_RPT || code == CCIR_BLK)
     {
@@ -458,26 +495,26 @@ static void process_ccir_word(uint8_t code)
     if (code == CCIR_LF)
     {
         N.pending_cr = false;
-        emit_decoded_char('\n');
+        emit_decoded_char(W, '\n');
         return;
     }
     if (N.pending_cr)
     {
         N.pending_cr = false;
-        emit_decoded_char('\n');
+        emit_decoded_char(W, '\n');
     }
 
-    const int8_t idx = ccir_lut[code & 0x7Fu];
+    const int8_t idx = W->ccir_lut[code & 0x7Fu];
     if (idx < 0) { return; }
     const char ch = N.figs ? ccir_tbl[idx].fig : ccir_tbl[idx].ltr;
-    if (ch != 0) { emit_decoded_char(ch); }
+    if (ch != 0) { emit_decoded_char(W, ch); }
 }
 
-static void on_slot_received(uint8_t word, const float soft[7])
+static void on_slot_received(NavtexWs* W, uint8_t word, const float soft[7])
 {
     const uint32_t cur = N.slot_idx;
     const uint32_t ci = cur & SLOT_MASK;
-    const bool valid = (popcount7(word) == 4u) && (ccir_lut[word] >= 0);
+    const bool valid = (popcount7(word) == 4u) && (W->ccir_lut[word] >= 0);
 
     float q = 0.0f;
     for (int i = 0; i < 7; i++)
@@ -492,7 +529,7 @@ static void on_slot_received(uint8_t word, const float soft[7])
     if (valid) { N.bad_slots = 0; }
     else if (++N.bad_slots >= 20)
     {
-        reset_sync_state();
+        reset_sync_state(W);
         DigiText_PutStatus(NAVTEX_EVT_SYNC, 0);
         return;
     }
@@ -525,49 +562,49 @@ static void on_slot_received(uint8_t word, const float soft[7])
             {
                 if (dw == word)
                 {
-                    process_ccir_word(dw);
+                    process_ccir_word(W, dw);
                 }
                 else
                 {
                     /* Disagreement between two valid 4B/3S codes: pick higher soft confidence */
-                    process_ccir_word(N.slot_qual[di] >= N.slot_qual[ci] ? dw : word);
+                    process_ccir_word(W, N.slot_qual[di] >= N.slot_qual[ci] ? dw : word);
                 }
             }
             else if (dv)
             {
                 N.fec_rec_count++;
-                process_ccir_word(dw);
+                process_ccir_word(W, dw);
             }
             else if (valid)
             {
                 N.fec_rec_count++;
-                process_ccir_word(word);
+                process_ccir_word(W, word);
             }
             else
             {
                 /* Both DX and RX failed 4B/3S check: try 1-bit soft repair */
                 uint8_t fx_d = 0, fx_r = 0;
-                const bool ok_d = try_soft_repair(dw, N.slot_soft[di], &fx_d);
-                const bool ok_r = try_soft_repair(word, N.slot_soft[ci], &fx_r);
+                const bool ok_d = try_soft_repair(W, dw, N.slot_soft[di], &fx_d);
+                const bool ok_r = try_soft_repair(W, word, N.slot_soft[ci], &fx_r);
                 if (ok_d && ok_r && fx_d == fx_r)
                 {
                     N.fec_rec_count++;
-                    process_ccir_word(fx_d);
+                    process_ccir_word(W, fx_d);
                 }
                 else if (ok_d && !ok_r)
                 {
                     N.fec_rec_count++;
-                    process_ccir_word(fx_d);
+                    process_ccir_word(W, fx_d);
                 }
                 else if (ok_r && !ok_d)
                 {
                     N.fec_rec_count++;
-                    process_ccir_word(fx_r);
+                    process_ccir_word(W, fx_r);
                 }
                 else
                 {
                     N.err_count++;
-                    emit_decoded_char('*');
+                    emit_decoded_char(W, '*');
                 }
             }
         }
@@ -576,7 +613,7 @@ static void on_slot_received(uint8_t word, const float soft[7])
     N.slot_idx++;
 }
 
-static void on_bit(float soft)
+static void on_bit(NavtexWs* W, float soft)
 {
     const uint8_t b_raw = (soft >= 0.0f) ? 1u : 0u;
 
@@ -652,12 +689,12 @@ static void on_bit(float soft)
     if (++N.cur_bit_idx == 7)
     {
         N.cur_bit_idx = 0;
-        on_slot_received(N.cur_word, N.cur_soft);
+        on_slot_received(W, N.cur_word, N.cur_soft);
         N.cur_word = 0;
     }
 }
 
-static void process_iq1200(float zi, float zq)
+static void process_iq1200(NavtexWs* W, float zi, float zq)
 {
     N.win_i[N.win_w] = zi;
     N.win_q[N.win_w] = zq;
@@ -728,7 +765,7 @@ static void process_iq1200(float zi, float zq)
                 float df = -atan2f(N.afc_im, N.afc_re) * (NV_FS / NV_TWO_PI);
                 if (df > 25.0f) { df = 25.0f; }
                 if (df < -25.0f) { df = -25.0f; }
-                apply_fc(N.cur_fc + 0.20f * df);
+                apply_fc(W, N.cur_fc + 0.20f * df);
             }
             N.afc_re = 0.0f;
             N.afc_im = 0.0f;
@@ -755,23 +792,29 @@ static void process_iq1200(float zi, float zq)
     if (N.bit_ph >= (float)NV_SPB)
     {
         N.bit_ph -= (float)NV_SPB;
-        on_bit(soft);
+        on_bit(W, soft);
     }
 }
 
 void Navtex_Step(uint32_t budget_us)
 {
-    if (!init_done) { return; }
-    uint32_t w = iq_w;
+    NavtexWs* W = nv_ws();
+    if (!W) { return; }
+#ifdef NAVTEX_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+    if (W->magic != NAVTEX_WS_MAGIC || !W->init_done) { Navtex_Init(); }
+#endif
+    if (!W->init_done) { return; }
+    uint32_t w = W->iq_w;
     uint32_t r = N.iq_r;
     if ((uint32_t)(w - r) > NV_IQ_RING) { r = w - NV_IQ_RING; }
     uint32_t max_samp = (budget_us / 4u) + 32u;
     while (r != w && max_samp--)
     {
-        const float zi = iq_i[r & NV_IQ_MASK];
-        const float zq = iq_q[r & NV_IQ_MASK];
+        const float zi = W->iq_i[r & NV_IQ_MASK];
+        const float zq = W->iq_q[r & NV_IQ_MASK];
         r++;
-        process_iq1200(zi, zq);
+        process_iq1200(W, zi, zq);
     }
     N.iq_r = r;
 }

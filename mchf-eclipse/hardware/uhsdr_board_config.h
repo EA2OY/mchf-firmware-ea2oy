@@ -164,8 +164,9 @@
 #define USE_USBHOST
 #ifdef USE_USBHOST
     // define additional USBHOST related "switches" only here!
-    // #define USE_USBDRIVE
-    #define USE_USBKEYBOARD
+    #define USE_USBDRIVE
+    // Single USB Host port: pendrive MSC only (EA2OY has no USB keyboard)
+    // #define USE_USBKEYBOARD
 #endif
 
 

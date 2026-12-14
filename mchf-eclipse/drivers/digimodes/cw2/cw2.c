@@ -37,82 +37,51 @@ float cw2_tune[8];
 #define DISP_N       CW2_ENV_DISPLAY_LEN
 #define WARM_N       400           /* ticks of warm-up after a lock (1 s) */
 
-/* ------------------------------------------------------------------ ISR side */
-static float nco_c, nco_s, nco_cr, nco_sr;
-static float acc_i, acc_q;
-static int   tick_n, blk_ticks;
-static float g1[NB], g2[NB], gcoef[NB];
-static float gpow[NB];                         /* averaged bin power (written by ISR, read by Step) */
-static volatile uint32_t blk_total;
-static volatile float    env_ri[ENV_N], env_rq[ENV_N];   /* I/Q per tick */
-static volatile uint32_t env_w;
-static volatile float    pend_cr, pend_sr;
-static volatile int      pend_flag;
-static int init_done;
+#if (defined(STM32F4) || defined(STM32F407xx)) && !defined(P9_HOST_TEST)
+#include "overlay.h"
+#define CW2_SHARED_SRAM 1
+#endif
+#define CW2_WS_MAGIC 0x43573231u
 
-static void set_nco_now(float hz)
-{
-    float w = TWO_PI_F * hz / CW2_FS;
-    nco_cr = cosf(w);
-    nco_sr = sinf(w);
-}
-
-void Cw2_IsrRx12k(const float* x, int n)
-{
-    float c = nco_c, s = nco_s;
-    float ai = acc_i, aq = acc_q;
-    const float cr = nco_cr, sr = nco_sr;
-    int tn = tick_n;
-
-    for (int i = 0; i < n; i++)
-    {
-        const float v = x[i];
-        ai += v * c;
-        aq += v * s;
-        const float nc = c * cr - s * sr;
-        s = s * cr + c * sr;
-        c = nc;
-        for (int b = 0; b < NB; b++)
-        {
-            const float g0 = v + gcoef[b] * g1[b] - g2[b];
-            g2[b] = g1[b];
-            g1[b] = g0;
-        }
-        if (++tn == TICK_N)
-        {
-            tn = 0;
-            const float ti = ai * (2.0f / (float)TICK_N);
-            const float tq = aq * (2.0f / (float)TICK_N);
-            ai = 0.0f; aq = 0.0f;
-            const float k = 1.5f - 0.5f * (c * c + s * s);   /* keep |phasor| = 1 */
-            c *= k; s *= k;
-            const uint32_t w = env_w;
-            env_ri[w & ENV_MASK] = ti;
-            env_rq[w & ENV_MASK] = tq;
-            env_w = w + 1u;
-            if (++blk_ticks == TICKS_PER_BLK)
-            {
-                blk_ticks = 0;
-                for (int b = 0; b < NB; b++)
-                {
-                    const float p = g1[b] * g1[b] + g2[b] * g2[b] - gcoef[b] * g1[b] * g2[b];
-                    gpow[b] += (p - gpow[b]) * 0.04f;
-                    g1[b] = 0.0f; g2[b] = 0.0f;
-                }
-                blk_total++;
-            }
-            if (pend_flag)
-            {
-                nco_cr = pend_cr; nco_sr = pend_sr;
-                pend_flag = 0;
-                /* the const copies above are refreshed at the next call */
-            }
-        }
-    }
-    tick_n = tn;
-    nco_c = c; nco_s = s;
-    acc_i = ai; acc_q = aq;
-}
+typedef struct {
+    /* tone tracking */
+    bool     locked, hold;
+    float    f_lock;
+    uint32_t last_blk;
+    int      cand_bin, cand_cnt, switch_cnt, nosig_cnt;
+    /* envelope */
+    uint32_t env_r;
+    float    hist_i[SM_N], hist_q[SM_N];
+    int      hist_w;
+    int      warm;                    /* ticks left of warm-up after a lock */
+    int      skip;                    /* ticks to ignore right after a retune */
+    float    wi[WARM_N], wq[WARM_N];
+    float    zpi, zpq;                /* previous tick (for the frequency discriminator) */
+    float    afc_re, afc_im; int afc_n;
+    int      last_space;              /* duration of the space before the current mark */
+    float    e_long;                  /* envelope smoothed over ~1 dot (low noise, for level tracking) */
+    float    hs;                      /* slowly decaying copy of hi, for the signal-present gate */
+    float    hi, sp;                  /* leaky peak of the smoothed envelope / mean level in space */
+    int      state;                   /* 0 space, 1 mark */
+    int      t_state;                 /* ticks in current state */
+    int      flip;                    /* consecutive ticks on the other side of the threshold */
+    /* timing */
+    float    dot;                     /* ticks */
+    float    cgap;                    /* mean char gap (ticks) */
+    int      nmarks;
+    uint16_t code;
+    int      nel;
+    bool     sig_ok;                  /* mark level clearly above the noise */
+    bool     char_pending;            /* elements collected, char not emitted yet */
+    bool     word_done;
+    bool     text_started;
+    /* display */
+    uint8_t  disp[DISP_N];
+    uint32_t disp_w;
+    int      disp_div;
+    float    snr_db;
+    uint32_t ticks_total;
+} Cw2State;
 
 /* ------------------------------------------------------------------ Morse table */
 typedef struct { const char* pat; const char* txt; } MorseDef;
@@ -129,15 +98,126 @@ static const MorseDef morse_defs[] = {
     {"...---...","<SOS>"},{"........","<ERR>"}
 };
 #define N_MORSE ((int)(sizeof(morse_defs) / sizeof(morse_defs[0])))
-static uint16_t morse_code[N_MORSE];   /* leading-1 + element bits, 1 = dah */
 
-static void morse_build(void)
+typedef struct {
+    uint32_t          magic;
+    int               init_done;
+    /* ISR side */
+    float             nco_c, nco_s, nco_cr, nco_sr;
+    float             acc_i, acc_q;
+    int               tick_n, blk_ticks;
+    float             g1[NB], g2[NB], gcoef[NB];
+    float             gpow[NB];
+    volatile uint32_t blk_total;
+    volatile float    env_ri[ENV_N], env_rq[ENV_N];
+    volatile uint32_t env_w;
+    volatile float    pend_cr, pend_sr;
+    volatile int      pend_flag;
+    /* main loop side */
+    uint16_t          morse_code[N_MORSE];
+    Cw2State          s;
+    float             warm_ms[WARM_N];
+} Cw2Ws;
+
+static bool s_cw2_hold;
+#ifndef CW2_SHARED_SRAM
+static Cw2Ws s_cw2_storage;
+#endif
+
+static inline Cw2Ws* cw2_ws(void)
+{
+#ifdef CW2_SHARED_SRAM
+    uint32_t bytes = 0u;
+    void* p = Overlay_GetFtxSram(&bytes);
+    return (p && bytes >= (uint32_t)sizeof(Cw2Ws)) ? (Cw2Ws*)p : NULL;
+#else
+    return &s_cw2_storage;
+#endif
+}
+
+static inline bool cw2_ready(const Cw2Ws* W)
+{
+#ifdef CW2_SHARED_SRAM
+    return W && Overlay_Owner() != OVL_FTX && W->magic == CW2_WS_MAGIC && W->init_done;
+#else
+    return W && W->init_done;
+#endif
+}
+
+static void set_nco_now(Cw2Ws* W, float hz)
+{
+    float w = TWO_PI_F * hz / CW2_FS;
+    W->nco_cr = cosf(w);
+    W->nco_sr = sinf(w);
+}
+
+void Cw2_IsrRx12k(const float* x, int n)
+{
+    Cw2Ws* W = cw2_ws();
+    if (!cw2_ready(W)) { return; }
+
+    float c = W->nco_c, s = W->nco_s;
+    float ai = W->acc_i, aq = W->acc_q;
+    const float cr = W->nco_cr, sr = W->nco_sr;
+    int tn = W->tick_n;
+
+    for (int i = 0; i < n; i++)
+    {
+        const float v = x[i];
+        ai += v * c;
+        aq += v * s;
+        const float nc = c * cr - s * sr;
+        s = s * cr + c * sr;
+        c = nc;
+        for (int b = 0; b < NB; b++)
+        {
+            const float g0 = v + W->gcoef[b] * W->g1[b] - W->g2[b];
+            W->g2[b] = W->g1[b];
+            W->g1[b] = g0;
+        }
+        if (++tn == TICK_N)
+        {
+            tn = 0;
+            const float ti = ai * (2.0f / (float)TICK_N);
+            const float tq = aq * (2.0f / (float)TICK_N);
+            ai = 0.0f; aq = 0.0f;
+            const float k = 1.5f - 0.5f * (c * c + s * s);   /* keep |phasor| = 1 */
+            c *= k; s *= k;
+            const uint32_t w = W->env_w;
+            W->env_ri[w & ENV_MASK] = ti;
+            W->env_rq[w & ENV_MASK] = tq;
+            W->env_w = w + 1u;
+            if (++W->blk_ticks == TICKS_PER_BLK)
+            {
+                W->blk_ticks = 0;
+                for (int b = 0; b < NB; b++)
+                {
+                    const float p = W->g1[b] * W->g1[b] + W->g2[b] * W->g2[b] - W->gcoef[b] * W->g1[b] * W->g2[b];
+                    W->gpow[b] += (p - W->gpow[b]) * 0.04f;
+                    W->g1[b] = 0.0f; W->g2[b] = 0.0f;
+                }
+                W->blk_total++;
+            }
+            if (W->pend_flag)
+            {
+                W->nco_cr = W->pend_cr; W->nco_sr = W->pend_sr;
+                W->pend_flag = 0;
+                /* the const copies above are refreshed at the next call */
+            }
+        }
+    }
+    W->tick_n = tn;
+    W->nco_c = c; W->nco_s = s;
+    W->acc_i = ai; W->acc_q = aq;
+}
+
+static void morse_build(Cw2Ws* W)
 {
     for (int i = 0; i < N_MORSE; i++)
     {
         uint16_t c = 1;
         for (const char* p = morse_defs[i].pat; *p; p++) { c = (uint16_t)((c << 1) | (*p == '-' ? 1u : 0u)); }
-        morse_code[i] = c;
+        W->morse_code[i] = c;
     }
 }
 
@@ -148,47 +228,9 @@ static void emit_str(const char* s) { while (*s) { DigiText_Put(*s++); } }
 #define DOT_MAX   110.0f           /* 5 WPM = 96 */
 #define TICK_MS   2.5f
 
-static struct {
-    /* tone tracking */
-    bool   locked, hold;
-    float  f_lock;
-    uint32_t last_blk;
-    int    cand_bin, cand_cnt, switch_cnt, nosig_cnt;
-    /* envelope */
-    uint32_t env_r;
-    float  hist_i[SM_N], hist_q[SM_N];
-    int    hist_w;
-    int    warm;                    /* ticks left of warm-up after a lock */
-    int    skip;                    /* ticks to ignore right after a retune */
-    float  wi[WARM_N], wq[WARM_N];
-    float  zpi, zpq;                 /* previous tick (for the frequency discriminator) */
-    float  afc_re, afc_im; int afc_n;
-    int    last_space;               /* duration of the space before the current mark */
-    float  e_long;                  /* envelope smoothed over ~1 dot (low noise, for level tracking) */
-    float  hs;                      /* slowly decaying copy of hi, for the signal-present gate */
-    float  hi, sp;                  /* leaky peak of the smoothed envelope / mean level in space */
-    int    state;                   /* 0 space, 1 mark */
-    int    t_state;                 /* ticks in current state */
-    int    flip;                    /* consecutive ticks on the other side of the threshold */
-    /* timing */
-    float  dot;                     /* ticks */
-    float  cgap;                    /* mean char gap (ticks) */
-    int    nmarks;
-    uint16_t code;
-    int    nel;
-    bool   sig_ok;                  /* mark level clearly above the noise */
-    bool   char_pending;            /* elements collected, char not emitted yet */
-    bool   word_done;
-    bool   text_started;
-    /* display */
-    uint8_t disp[DISP_N];
-    uint32_t disp_w;
-    int    disp_div;
-    float  snr_db;
-    uint32_t ticks_total;
-} S;
+#define S (W->s)
 
-static void state_reset_timing(void)
+static void state_reset_timing(Cw2Ws* W)
 {
     S.dot = 1200.0f / 18.0f / TICK_MS;
     S.cgap = 3.0f * S.dot;
@@ -198,75 +240,92 @@ static void state_reset_timing(void)
     S.state = 0; S.t_state = 0; S.flip = 0;
 }
 
-static void apply_tone(float hz)
+static void apply_tone(Cw2Ws* W, float hz)
 {
     const float w = TWO_PI_F * hz / CW2_FS;
-    if (!init_done) { return; }
-    pend_cr = cosf(w);
-    pend_sr = sinf(w);
-    pend_flag = 1;
+    if (!W->init_done) { return; }
+    W->pend_cr = cosf(w);
+    W->pend_sr = sinf(w);
+    W->pend_flag = 1;
     S.f_lock = hz;
 }
 
-static void lock_to(float hz)
+static void lock_to(Cw2Ws* W, float hz)
 {
-    apply_tone(hz);
+    apply_tone(W, hz);
     S.locked = true;
     S.warm = WARM_N;
     S.skip = 3;
     S.hi = 0.0f; S.sp = 0.0f;
     S.nosig_cnt = 0; S.switch_cnt = 0;
-    state_reset_timing();
+    state_reset_timing(W);
 }
 
 void Cw2_Init(void)
 {
+#ifdef CW2_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+#endif
+    Cw2Ws* W = cw2_ws();
+    if (!W) { return; }
+    memset(W, 0, sizeof(*W));
     for (int b = 0; b < NB; b++)
     {
-        gcoef[b] = 2.0f * cosf(TWO_PI_F * (float)(K0 + b) / 240.0f);
-        g1[b] = 0.0f; g2[b] = 0.0f; gpow[b] = 0.0f;
+        W->gcoef[b] = 2.0f * cosf(TWO_PI_F * (float)(K0 + b) / 240.0f);
     }
-    morse_build();
-    nco_c = 1.0f; nco_s = 0.0f;
-    set_nco_now(700.0f);
-    acc_i = 0.0f; acc_q = 0.0f; tick_n = 0; blk_ticks = 0;
-    blk_total = 0; env_w = 0; pend_flag = 0;
-    memset(&S, 0, sizeof(S));
-    S.last_blk = 0;
-    state_reset_timing();
+    morse_build(W);
+    W->nco_c = 1.0f; W->nco_s = 0.0f;
+    set_nco_now(W, 700.0f);
+    S.hold = s_cw2_hold;
+    state_reset_timing(W);
     S.dot = 1200.0f / 18.0f / TICK_MS;
-    init_done = 1;
+    W->init_done = 1;
+    W->magic = CW2_WS_MAGIC;
 }
 
 void Cw2_Reset(void)
 {
-    const bool hold = S.hold;
-    for (int b = 0; b < NB; b++) { g1[b] = 0.0f; g2[b] = 0.0f; gpow[b] = 0.0f; }
+    Cw2Ws* W = cw2_ws();
+    if (!cw2_ready(W)) { Cw2_Init(); return; }
+    const bool hold = s_cw2_hold;
+    for (int b = 0; b < NB; b++) { W->g1[b] = 0.0f; W->g2[b] = 0.0f; W->gpow[b] = 0.0f; }
     memset(&S, 0, sizeof(S));
     S.hold = hold;
-    S.env_r = env_w;
-    S.last_blk = blk_total;
-    state_reset_timing();
+    S.env_r = W->env_w;
+    S.last_blk = W->blk_total;
+    state_reset_timing(W);
 }
 
-void Cw2_Hold(bool hold) { S.hold = hold; }
+void Cw2_Hold(bool hold)
+{
+    s_cw2_hold = hold;
+    Cw2Ws* W = cw2_ws();
+    if (cw2_ready(W)) { S.hold = hold; }
+}
 
 void Cw2_SetTone(float hz)
 {
     if (hz < 200.0f) { hz = 200.0f; }
     if (hz > 2000.0f) { hz = 2000.0f; }
-    lock_to(hz);
+    Cw2Ws* W = cw2_ws();
+    if (!cw2_ready(W)) { Cw2_Init(); }
+    if (cw2_ready(W)) { lock_to(W, hz); }
 }
 
-float Cw2_Wpm(void)   { return S.locked ? (1200.0f / (S.dot * TICK_MS)) : 0.0f; }
-float Cw2_ToneHz(void){ return S.locked ? S.f_lock : 0.0f; }
-float Cw2_Snr(void)   { return S.snr_db; }
-bool  Cw2_IsLocked(void) { return S.locked; }
+float Cw2_Wpm(void)      { Cw2Ws* W = cw2_ws(); return (cw2_ready(W) && S.locked) ? (1200.0f / (S.dot * TICK_MS)) : 0.0f; }
+float Cw2_ToneHz(void)   { Cw2Ws* W = cw2_ws(); return (cw2_ready(W) && S.locked) ? S.f_lock : 0.0f; }
+float Cw2_Snr(void)      { Cw2Ws* W = cw2_ws(); return cw2_ready(W) ? S.snr_db : 0.0f; }
+bool  Cw2_IsLocked(void) { Cw2Ws* W = cw2_ws(); return cw2_ready(W) && S.locked; }
 
 int Cw2_GetEnvelope(uint8_t* out, int n)
 {
     if (n > DISP_N) { n = DISP_N; }
     if (n <= 0) { return 0; }
+    Cw2Ws* W = cw2_ws();
+    if (!cw2_ready(W)) {
+        memset(out, 0, (size_t)n);
+        return n;
+    }
     const uint32_t w = S.disp_w;
     for (int i = 0; i < n; i++)
     {
@@ -277,13 +336,13 @@ int Cw2_GetEnvelope(uint8_t* out, int n)
 }
 
 /* ---- tone tracking, called every 5 Goertzel blocks (100 ms) */
-static void tone_track(void)
+static void tone_track(Cw2Ws* W)
 {
     float p[NB], srt[NB];
     int kmax = 0;
     for (int b = 0; b < NB; b++)
     {
-        p[b] = gpow[b]; srt[b] = p[b];
+        p[b] = W->gpow[b]; srt[b] = p[b];
         if (p[b] > p[kmax]) { kmax = b; }
     }
     for (int i = 1; i < NB; i++)                 /* insertion sort for the median */
@@ -314,7 +373,7 @@ static void tone_track(void)
         if (valid && S.cand_bin >= kmax - 1 && S.cand_bin <= kmax + 1) { S.cand_cnt++; }
         else { S.cand_cnt = valid ? 1 : 0; }
         S.cand_bin = kmax;
-        if (valid && S.cand_cnt >= 3) { lock_to(fc); S.cand_cnt = 0; }
+        if (valid && S.cand_cnt >= 3) { lock_to(W, fc); S.cand_cnt = 0; }
         return;
     }
 
@@ -331,7 +390,7 @@ static void tone_track(void)
         const float df = fc - S.f_lock;
         if (valid && (df > 75.0f || df < -75.0f) && p[kmax] > 2.0f * plock)
         {
-            if (++S.switch_cnt >= 30) { lock_to(fc); return; }    /* 3 s of a stronger tone elsewhere */
+            if (++S.switch_cnt >= 30) { lock_to(W, fc); return; }    /* 3 s of a stronger tone elsewhere */
         }
         else
         {
@@ -345,7 +404,7 @@ static void tone_track(void)
 }
 
 /* ---- text output */
-static void flush_char(void)
+static void flush_char(Cw2Ws* W)
 {
     if (!S.char_pending) { return; }
     S.char_pending = false;
@@ -354,7 +413,7 @@ static void flush_char(void)
     if (!S.sig_ok) { return; }
     for (int i = 0; i < N_MORSE; i++)
     {
-        if (morse_code[i] == code) { emit_str(morse_defs[i].txt); S.word_done = false; S.text_started = true; return; }
+        if (W->morse_code[i] == code) { emit_str(morse_defs[i].txt); S.word_done = false; S.text_started = true; return; }
     }
     DigiText_Put('*');
     S.word_done = false; S.text_started = true;
@@ -367,7 +426,7 @@ static void clampf(float* v, float lo, float hi)
 }
 
 /* returns ticks to add to the following space (a rejected glitch is merged into the gap) */
-static int on_mark_end(int dur)
+static int on_mark_end(Cw2Ws* W, int dur)
 {
 #ifdef CW2_TRACE
     printf("[t%u]M%d(dot%.1f) ", (unsigned)S.ticks_total, dur, S.dot);
@@ -390,14 +449,14 @@ static int on_mark_end(int dur)
     return 0;
 }
 
-static float word_threshold(void)
+static float word_threshold(Cw2Ws* W)
 {
     float wthr = 5.0f * S.dot;
     if (1.7f * S.cgap > wthr) { wthr = 1.7f * S.cgap; }
     return wthr;
 }
 
-static void on_space_end(int dur)
+static void on_space_end(Cw2Ws* W, int dur)
 {
 #ifdef CW2_TRACE
     printf("S%d ", dur);
@@ -408,18 +467,18 @@ static void on_space_end(int dur)
     {
         if (d > 0.5f * S.dot) { S.dot += (d - S.dot) * 0.05f; clampf(&S.dot, DOT_MIN, DOT_MAX); }
     }
-    else if (d < word_threshold())
+    else if (d < word_threshold(W))
     {
         S.cgap += (d - S.cgap) * 0.2f;
     }
 }
 
-static void space_progress(void)
+static void space_progress(Cw2Ws* W)
 {
     /* called each tick while in space state: emit char / word space live */
     const float t = (float)S.t_state;
-    if (S.char_pending && t >= 2.0f * S.dot) { flush_char(); }
-    const float wthr = word_threshold();
+    if (S.char_pending && t >= 2.0f * S.dot) { flush_char(W); }
+    const float wthr = word_threshold(W);
     if (!S.char_pending && !S.word_done && S.text_started && t >= wthr)
     {
         DigiText_Put(' ');
@@ -428,7 +487,7 @@ static void space_progress(void)
 }
 
 /* decision stage: smoothed envelope value e -> threshold, debounce, run lengths, text */
-static void decide(float e)
+static void decide(Cw2Ws* W, float e)
 {
     const float span = S.hi - S.sp;
     const float thr = S.sp + TV(1, 0.38f) * span;
@@ -450,8 +509,8 @@ static void decide(float e)
         {
             const int old_dur = S.t_state - S.flip;
             int extra = 0;
-            if (S.state == 1) { extra = on_mark_end(old_dur); }
-            else { on_space_end(old_dur); S.last_space = old_dur; }
+            if (S.state == 1) { extra = on_mark_end(W, old_dur); }
+            else { on_space_end(W, old_dur); S.last_space = old_dur; }
             S.state = want_mark ? 1 : 0;
             S.t_state = S.flip + extra;
             S.flip = 0;
@@ -466,7 +525,7 @@ static void decide(float e)
     if (S.state == 0)
     {
         if ((float)S.t_state >= 0.4f * S.dot) { S.sp += (e - S.sp) * 0.006f; }
-        space_progress();
+        space_progress(W);
     }
     if (S.hi < S.sp * 1.25f) { S.hi = S.sp * 1.25f; }
 
@@ -490,7 +549,7 @@ static void decide(float e)
 }
 
 /* coherent smoothing: complex sums over the last M ticks; returns |sum|/M */
-static float smooth_push(float ti, float tq)
+static float smooth_push(Cw2Ws* W, float ti, float tq)
 {
     S.hist_i[S.hist_w] = ti;
     S.hist_q[S.hist_w] = tq;
@@ -536,7 +595,7 @@ static void kmeans2(const float* v, int n, float* c0, float* c1)
 }
 
 /* coherent |sum of k ticks ending at i| / k over the stored warm-up ticks */
-static void warm_env(float* out, int k)
+static void warm_env(Cw2Ws* W, float* out, int k)
 {
     for (int i = 0; i < WARM_N; i++)
     {
@@ -555,9 +614,9 @@ static float afc_hz(float re, float im)
 
 /* end of warm-up: initial levels, frequency correction and dot length from the stored raw ticks,
  * then replay them through the decoder so that nothing is lost */
-static void warm_finish(void)
+static void warm_finish(Cw2Ws* W)
 {
-    static float ms[WARM_N];
+    float* ms = W->warm_ms;
     float c0, c1;
     /* 1. non-coherent 3-tick envelope -> mark/space split */
     for (int i = 0; i < WARM_N; i++)
@@ -593,10 +652,10 @@ static void warm_finish(void)
             pi_ = pi_ * cr + pr * sr;
             pr = npr;
         }
-        if (!S.hold) { apply_tone(S.f_lock + df); }
+        if (!S.hold) { apply_tone(W, S.f_lock + df); }
     }
     /* 3. coherent 4-tick envelope -> run lengths -> dot */
-    warm_env(ms, 4);
+    warm_env(W, ms, 4);
     kmeans2(ms, WARM_N, &c0, &c1);
     mid = 0.5f * (c0 + c1);
     {
@@ -629,7 +688,7 @@ static void warm_finish(void)
         int M = (int)(S.dot * TV(0, 0.85f));
         if (M < 1) { M = 1; }
         if (M > 14) { M = 14; }
-        warm_env(ms, M);
+        warm_env(W, ms, M);
         kmeans2(ms, WARM_N, &c0, &c1);
     }
     S.nmarks = 0;
@@ -644,10 +703,10 @@ static void warm_finish(void)
     S.t_state = 0; S.flip = 0; S.state = 0;
     S.afc_re = 0.0f; S.afc_im = 0.0f; S.afc_n = 0;
     S.zpi = S.wi[WARM_N - 1]; S.zpq = S.wq[WARM_N - 1];
-    for (int i = 0; i < WARM_N; i++) { decide(smooth_push(S.wi[i], S.wq[i])); }
+    for (int i = 0; i < WARM_N; i++) { decide(W, smooth_push(W, S.wi[i], S.wq[i])); }
 }
 
-static void process_tick(float ti, float tq)
+static void process_tick(Cw2Ws* W, float ti, float tq)
 {
     S.ticks_total++;
     if (S.warm > 0)
@@ -655,7 +714,7 @@ static void process_tick(float ti, float tq)
         S.wi[WARM_N - S.warm] = ti;
         S.wq[WARM_N - S.warm] = tq;
         S.warm--;
-        if (S.warm == 0) { warm_finish(); }
+        if (S.warm == 0) { warm_finish(W); }
         return;
     }
     /* continuous AFC from the phase step between consecutive mark ticks */
@@ -669,40 +728,51 @@ static void process_tick(float ti, float tq)
             {
                 float df = afc_hz(S.afc_re, S.afc_im);
                 clampf(&df, -8.0f, 8.0f);
-                apply_tone(S.f_lock + 0.5f * df);
+                apply_tone(W, S.f_lock + 0.5f * df);
             }
             S.afc_re = 0.0f; S.afc_im = 0.0f; S.afc_n = 0;
         }
     }
     S.zpi = ti; S.zpq = tq;
-    decide(smooth_push(ti, tq));
+    decide(W, smooth_push(W, ti, tq));
 }
 
 void Cw2_Step(uint32_t budget_us)
 {
-    if (!init_done) { return; }
+    Cw2Ws* W = cw2_ws();
+    if (!W) { return; }
+#ifdef CW2_SHARED_SRAM
+    if (Overlay_Owner() == OVL_FTX) { return; }
+    if (W->magic != CW2_WS_MAGIC || !W->init_done) { Cw2_Init(); }
+#endif
+    if (!W->init_done) { return; }
     /* tone search / tracking */
-    if ((uint32_t)(blk_total - S.last_blk) >= 5u)
+    if ((uint32_t)(W->blk_total - S.last_blk) >= 5u)
     {
-        S.last_blk = blk_total;
-        tone_track();
+        S.last_blk = W->blk_total;
+        tone_track(W);
     }
 
-    uint32_t w = env_w;
+    uint32_t w = W->env_w;
     uint32_t r = S.env_r;
     if ((uint32_t)(w - r) > ENV_N) { r = w - ENV_N; }       /* overrun: skip oldest */
     uint32_t maxticks = budget_us + 16u;
     while (r != w && maxticks--)
     {
-        const float ti = env_ri[r & ENV_MASK], tq = env_rq[r & ENV_MASK];
+        const float ti = W->env_ri[r & ENV_MASK], tq = W->env_rq[r & ENV_MASK];
         r++;
         if (S.skip > 0) { S.skip--; }
-        else if (S.locked) { process_tick(ti, tq); }
+        else if (S.locked) { process_tick(W, ti, tq); }
     }
     S.env_r = r;
-    if (!S.locked && S.char_pending) { flush_char(); }
+    if (!S.locked && S.char_pending) { flush_char(W); }
 }
 
 #ifdef CW2_TEST_HOOKS
-void Cw2_DebugLevels(float* sp, float* hi, float* dot) { *sp = S.sp; *hi = S.hi; *dot = S.dot; }
+void Cw2_DebugLevels(float* sp, float* hi, float* dot)
+{
+    Cw2Ws* W = cw2_ws();
+    if (!cw2_ready(W)) { *sp = *hi = *dot = 0.0f; return; }
+    *sp = S.sp; *hi = S.hi; *dot = S.dot;
+}
 #endif

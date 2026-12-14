@@ -27,9 +27,14 @@
 #include "psk_afc.h"
 #include "wspr.h"
 #include "beacon.h"
+#include "elecraft_t1.h"
 #include "tools_screens.h"
+#include "bmp_stream.h"
 #include "qso_log.h"
 #include "log_util.h"
+#include "log_fs.h"
+#include "log_usb.h"
+#include "log_storage.h"
 
 #include "../../../hardware/uhsdr_keypad.h"
 
@@ -38,10 +43,12 @@
 
 #define EA2OY_DEFAULT_CALL "EA2OY"
 #define EA2OY_DEFAULT_GRID "IN83lh"
+#define EA2OY_CFG_EEPROM_ADDR 0x1880u
 
 static bool s_uiv2_active;
 static char s_my_call[12] = EA2OY_DEFAULT_CALL;
 static char s_my_grid[8]  = EA2OY_DEFAULT_GRID;
+static bool s_station_dirty;
 
 /* Pending mode launch after TimesyncWizard completes */
 typedef enum {
@@ -386,25 +393,130 @@ static void open_ftx_app(ftx_proto_t proto)
 #define SSTV_IMG_H  202
 
 static struct {
-    bool     active;
-    bool     is_wefax;
-    bool     dirty_hdr;
-    bool     dirty_keys;
-    bool     clear_img;
-    uint8_t  wefax_lpm;
-    int8_t   forced_sstv_mode; /* -1 = auto VIS */
-    uint16_t last_disp_y;
-    uint32_t last_image_id;
-    char     status_msg[20];
-    uint8_t  last_pct;
-    uint8_t  last_st;
+    bool         active;
+    bool         is_wefax;
+    bool         dirty_hdr;
+    bool         dirty_keys;
+    bool         clear_img;
+    uint8_t      wefax_lpm;
+    int8_t       forced_sstv_mode; /* -1 = auto VIS */
+    uint16_t     last_disp_y;
+    uint32_t     last_image_id;
+    char         status_msg[20];
+    uint8_t      last_pct;
+    uint8_t      last_st;
+    bool         bmp_armed;
+    bool         bmp_open;
+    char         bmp_name[13];
+    Bmp_Stream_t bmp;
 } s_img;
+
+static int img_bmp_wr(void* ctx, const void* data, uint32_t n)
+{
+    (void)ctx;
+    uint32_t done = 0u;
+    while (done < n) {
+        uint16_t chunk = (uint16_t)((n - done > 512u) ? 512u : (n - done));
+        int w = LogFs_Write((const uint8_t*)data + done, chunk);
+        if (w < 0) { return -1; }
+        done += (uint32_t)w;
+    }
+    return (int)done;
+}
+
+static int img_bmp_sk(void* ctx, uint32_t offset)
+{
+    (void)ctx;
+    return LogFs_Seek(offset) ? 0 : -1;
+}
+
+static void img_close_bmp(bool show_msg)
+{
+    if (s_img.bmp_open) {
+        int rc = Bmp_End(&s_img.bmp);
+        bool ok = LogFs_Close() && (rc == 0);
+        s_img.bmp_open = false;
+        s_img.bmp_armed = false;
+        if (show_msg) {
+            snprintf(s_img.status_msg, sizeof(s_img.status_msg),
+                     ok ? "OK: %s" : "Error BMP", s_img.bmp_name);
+            s_img.dirty_hdr = true;
+        }
+    } else if (s_img.bmp_armed && show_msg) {
+        s_img.bmp_armed = false;
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "BMP cancelado");
+        s_img.dirty_hdr = true;
+    }
+}
+
+static void img_open_bmp(void)
+{
+    if (s_img.bmp_open || !UsbDrive_IsReady() || UsbJob_Status() == UJ_RUNNING) {
+        return;
+    }
+    for (uint16_t idx = 1u; idx <= 999u; idx++) {
+        if (s_img.is_wefax) {
+            snprintf(s_img.bmp_name, sizeof(s_img.bmp_name), "WEFAX%03u.BMP", (unsigned)idx);
+        } else {
+            snprintf(s_img.bmp_name, sizeof(s_img.bmp_name), "SSTV%04u.BMP", (unsigned)idx);
+        }
+        if (!LogFs_Exists(s_img.bmp_name)) {
+            break;
+        }
+    }
+    if (!LogFs_OpenWrite(s_img.bmp_name)) {
+        s_img.bmp_armed = false;
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Error crear BMP");
+        s_img.dirty_hdr = true;
+        return;
+    }
+    if (Bmp_Begin(&s_img.bmp, img_bmp_wr, img_bmp_sk, NULL, 320u, 0u) != 0) {
+        LogFs_Close();
+        s_img.bmp_armed = false;
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Error cab. BMP");
+        s_img.dirty_hdr = true;
+        return;
+    }
+    s_img.bmp_open = true;
+    s_img.bmp_armed = false;
+    snprintf(s_img.status_msg, sizeof(s_img.status_msg), "REC %s", s_img.bmp_name);
+    s_img.dirty_hdr = true;
+}
+
+static void img_toggle_save_bmp(void)
+{
+    if (!UsbDrive_IsReady()) {
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Sin pendrive USB");
+        s_img.dirty_hdr = true;
+        return;
+    }
+    if (UsbJob_Status() == UJ_RUNNING) {
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "USB ocupado");
+        s_img.dirty_hdr = true;
+        return;
+    }
+    if (s_img.bmp_open || s_img.bmp_armed) {
+        img_close_bmp(true);
+    } else {
+        s_img.bmp_armed = true;
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "BMP armado");
+        s_img.dirty_hdr = true;
+    }
+}
 
 static void img_line_cb(void* ctx, uint16_t y, const uint16_t* rgb565, uint16_t width)
 {
     (void)ctx;
     if (!s_img.active || !rgb565 || width == 0u) {
         return;
+    }
+    if (s_img.bmp_armed && !s_img.bmp_open) {
+        img_open_bmp();
+    }
+    if (s_img.bmp_open) {
+        if (Bmp_WriteRow565(&s_img.bmp, rgb565) != 0) {
+            img_close_bmp(true);
+        }
     }
     uint16_t w = (width > GFX_SCR_W) ? GFX_SCR_W : width;
     uint16_t disp_y;
@@ -539,6 +651,7 @@ static void img_enter(void)
 static void img_exit(void)
 {
     s_img.active = false;
+    img_close_bmp(false);
     Sstv_Stop();
     Wefax_Stop();
     Overlay_Release(OVL_SSTV);
@@ -564,11 +677,17 @@ static void img_update(void)
         Sstv_Status_t st;
         Sstv_Status(&st);
         if (st.progress_pct != s_img.last_pct || st.state != s_img.last_st) {
+            if (st.state == SSTV_ST_DONE && s_img.last_st != SSTV_ST_DONE && s_img.bmp_open) {
+                img_close_bmp(true);
+            }
             s_img.last_pct = st.progress_pct;
             s_img.last_st = st.state;
             s_img.dirty_hdr = true;
         }
         if (st.image_id != s_img.last_image_id && st.line == 0u) {
+            if (s_img.bmp_open) {
+                img_close_bmp(true);
+            }
             s_img.last_image_id = st.image_id;
             s_img.clear_img = true;
         }
@@ -577,9 +696,19 @@ static void img_update(void)
         Wefax_Status_t st;
         Wefax_Status(&st);
         if ((uint8_t)st.line != s_img.last_pct || st.state != s_img.last_st) {
+            if (st.state == WEFAX_DONE && s_img.last_st != WEFAX_DONE && s_img.bmp_open) {
+                img_close_bmp(true);
+            }
             s_img.last_pct = (uint8_t)st.line;
             s_img.last_st = st.state;
             s_img.dirty_hdr = true;
+        }
+        if (st.image_id != s_img.last_image_id && st.line == 0u) {
+            if (s_img.bmp_open) {
+                img_close_bmp(true);
+            }
+            s_img.last_image_id = st.image_id;
+            s_img.clear_img = true;
         }
     }
 
@@ -596,10 +725,10 @@ static bool img_on_key(uint8_t key, bool hold)
     (void)hold;
     switch (key) {
     case BUTTON_F1_PRESSED: /* GUARDAR */
-        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "USB BMP listo");
-        s_img.dirty_hdr = true;
+        img_toggle_save_bmp();
         return true;
     case BUTTON_F2_PRESSED: /* Toggle SSTV / WEFAX */
+        img_close_bmp(false);
         s_img.is_wefax = !s_img.is_wefax;
         s_img.status_msg[0] = '\0';
         img_start_decoder();
@@ -1138,9 +1267,437 @@ const Screen TimesyncWizard_Screen = {
     .on_enc    = wiz_on_enc
 };
 
-/* ================================================================ Apps Launcher (2x4 grid) */
+/* ================================================================ Log / USB Screen */
 
-#define APP_COUNT 8
+static struct {
+    bool     active;
+    bool     dirty;
+    bool     last_usb;
+    uint8_t  last_jst;
+    uint8_t  last_pct;
+    uint8_t  confirm;     /* 0=none, 1=restore, 2=clear log */
+    uint16_t cached_cnt;
+    QsoRec   recent[3];
+    uint8_t  recent_n;
+    char     msg[40];
+} s_logui;
+
+static void logui_refresh_cache(void)
+{
+    s_logui.cached_cnt = Log_Count();
+    s_logui.recent_n = 0u;
+    if (!Log_Busy() && s_logui.cached_cnt > 0u) {
+        uint8_t want = (s_logui.cached_cnt < 3u) ? (uint8_t)s_logui.cached_cnt : 3u;
+        for (uint8_t i = 0u; i < want; i++) {
+            uint16_t idx = (uint16_t)(s_logui.cached_cnt - 1u - i);
+            if (Log_Get(idx, &s_logui.recent[s_logui.recent_n])) {
+                s_logui.recent_n++;
+            }
+        }
+    }
+}
+
+static const char* logui_err_text(UsbJobErr e)
+{
+    switch (e) {
+    case UJE_NO_STICK:  return "Sin pendrive USB";
+    case UJE_BUSY:      return "USB ocupado";
+    case UJE_FILE:      return "Error de fichero";
+    case UJE_IO:        return "Error E/S EEPROM";
+    case UJE_BAD_IMAGE: return "Copia CFG invalida";
+    case UJE_NO_EEPROM: return "EEPROM no soportada";
+    case UJE_ABORTED:   return "Cancelado";
+    default:            return "Error USB";
+    }
+}
+
+static void logui_draw_full(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    Gfx_Fill(0, 0, GFX_SCR_W, GFX_SCR_H, t->bg);
+    Gfx_Fill(0, 0, GFX_SCR_W, 19, t->panel);
+    Gfx_Text(6, 2, "LOG QSO / USB", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+
+    bool usb_ok = UsbDrive_IsReady();
+    const char* u_txt = usb_ok ? "USB OK" : "SIN USB";
+    int pw = Widget_PillWidth(u_txt, &Gfx_Font10);
+    Widget_PillState(GFX_SCR_W - pw - 4, 2, 14, u_txt, &Gfx_Font10,
+                     usb_ok ? WPILL_OK : WPILL_OFF, t->panel);
+
+    Gfx_RRectAA(6, 24, 308, 172, 5, t->panel, t->bg);
+
+    char line[56];
+    uint16_t cap = Log_Capacity();
+    if (cap == 0u) {
+        snprintf(line, sizeof(line), "Log EEPROM deshabilitado (sin 24LC)");
+    } else {
+        snprintf(line, sizeof(line), "QSOs en EEPROM: %u / %u",
+                 (unsigned)s_logui.cached_cnt, (unsigned)cap);
+    }
+    Gfx_TextFixedField(14, 32, 292, line, &Gfx_Font12, t->accent, t->panel, GFX_ALIGN_LEFT);
+
+    Gfx_HLine(14, 52, 292, t->panel_alt);
+    for (uint8_t i = 0u; i < 3u; i++) {
+        int ry = 58 + (int)i * 20;
+        if (i < s_logui.recent_n) {
+            const QsoRec* r = &s_logui.recent[i];
+            tsu_civil_t civ;
+            Tsu_MsToCivil((uint64_t)r->utc_s * 1000ULL, &civ);
+            const char* bname = Log_BandName(r->band);
+            const char* mname = Log_ModeName(r->mode);
+            snprintf(line, sizeof(line), "%02u:%02uZ  %-10.10s %-4s %-4s %+d",
+                     (unsigned)civ.hour, (unsigned)civ.min, r->call,
+                     bname ? bname : "?", mname ? mname : "?", (int)r->rst_sent);
+            Gfx_TextFixedField(14, ry, 292, line, &Gfx_Font10, t->text, t->panel, GFX_ALIGN_LEFT);
+        } else if (i == 0u) {
+            Gfx_TextFixedField(14, ry, 292, "(Sin QSOs recientes)",
+                               &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
+        }
+    }
+
+    UsbJobState jst = UsbJob_Status();
+    uint8_t pct = UsbJob_Percent();
+    Gfx_Fill(14, 130, 292, 12, t->panel_alt);
+    if (jst == UJ_RUNNING && pct > 0u) {
+        Gfx_Fill(14, 130, ((int)pct * 292) / 100, 12, t->accent);
+    } else if (jst == UJ_DONE) {
+        Gfx_Fill(14, 130, 292, 12, t->ok);
+    }
+
+    if (jst == UJ_RUNNING) {
+        const char* kstr = (UsbJob_Kind() == UJK_EXPORT) ? "Exp. ADIF"
+                         : ((UsbJob_Kind() == UJK_BACKUP) ? "Copia CFG" : "Rest. CFG");
+        snprintf(line, sizeof(line), "%s %u%%", kstr, (unsigned)pct);
+    } else if (s_logui.msg[0]) {
+        snprintf(line, sizeof(line), "%s", s_logui.msg);
+    } else {
+        snprintf(line, sizeof(line), "EXP.ADIF->LOG.ADI  CFG->CFGBAK.BIN");
+    }
+    Gfx_TextFixedField(14, 150, 292, line, &Gfx_Font12,
+                       (jst == UJ_ERROR) ? t->alert : t->text, t->panel, GFX_ALIGN_LEFT);
+
+    Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
+    Gfx_Text(6, 203, "F1:ADIF  F2:Copia  F3:Rest.(x2)  F4:Borrar(x2)",
+             &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+
+    static const char* const sk[WIDGET_SOFTKEY_COUNT] = {
+        "EXP. ADIF", "COPIA CFG", "REST. CFG", "BORRAR", "SALIR"
+    };
+    uint8_t mask = (s_logui.confirm == 1u) ? (1u << 2)
+                 : ((s_logui.confirm == 2u) ? (1u << 3) : 0u);
+    Widget_SoftKeys(sk, mask, &Gfx_Font10);
+    s_logui.dirty = false;
+}
+
+static void logui_enter(void)
+{
+    s_logui.active = true;
+    s_logui.confirm = 0u;
+    s_logui.msg[0] = '\0';
+    logui_refresh_cache();
+    s_logui.last_usb = UsbDrive_IsReady();
+    s_logui.last_jst = (uint8_t)UsbJob_Status();
+    s_logui.last_pct = UsbJob_Percent();
+    s_logui.dirty = true;
+}
+
+static void logui_exit(void)
+{
+    s_logui.active = false;
+}
+
+static void logui_update(void)
+{
+    if (!s_logui.active) { return; }
+    bool usb = UsbDrive_IsReady();
+    UsbJobState jst = UsbJob_Status();
+    uint8_t pct = UsbJob_Percent();
+    if (usb != s_logui.last_usb || (uint8_t)jst != s_logui.last_jst || pct != s_logui.last_pct) {
+        s_logui.last_usb = usb;
+        s_logui.last_jst = (uint8_t)jst;
+        s_logui.last_pct = pct;
+        if (jst == UJ_DONE) {
+            if (ConfigRestore_RebootRequired()) {
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "Restaurado! Reiniciando...");
+                logui_draw_full();
+                UiV2Radio_RebootNoSave();
+            }
+            if (UsbJob_Kind() == UJK_EXPORT) {
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "OK: %s", UsbJob_FileName());
+            } else {
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "Copia CFGBAK.BIN OK");
+            }
+            UsbJob_Reset();
+        } else if (jst == UJ_ERROR) {
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "%s", logui_err_text(UsbJob_Error()));
+            UsbJob_Reset();
+        }
+        s_logui.dirty = true;
+    }
+    if (s_logui.dirty) {
+        logui_draw_full();
+    }
+}
+
+static bool logui_on_key(uint8_t key, bool hold)
+{
+    (void)hold;
+    switch (key) {
+    case BUTTON_F1_PRESSED: /* EXP. ADIF */
+        s_logui.confirm = 0u;
+        if (!LogExport_Start()) {
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "%s", logui_err_text(UsbJob_Error()));
+            UsbJob_Reset();
+        }
+        s_logui.dirty = true;
+        return true;
+    case BUTTON_F2_PRESSED: /* COPIA CFG */
+        s_logui.confirm = 0u;
+        if (!ConfigBackup_Start()) {
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "%s", logui_err_text(UsbJob_Error()));
+            UsbJob_Reset();
+        }
+        s_logui.dirty = true;
+        return true;
+    case BUTTON_F3_PRESSED: /* REST. CFG */
+        if (UiV2Radio_IsTx()) {
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "Solo en RX!");
+            s_logui.confirm = 0u;
+        } else if (s_logui.confirm != 1u) {
+            s_logui.confirm = 1u;
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "Pulsa REST. CFG otra vez");
+        } else {
+            s_logui.confirm = 0u;
+            if (!ConfigRestore_Start()) {
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "%s", logui_err_text(UsbJob_Error()));
+                UsbJob_Reset();
+            }
+        }
+        s_logui.dirty = true;
+        return true;
+    case BUTTON_F4_PRESSED: /* BORRAR LOG */
+        if (UiV2Radio_IsTx()) {
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "Solo en RX!");
+            s_logui.confirm = 0u;
+        } else if (s_logui.confirm != 2u) {
+            s_logui.confirm = 2u;
+            snprintf(s_logui.msg, sizeof(s_logui.msg), "Pulsa BORRAR otra vez");
+        } else {
+            s_logui.confirm = 0u;
+            if (Log_Clear(LOG_CLEAR_TOKEN)) {
+                logui_refresh_cache();
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "Log borrado");
+            } else {
+                snprintf(s_logui.msg, sizeof(s_logui.msg), "Error al borrar");
+            }
+        }
+        s_logui.dirty = true;
+        return true;
+    case BUTTON_F5_PRESSED:
+        UiV2_ReturnToMain();
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool logui_on_touch(int x, int y, bool hold)
+{
+    int sk = softkey_hit(x, y);
+    if (sk >= 0) {
+        static const uint8_t kmap[5] = {
+            BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED
+        };
+        return logui_on_key(kmap[sk], hold);
+    }
+    return false;
+}
+
+const Screen LogUsb_Screen = {
+    .name      = "Log/USB",
+    .enter     = logui_enter,
+    .exit      = logui_exit,
+    .draw_full = logui_draw_full,
+    .update    = logui_update,
+    .on_key    = logui_on_key,
+    .on_enc    = NULL
+};
+
+/* ================================================================ Callsign / Locator Editor Screen */
+
+static struct {
+    bool          active;
+    bool          dirty;
+    bool          edit_grid;
+    uint8_t       cursor;
+    char          buf[12];
+    const Screen* return_to;
+} s_cgedit;
+
+static char cg_step_char(bool is_grid, uint8_t pos, char cur, int delta)
+{
+    static const char k_call_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ ";
+    const char* alpha = k_call_chars;
+    int len = (int)(sizeof(k_call_chars) - 1u);
+    if (is_grid) {
+        if (pos < 2u)      { alpha = "ABCDEFGHIJKLMNOPQR"; len = 18; }
+        else if (pos < 4u) { alpha = "0123456789"; len = 10; }
+        else               { alpha = "abcdefghijklmnopqrstuvwx"; len = 24; }
+    }
+    int idx = 0;
+    for (int i = 0; i < len; i++) {
+        if (alpha[i] == cur) { idx = i; break; }
+    }
+    idx = (idx + delta) % len;
+    if (idx < 0) { idx += len; }
+    return alpha[idx];
+}
+
+static void cg_draw_full(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    Gfx_Fill(0, 0, GFX_SCR_W, GFX_SCR_H, t->bg);
+    Gfx_Fill(0, 0, GFX_SCR_W, 19, t->panel);
+    Gfx_Text(6, 2, s_cgedit.edit_grid ? "EDITAR LOCATOR" : "EDITAR INDICATIVO",
+             &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+
+    Gfx_RRectAA(6, 28, 308, 152, 5, t->panel, t->bg);
+    Gfx_Text(16, 40, s_cgedit.edit_grid ? "Maidenhead (6 car., ej. IN83lh):"
+                                        : "Indicativo (max 10 car.):",
+             &Gfx_Font12, t->text_dim, t->panel, GFX_ALIGN_LEFT);
+
+    int max_len = s_cgedit.edit_grid ? 6 : 10;
+    int box_w = 24;
+    int gap = 4;
+    int start_x = 160 - (max_len * (box_w + gap) - gap) / 2;
+    for (int i = 0; i < max_len; i++) {
+        int bx = start_x + i * (box_w + gap);
+        bool sel = ((int)s_cgedit.cursor == i);
+        uint16_t bg = sel ? t->accent : t->panel_alt;
+        uint16_t fg = sel ? t->on_accent : t->text;
+        Gfx_RRectAA(bx, 76, box_w, 34, 4, bg, t->panel);
+        char ch[2] = { s_cgedit.buf[i] ? s_cgedit.buf[i] : ' ', '\0' };
+        Gfx_Text(bx + box_w / 2, 84, ch, &Gfx_Font16, fg, bg, GFX_ALIGN_CENTER);
+    }
+
+    Gfx_Text(160, 134, "ENC2: Mover cursor   ENC3: Cambiar caracter",
+             &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_CENTER);
+
+    const char* sk[WIDGET_SOFTKEY_COUNT] = { "GUARDAR", "CAR -", "CAR +", "DEFECTO", "SALIR" };
+    Widget_SoftKeys(sk, 0u, &Gfx_Font10);
+    s_cgedit.dirty = false;
+}
+
+static void cg_enter(void) { s_cgedit.active = true; s_cgedit.dirty = true; }
+static void cg_exit(void)  { s_cgedit.active = false; }
+static void cg_update(void){ if (s_cgedit.active && s_cgedit.dirty) { cg_draw_full(); } }
+
+static void cg_finish(bool save)
+{
+    if (save) {
+        int max_len = s_cgedit.edit_grid ? 6 : 10;
+        s_cgedit.buf[max_len] = '\0';
+        for (int i = max_len - 1; i >= 0; i--) {
+            if (s_cgedit.buf[i] == ' ' || s_cgedit.buf[i] == '\0') { s_cgedit.buf[i] = '\0'; }
+            else { break; }
+        }
+        if (s_cgedit.buf[0]) {
+            if (s_cgedit.edit_grid) { UiV2_SetCallGrid(NULL, s_cgedit.buf); }
+            else                    { UiV2_SetCallGrid(s_cgedit.buf, NULL); }
+            UiV2_SaveStationConfig();
+        }
+    }
+    const Screen* ret = s_cgedit.return_to ? s_cgedit.return_to : &MainScreen;
+    Screen_Switch(ret);
+}
+
+static bool cg_on_key(uint8_t key, bool hold)
+{
+    (void)hold;
+    switch (key) {
+    case BUTTON_F1_PRESSED: cg_finish(true); return true;
+    case BUTTON_F2_PRESSED:
+        s_cgedit.buf[s_cgedit.cursor] = cg_step_char(s_cgedit.edit_grid, s_cgedit.cursor,
+                                                     s_cgedit.buf[s_cgedit.cursor], -1);
+        s_cgedit.dirty = true;
+        return true;
+    case BUTTON_F3_PRESSED:
+        s_cgedit.buf[s_cgedit.cursor] = cg_step_char(s_cgedit.edit_grid, s_cgedit.cursor,
+                                                     s_cgedit.buf[s_cgedit.cursor], +1);
+        s_cgedit.dirty = true;
+        return true;
+    case BUTTON_F4_PRESSED:
+        snprintf(s_cgedit.buf, sizeof(s_cgedit.buf), "%s",
+                 s_cgedit.edit_grid ? EA2OY_DEFAULT_GRID : EA2OY_DEFAULT_CALL);
+        s_cgedit.cursor = 0u;
+        s_cgedit.dirty = true;
+        return true;
+    case BUTTON_F5_PRESSED:
+        cg_finish(false);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void cg_on_enc(uint8_t enc, int delta)
+{
+    if (delta == 0) { return; }
+    int max_len = s_cgedit.edit_grid ? 6 : 10;
+    if (enc == UIV2_ENC2 || enc == UIV2_ENCFREQ) {
+        int c = ((int)s_cgedit.cursor + delta) % max_len;
+        if (c < 0) { c += max_len; }
+        s_cgedit.cursor = (uint8_t)c;
+        if (s_cgedit.buf[s_cgedit.cursor] == '\0') {
+            s_cgedit.buf[s_cgedit.cursor] = s_cgedit.edit_grid
+                ? cg_step_char(true, s_cgedit.cursor, ' ', 0) : 'A';
+        }
+        s_cgedit.dirty = true;
+    } else if (enc == UIV2_ENC3) {
+        s_cgedit.buf[s_cgedit.cursor] = cg_step_char(s_cgedit.edit_grid, s_cgedit.cursor,
+                                                     s_cgedit.buf[s_cgedit.cursor], delta);
+        s_cgedit.dirty = true;
+    }
+}
+
+static bool cg_on_touch(int x, int y, bool hold)
+{
+    int sk = softkey_hit(x, y);
+    if (sk >= 0) {
+        static const uint8_t kmap[5] = {
+            BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED
+        };
+        return cg_on_key(kmap[sk], hold);
+    }
+    int max_len = s_cgedit.edit_grid ? 6 : 10;
+    int box_w = 24, gap = 4;
+    int start_x = 160 - (max_len * (box_w + gap) - gap) / 2;
+    if (y >= 72 && y <= 114) {
+        for (int i = 0; i < max_len; i++) {
+            int bx = start_x + i * (box_w + gap);
+            if (x >= bx && x < bx + box_w) {
+                s_cgedit.cursor = (uint8_t)i;
+                s_cgedit.dirty = true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+const Screen CallGridEditor_Screen = {
+    .name      = "Call/Grid",
+    .enter     = cg_enter,
+    .exit      = cg_exit,
+    .draw_full = cg_draw_full,
+    .update    = cg_update,
+    .on_key    = cg_on_key,
+    .on_enc    = cg_on_enc
+};
+
+/* ================================================================ Apps Launcher (3x3 grid) */
+
+#define APP_COUNT 9
 
 typedef struct {
     const char* title;
@@ -1157,6 +1714,7 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "PROPAG. FT8",  "10 Bandas",      "Escaner de propagacion FT8 multibanda" },
     { "SOL / BAT.",   "Efem. + Vbat",   "Orto, ocaso, grayline y alarma bat." },
     { "HORA UTC",     "Sync Reloj",     "Asistente UTC (SYNC / Manual / Radio)" },
+    { "LOG / USB",    "ADIF + CFG",     "Log EEPROM, export ADIF y copia USB" },
 };
 
 static struct {
@@ -1204,6 +1762,7 @@ static void apps_launch(int idx)
         (void)Overlay_Acquire(OVL_TOOLS, &ovl_bytes);
         uint32_t bmin = 0u, bmax = 0u, bc = 0u;
         UiV2Radio_GetBandBounds(&bmin, &bmax, &bc);
+        Tools_SwrSetT1TargetWatts(UiV2Radio_GetT1TargetWatts());
         Tools_SwrConfigureBand(bmin, bmax, bc);
         Screen_Switch(&SwrAnalyzerScreen);
         break;
@@ -1236,6 +1795,9 @@ static void apps_launch(int idx)
         Wizard_Open();
         Screen_Switch(&TimesyncWizard_Screen);
         break;
+    case 8:
+        Screen_Switch(&LogUsb_Screen);
+        break;
     default:
         break;
     }
@@ -1257,20 +1819,20 @@ static void apps_draw_full(void)
     snprintf(cnt, sizeof(cnt), "%d/%d", s_apps.selected + 1, APP_COUNT);
     Gfx_TextFixedField(262, 3, 52, cnt, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_RIGHT);
 
-    /* 2x4 tile grid (identical geometry to QuickMenu) */
+    /* 3x3 tile grid */
     for (int i = 0; i < APP_COUNT; i++) {
-        int col = i % 2;
-        int row = i / 2;
-        int tx  = 6 + col * (152 + 4);
-        int ty  = 22 + row * (42 + 3);
+        int col = i % 3;
+        int row = i / 3;
+        int tx  = 6 + col * 104;
+        int ty  = 22 + row * 59;
         bool sel = (i == s_apps.selected);
         uint16_t bg  = sel ? t->accent : t->panel;
         uint16_t tfg = sel ? t->on_accent : t->text;
         uint16_t sfg = sel ? t->on_accent : t->accent;
 
-        Gfx_RRectAA(tx, ty, 152, 42, 5, bg, t->bg);
-        Gfx_TextFixedField(tx + 8, ty + 5, 136, k_app_tiles[i].title, &Gfx_Font12, tfg, bg, GFX_ALIGN_LEFT);
-        Gfx_TextFixedField(tx + 8, ty + 23, 136, k_app_tiles[i].sub, &Gfx_Font10, sfg, bg, GFX_ALIGN_LEFT);
+        Gfx_RRectAA(tx, ty, 100, 55, 5, bg, t->bg);
+        Gfx_TextFixedField(tx + 6, ty + 8, 88, k_app_tiles[i].title, &Gfx_Font10, tfg, bg, GFX_ALIGN_LEFT);
+        Gfx_TextFixedField(tx + 6, ty + 30, 88, k_app_tiles[i].sub, &Gfx_Font10, sfg, bg, GFX_ALIGN_LEFT);
     }
 
     /* Footer */
@@ -1340,11 +1902,11 @@ static bool apps_on_touch(int x, int y, bool hold)
         return apps_on_key(kmap[sk], hold);
     }
     for (int i = 0; i < APP_COUNT; i++) {
-        int col = i % 2;
-        int row = i / 2;
-        int tx  = 6 + col * (152 + 4);
-        int ty  = 22 + row * (42 + 3);
-        if (x >= tx && x < tx + 152 && y >= ty && y < ty + 42) {
+        int col = i % 3;
+        int row = i / 3;
+        int tx  = 6 + col * 104;
+        int ty  = 22 + row * 59;
+        if (x >= tx && x < tx + 100 && y >= ty && y < ty + 55) {
             s_apps.selected = i;
             apps_launch(i); /* 1-tap access */
             return true;
@@ -1499,6 +2061,7 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
     case QM_OPT_THEME: {
         int th = (Gfx_GetTheme() + ((delta < 0) ? (GFX_THEME_COUNT - 1) : 1)) % GFX_THEME_COUNT;
         Gfx_SetTheme(th);
+        UiV2_SyncThemeFromTs((uint8_t)th);
         break;
     }
     case QM_OPT_TIME_SYNC:
@@ -1515,6 +2078,7 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
         break;
     case QM_OPT_FTX_AUTO:    FtxQso_CycleAutoMode(ScreenFtx_Qso()); break;
     case QM_OPT_FTX_PARITY:  ScreenFtx_State()->tx_parity ^= 1u; break;
+    case QM_OPT_SSTV_SAVE:   img_toggle_save_bmp(); Screen_Switch(&SstvWefax_Screen); break;
     case QM_OPT_DIGI_MODE:   UiV2Radio_AdjustDigiMode(delta); break;
     default: break;
     }
@@ -1549,6 +2113,10 @@ static void on_dtv_exit(void)
 static void swr_cb_set_freq(uint32_t hz)               { UiV2Radio_SetFreqHz(hz); }
 static void swr_cb_set_tx(bool on, float d)            { UiV2Radio_SetTxDrive(on ? 1u : 0u, d); }
 static bool swr_cb_read_coupler(float* fw, float* swr) { return UiV2Radio_ReadCoupler(fw, swr) != 0u; }
+static void swr_cb_t1_tune_start(uint32_t hz, uint8_t band_id)
+{
+    UiV2Radio_T1StartTune(hz, band_id);
+}
 static void swr_cb_exit(void)
 {
     Overlay_Release(OVL_TOOLS);
@@ -1559,7 +2127,7 @@ static const ToolsSwrCallbacks s_swr_cb = {
     .set_freq_hz     = swr_cb_set_freq,
     .set_tx_drive    = swr_cb_set_tx,
     .read_coupler    = swr_cb_read_coupler,
-    .on_t1_tune_start = NULL, /* P12-C wires Elecraft T1 KEY jack HAL here */
+    .on_t1_tune_start = swr_cb_t1_tune_start,
     .on_exit         = swr_cb_exit
 };
 
@@ -1584,16 +2152,107 @@ static const ToolsPropCallbacks s_prop_cb = {
     .on_exit      = prop_cb_exit
 };
 
+static void sb_cb_edit_loc(void)
+{
+    UiV2_OpenCallGridEditor(true, &SunBatteryScreen);
+}
+
 static void sb_cb_exit(void)
 {
+    UiV2_SyncBatAlarmFromTs();
     Overlay_Release(OVL_TOOLS);
     UiV2_ReturnToMain();
 }
 
 static const ToolsSunBatCallbacks s_sb_cb = {
-    .on_edit_locator = NULL,
+    .on_edit_locator = sb_cb_edit_loc,
     .on_exit         = sb_cb_exit
 };
+
+/* ================================================================ MainScreen Elecraft T1 Auto-Tune */
+
+static struct {
+    bool       active;
+    T1_Limiter lim;
+    uint32_t   last_us;
+    uint32_t   settled_ms;
+    uint8_t    prev_meter_mode;
+} s_main_t1;
+
+static void main_t1_stop(void)
+{
+    if (!s_main_t1.active) {
+        return;
+    }
+    UiV2Radio_SetTxDrive(0u, 0.0f);
+    T1_LimiterStop(&s_main_t1.lim);
+    MainScreen_State()->meter_mode = s_main_t1.prev_meter_mode;
+    s_main_t1.active = false;
+}
+
+static void main_t1_toggle(void)
+{
+    if (s_main_t1.active) {
+        main_t1_stop();
+        return;
+    }
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    if (!UiV2Radio_IsTxAllowed(snap.freq_hz)) {
+        return;
+    }
+    s_main_t1.prev_meter_mode = MainScreen_State()->meter_mode;
+    MainScreen_State()->meter_mode = MAINSCR_METER_PO_SWR;
+
+    uint8_t band_id = T1_BandFromFreqHz(snap.freq_hz);
+    UiV2Radio_T1StartTune(snap.freq_hz, band_id);
+
+    T1_LimiterCfg cfg;
+    T1_LimiterInitDefaults(&cfg);
+    cfg.target_watts = UiV2Radio_GetT1TargetWatts();
+    T1_LimiterStart(&s_main_t1.lim, &cfg);
+    s_main_t1.last_us    = UiV2Radio_NowUs();
+    s_main_t1.settled_ms = 0u;
+    s_main_t1.active     = true;
+    UiV2Radio_SetTxDrive(1u, s_main_t1.lim.drive);
+}
+
+static void main_t1_step(void)
+{
+    if (!s_main_t1.active) {
+        return;
+    }
+    if (Screen_Current() != &MainScreen) {
+        main_t1_stop();
+        return;
+    }
+    uint32_t now_us = UiV2Radio_NowUs();
+    uint32_t dt_ms  = (now_us - s_main_t1.last_us) / 1000u;
+    if (dt_ms < 15u) {
+        return;
+    }
+    if (dt_ms > 200u) { dt_ms = 20u; }
+    s_main_t1.last_us = now_us;
+
+    float fwd_w = 0.0f, swr = 1.0f;
+    if (!UiV2Radio_ReadCoupler(&fwd_w, &swr)) {
+        return;
+    }
+    float drive = T1_LimiterStep(&s_main_t1.lim, fwd_w, swr, dt_ms);
+    if (!T1_LimiterIsActive(&s_main_t1.lim)) {
+        main_t1_stop();
+        return;
+    }
+    UiV2Radio_SetTxDrive(1u, drive);
+    if (fwd_w >= 0.35f && swr <= 1.50f) {
+        s_main_t1.settled_ms += dt_ms;
+        if (s_main_t1.settled_ms >= 300u) {
+            main_t1_stop();
+        }
+    } else {
+        s_main_t1.settled_ms = 0u;
+    }
+}
 
 /* ================================================================ MainScreen Callbacks */
 
@@ -1612,7 +2271,8 @@ static void main_cb_softkey(int idx, bool hold)
         else      { UiV2Radio_ToggleVfoAB(); }
         break;
     case 3: /* F4: TUNE */
-        UiV2Radio_ToggleTune();
+        if (UiV2Radio_IsT1Enabled()) { main_t1_toggle(); }
+        else                         { UiV2Radio_ToggleTune(); }
         break;
     case 4: /* F5: short = MODO+, long = APPS */
         if (hold) { UiV2_OpenApps(); }
@@ -1873,7 +2533,10 @@ void UiV2_Init(void)
     Screen_SetTouchHandler(&SstvWefax_Screen, img_on_touch);
     Screen_SetTouchHandler(&WsprBeacon_Screen, wb_on_touch);
     Screen_SetTouchHandler(&TimesyncWizard_Screen, wiz_on_touch);
+    Screen_SetTouchHandler(&LogUsb_Screen, logui_on_touch);
+    Screen_SetTouchHandler(&CallGridEditor_Screen, cg_on_touch);
 
+    UiV2_LoadStationConfig();
     Screen_Switch(&MainScreen);
 }
 
@@ -1909,6 +2572,21 @@ void UiV2_OpenApps(void)
     Screen_Switch(&AppsLauncher_Screen);
 }
 
+void UiV2_OpenLogUsb(void)
+{
+    Screen_Switch(&LogUsb_Screen);
+}
+
+void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to)
+{
+    s_cgedit.edit_grid = edit_grid;
+    s_cgedit.cursor    = 0u;
+    s_cgedit.return_to = return_to ? return_to : &MainScreen;
+    memset(s_cgedit.buf, 0, sizeof(s_cgedit.buf));
+    snprintf(s_cgedit.buf, sizeof(s_cgedit.buf), "%s", edit_grid ? s_my_grid : s_my_call);
+    Screen_Switch(&CallGridEditor_Screen);
+}
+
 void UiV2_ReturnToMain(void)
 {
     Screen_Switch(&MainScreen);
@@ -1918,10 +2596,84 @@ void UiV2_SetCallGrid(const char* callsign, const char* grid)
 {
     if (callsign && callsign[0]) {
         snprintf(s_my_call, sizeof(s_my_call), "%s", callsign);
+        s_station_dirty = true;
     }
     if (grid && grid[0]) {
         snprintf(s_my_grid, sizeof(s_my_grid), "%s", grid);
+        Tools_SetLocator(s_my_grid);
+        s_station_dirty = true;
     }
+}
+
+const char* UiV2_GetCallsign(void) { return s_my_call; }
+const char* UiV2_GetGrid(void)     { return s_my_grid; }
+
+void UiV2_ResetCallGridDefault(bool reset_call, bool reset_grid)
+{
+    if (reset_call) {
+        snprintf(s_my_call, sizeof(s_my_call), "%s", EA2OY_DEFAULT_CALL);
+        s_station_dirty = true;
+    }
+    if (reset_grid) {
+        snprintf(s_my_grid, sizeof(s_my_grid), "%s", EA2OY_DEFAULT_GRID);
+        Tools_SetLocator(s_my_grid);
+        s_station_dirty = true;
+    }
+    UiV2_SaveStationConfig();
+}
+
+typedef struct {
+    char     magic[4];
+    char     call[12];
+    char     grid[8];
+    uint16_t crc16;
+} Ea2oyStationCfg;
+
+void UiV2_LoadStationConfig(void)
+{
+    Ea2oyStationCfg cfg;
+    if (LogStor_Size() >= 0x2000u && LogStor_Read(EA2OY_CFG_EEPROM_ADDR, &cfg, (uint16_t)sizeof(cfg))) {
+        if (memcmp(cfg.magic, "EOY1", 4) == 0) {
+            uint16_t c = Log_Crc16(0xFFFFu, &cfg, (uint32_t)(sizeof(cfg) - 2u));
+            if (c == cfg.crc16) {
+                cfg.call[sizeof(cfg.call) - 1u] = '\0';
+                cfg.grid[sizeof(cfg.grid) - 1u] = '\0';
+                if (cfg.call[0]) { snprintf(s_my_call, sizeof(s_my_call), "%s", cfg.call); }
+                if (cfg.grid[0]) { snprintf(s_my_grid, sizeof(s_my_grid), "%s", cfg.grid); }
+            }
+        }
+    }
+    s_station_dirty = false;
+    Tools_SetLocator(s_my_grid);
+    Tools_BatterySetAlarmMv(UiV2Radio_GetBatAlarmMv());
+    Tools_SwrSetT1TargetWatts(UiV2Radio_GetT1TargetWatts());
+    Gfx_SetTheme((int)UiV2Radio_GetUiTheme());
+}
+
+void UiV2_SaveStationConfig(void)
+{
+    if (!s_station_dirty || UiV2Radio_IsTx() || LogStor_Size() < 0x2000u) {
+        return;
+    }
+    Ea2oyStationCfg cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    memcpy(cfg.magic, "EOY1", 4);
+    snprintf(cfg.call, sizeof(cfg.call), "%s", s_my_call);
+    snprintf(cfg.grid, sizeof(cfg.grid), "%s", s_my_grid);
+    cfg.crc16 = Log_Crc16(0xFFFFu, &cfg, (uint32_t)(sizeof(cfg) - 2u));
+    if (LogStor_Write(EA2OY_CFG_EEPROM_ADDR, &cfg, (uint16_t)sizeof(cfg))) {
+        s_station_dirty = false;
+    }
+}
+
+void UiV2_SyncThemeFromTs(uint8_t theme_idx)
+{
+    UiV2Radio_SetUiTheme(theme_idx);
+}
+
+void UiV2_SyncBatAlarmFromTs(void)
+{
+    UiV2Radio_SetBatAlarmMv(Tools_SunBatState()->alarm_mv);
 }
 
 void UiV2_Update(void)
@@ -1944,6 +2696,7 @@ void UiV2_Update(void)
 
     const Screen* cs = Screen_Current();
     if (cs == &MainScreen) {
+        main_t1_step();
         sync_main_state(&snap, utc_ms);
     } else if (cs == &FtxScreen) {
         drive_ftx_slot_and_step(true, false, 0u, &snap, utc_ms);

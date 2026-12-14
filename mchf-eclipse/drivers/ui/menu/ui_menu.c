@@ -107,6 +107,16 @@ void float2fixedstr(char* buf, int maxchar, float32_t f, uint16_t digitsBefore, 
 
 // CW generation
 #include "cw_gen.h"
+#include "ui_v2_app.h"
+#include "ui_v2_radio.h"
+#include "gfx_theme.h"
+#include "menu_v2.h"
+#include "tools_screens.h"
+#include "qso_log.h"
+#include "log_usb.h"
+#ifdef bool
+#undef bool
+#endif
 
 
 // returns true if the value was changed in its value!
@@ -4402,6 +4412,178 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         case MENU_DEBUG_SMOOTH_DYN_TUNE:
             var_change = UiDriverMenuItemChangeEnableOnOffFlag(var, mode, &ts.expflags1,0,options,&clr, EXPFLAGS1_SMOOTH_DYNAMIC_TUNE);
             clr = White;
+            break;
+
+        case MENU_EA2OY_CALLSIGN:
+            if (mode == MENU_PROCESS_VALUE_SETDEFAULT)
+            {
+                UiV2_ResetCallGridDefault(1, 0);
+                clr = Green;
+            }
+            else if (mode == MENU_PROCESS_VALUE_CHANGE && var != 0)
+            {
+                UiV2_OpenCallGridEditor(0, &MenuV2_Screen);
+            }
+            snprintf(options, 32, "%s", UiV2_GetCallsign());
+            break;
+
+        case MENU_EA2OY_GRID:
+            if (mode == MENU_PROCESS_VALUE_SETDEFAULT)
+            {
+                UiV2_ResetCallGridDefault(0, 1);
+                clr = Green;
+            }
+            else if (mode == MENU_PROCESS_VALUE_CHANGE && var != 0)
+            {
+                UiV2_OpenCallGridEditor(1, &MenuV2_Screen);
+            }
+            snprintf(options, 32, "%s", UiV2_GetGrid());
+            break;
+
+        case MENU_EA2OY_KEY_JACK:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_key_jack, 0, 1, 0, 1);
+            if (var_change)
+            {
+                UiV2Radio_ApplyKeyJackMode();
+            }
+            txt_ptr = (ts.ea2oy_key_jack != 0u) ? "Elecraft T1" : "Manip. CW";
+            clr = (ts.ea2oy_key_jack != 0u) ? Green : White;
+            break;
+
+        case MENU_EA2OY_T1_WATTS:
+        {
+            static const char* const wnames[4] = { "0.5 W", "1.0 W", "1.5 W", "2.0 W" };
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_watts, 0, 3, 1, 1);
+            if (var_change)
+            {
+                Tools_SwrSetT1TargetWatts(UiV2Radio_GetT1TargetWatts());
+            }
+            uint8_t idx = (ts.ea2oy_t1_watts <= 3u) ? ts.ea2oy_t1_watts : 1u;
+            txt_ptr = wnames[idx];
+            break;
+        }
+
+        case MENU_EA2OY_THEME:
+        {
+            static const char* const tnames[3] = { "Oscuro", "Alto Contr.", "Noct. Rojo" };
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_ui_theme, 0, 2, 0, 1);
+            if (var_change)
+            {
+                Gfx_SetTheme((int)ts.ea2oy_ui_theme);
+                MenuV2_Invalidate();
+            }
+            uint8_t idx = (ts.ea2oy_ui_theme <= 2u) ? ts.ea2oy_ui_theme : 0u;
+            txt_ptr = tnames[idx];
+            break;
+        }
+
+        case MENU_EA2OY_BAT_ALARM:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_bat_alarm, 0, 21, 6, 1);
+            if (var_change)
+            {
+                Tools_BatterySetAlarmMv(UiV2Radio_GetBatAlarmMv());
+            }
+            if (ts.ea2oy_bat_alarm == 0u)
+            {
+                txt_ptr = "Off";
+            }
+            else
+            {
+                uint16_t mv = UiV2Radio_GetBatAlarmMv();
+                snprintf(options, 32, "%u.%uV", (unsigned)(mv / 1000u), (unsigned)((mv % 1000u) / 100u));
+            }
+            break;
+
+        case MENU_EA2OY_LOG_USB:
+            if (mode == MENU_PROCESS_VALUE_CHANGE && var != 0)
+            {
+                UiV2_OpenLogUsb();
+            }
+            snprintf(options, 32, "%u QSOs", (unsigned)Log_Count());
+            clr = UsbDrive_IsReady() ? Green : White;
+            break;
+
+        case MENU_EA2OY_LOG_EXPORT:
+            if (mode == MENU_PROCESS_VALUE_CHANGE && var > 0)
+            {
+                if (!LogExport_Start())
+                {
+                    clr = Red;
+                }
+            }
+            if (UsbJob_Status() == UJ_RUNNING && UsbJob_Kind() == UJK_EXPORT)
+            {
+                snprintf(options, 32, "%u%%", (unsigned)UsbJob_Percent());
+                clr = Yellow;
+            }
+            else if (!UsbDrive_IsReady())
+            {
+                txt_ptr = "Sin USB";
+                clr = Grey;
+            }
+            else
+            {
+                txt_ptr = (UsbJob_Status() == UJ_DONE && UsbJob_Kind() == UJK_EXPORT) ? "OK" : "Iniciar>";
+                clr = Green;
+            }
+            break;
+
+        case MENU_EA2OY_CFG_BACKUP:
+            if (mode == MENU_PROCESS_VALUE_CHANGE && var > 0)
+            {
+                if (!ConfigBackup_Start())
+                {
+                    clr = Red;
+                }
+            }
+            if (UsbJob_Status() == UJ_RUNNING && UsbJob_Kind() == UJK_BACKUP)
+            {
+                snprintf(options, 32, "%u%%", (unsigned)UsbJob_Percent());
+                clr = Yellow;
+            }
+            else if (!UsbDrive_IsReady())
+            {
+                txt_ptr = "Sin USB";
+                clr = Grey;
+            }
+            else
+            {
+                txt_ptr = (UsbJob_Status() == UJ_DONE && UsbJob_Kind() == UJK_BACKUP) ? "OK" : "Iniciar>";
+                clr = Green;
+            }
+            break;
+
+        case MENU_EA2OY_CFG_RESTORE:
+            if (ts.txrx_mode != TRX_MODE_RX)
+            {
+                txt_ptr = "Solo RX";
+                clr = Red;
+            }
+            else
+            {
+                if (mode == MENU_PROCESS_VALUE_CHANGE && var > 0)
+                {
+                    if (!ConfigRestore_Start())
+                    {
+                        clr = Red;
+                    }
+                }
+                if (UsbJob_Status() == UJ_RUNNING && UsbJob_Kind() == UJK_RESTORE)
+                {
+                    snprintf(options, 32, "%u%%", (unsigned)UsbJob_Percent());
+                    clr = Yellow;
+                }
+                else if (!UsbDrive_IsReady())
+                {
+                    txt_ptr = "Sin USB";
+                    clr = Grey;
+                }
+                else
+                {
+                    txt_ptr = "Restaurar>";
+                    clr = Orange;
+                }
+            }
             break;
 
     default:                        // Move to this location if we get to the bottom of the table!

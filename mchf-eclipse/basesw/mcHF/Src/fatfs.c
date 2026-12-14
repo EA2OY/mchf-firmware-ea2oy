@@ -42,6 +42,8 @@
   */
 
 #include "fatfs.h"
+#include "log_usb.h"
+#include "timesync.h"
 
 uint8_t retUSBH;    /* Return value for USBH */
 char USBH_Path[4];  /* USBH logical drive path */
@@ -68,7 +70,7 @@ void MX_FATFS_Init(void)
 DWORD get_fattime(void)
 {
   /* USER CODE BEGIN get_fattime */
-  return 0;
+  return Ea2oy_GetFatTime((uint32_t)(Timesync_NowMs() / 1000u));
   /* USER CODE END get_fattime */  
 }
 

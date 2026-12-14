@@ -13,6 +13,7 @@
 #include "ui_configuration.h"
 #include "ui_menu.h"
 #include "ui_menu_internal.h"
+#include "elecraft_t1.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -560,4 +561,168 @@ void UiV2Radio_PowerString(uint8_t power_level, char* out, int cap)
 void UiV2Radio_InitMenuV2(void (*on_exit)(void*))
 {
     UiMenu_InitMenuV2(on_exit);
+}
+
+/* ================================================================ Elecraft T1 KEY Jack HAL & Config Helpers */
+
+static T1_Ctrl s_t1;
+static bool    s_t1_inited;
+static uint8_t s_t1_last_band = 0xFFu;
+
+static void t1_hal_data_set_dir(bool output)
+{
+    GPIO_InitTypeDef g;
+    memset(&g, 0, sizeof(g));
+    g.Pin   = PADDLE_DIT;
+    g.Pull  = GPIO_PULLUP;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    g.Mode  = output ? GPIO_MODE_OUTPUT_OD : GPIO_MODE_INPUT;
+    HAL_GPIO_Init(PADDLE_DIT_PIO, &g);
+}
+
+static void t1_hal_data_write(bool high)
+{
+    HAL_GPIO_WritePin(PADDLE_DIT_PIO, PADDLE_DIT, high ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+static bool t1_hal_data_read(void)
+{
+    return HAL_GPIO_ReadPin(PADDLE_DIT_PIO, PADDLE_DIT) == GPIO_PIN_SET;
+}
+
+static void t1_hal_tune_write(bool active)
+{
+    GPIO_InitTypeDef g;
+    memset(&g, 0, sizeof(g));
+    g.Pin   = PADDLE_DAH;
+    g.Pull  = GPIO_PULLUP;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    if (active) {
+        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_RESET);
+        g.Mode = GPIO_MODE_OUTPUT_OD;
+        HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
+        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_RESET);
+    } else {
+        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
+        g.Mode = GPIO_MODE_INPUT;
+        HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
+    }
+}
+
+static const T1_Hal s_t1_hal = {
+    .data_set_dir = t1_hal_data_set_dir,
+    .data_write   = t1_hal_data_write,
+    .data_read    = t1_hal_data_read,
+    .tune_write   = t1_hal_tune_write,
+    .now_us       = UiV2Radio_NowUs
+};
+
+void UiV2Radio_ApplyKeyJackMode(void)
+{
+    if (ts.ea2oy_key_jack != 0u) {
+        ts.paddles_active = false;
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+        T1_Init(&s_t1, &s_t1_hal);
+        s_t1_inited = true;
+        uint8_t b = T1_BandFromFreqHz(df.tune_new);
+        s_t1_last_band = b;
+        T1_SetBand(&s_t1, b, true);
+    } else {
+        s_t1_inited = false;
+        s_t1_last_band = 0xFFu;
+        GPIO_InitTypeDef g;
+        memset(&g, 0, sizeof(g));
+        g.Pin  = PADDLE_DAH | PADDLE_DIT;
+        g.Mode = GPIO_MODE_IT_FALLING;
+        g.Pull = GPIO_PULLUP;
+        HAL_GPIO_Init(GPIOE, &g);
+        ts.paddles_active = true;
+    }
+}
+
+void UiV2Radio_T1Poll(void)
+{
+    if (ts.ea2oy_key_jack == 0u) {
+        return;
+    }
+    if (!s_t1_inited) {
+        UiV2Radio_ApplyKeyJackMode();
+        return;
+    }
+    if (ts.paddles_active) {
+        ts.paddles_active = false;
+    }
+    uint8_t b = T1_BandFromFreqHz(df.tune_new);
+    if (b != s_t1_last_band) {
+        s_t1_last_band = b;
+        T1_SetBand(&s_t1, b, true);
+    }
+    T1_Poll(&s_t1);
+}
+
+void UiV2Radio_T1StartTune(uint32_t freq_hz, uint8_t band_id)
+{
+    if (ts.ea2oy_key_jack == 0u) {
+        return;
+    }
+    if (!s_t1_inited) {
+        UiV2Radio_ApplyKeyJackMode();
+    }
+    uint8_t b = (band_id >= T1_BAND_160M && band_id <= T1_BAND_BYPASS)
+                ? band_id : T1_BandFromFreqHz(freq_hz);
+    s_t1_last_band = b;
+    T1_SendBandBlocking(&s_t1, b);
+    T1_TriggerTune(&s_t1, T1_TUNE_PULSE_MS);
+}
+
+uint8_t UiV2Radio_IsT1Enabled(void)
+{
+    return (ts.ea2oy_key_jack != 0u) ? 1u : 0u;
+}
+
+float UiV2Radio_GetT1TargetWatts(void)
+{
+    static const float k_watts[4] = { 0.5f, 1.0f, 1.5f, 2.0f };
+    uint8_t idx = ts.ea2oy_t1_watts;
+    if (idx > 3u) { idx = 1u; }
+    return k_watts[idx];
+}
+
+uint16_t UiV2Radio_GetBatAlarmMv(void)
+{
+    if (ts.ea2oy_bat_alarm == 0u) {
+        return 0u;
+    }
+    uint8_t idx = ts.ea2oy_bat_alarm;
+    if (idx > 21u) { idx = 6u; }
+    return (uint16_t)(10400u + (uint16_t)idx * 100u);
+}
+
+void UiV2Radio_SetBatAlarmMv(uint16_t alarm_mv)
+{
+    if (alarm_mv == 0u) {
+        ts.ea2oy_bat_alarm = 0u;
+    } else if (alarm_mv <= 10500u) {
+        ts.ea2oy_bat_alarm = 1u;
+    } else if (alarm_mv >= 12500u) {
+        ts.ea2oy_bat_alarm = 21u;
+    } else {
+        ts.ea2oy_bat_alarm = (uint8_t)((alarm_mv - 10400u + 50u) / 100u);
+    }
+}
+
+uint8_t UiV2Radio_GetUiTheme(void)
+{
+    return (ts.ea2oy_ui_theme <= 2u) ? ts.ea2oy_ui_theme : 0u;
+}
+
+void UiV2Radio_SetUiTheme(uint8_t theme_idx)
+{
+    ts.ea2oy_ui_theme = (theme_idx <= 2u) ? theme_idx : 0u;
+}
+
+void UiV2Radio_RebootNoSave(void)
+{
+    Board_Reboot();
 }
