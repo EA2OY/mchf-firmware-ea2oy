@@ -153,16 +153,23 @@ bool T1_DataEdgeIsr(T1_Ctrl* t1)
         return false;
     }
     uint32_t now = t1->hal.cycles();
+    t1->edges++;
     if (t1->hal.data_read()) {
+        if (t1->have_fall) {
+            t1->last_low_us = (uint32_t)(now - t1->fall_cyc) / t1->hal.cyc_per_us;
+        }
         t1->rise_cyc = now;
         t1->req_high = true;
         return false;
     }
+    t1->fall_cyc  = now;
+    t1->have_fall = true;
     if (!t1->req_high) {
         return false;
     }
     t1->req_high = false;
     uint32_t width_us = (uint32_t)(now - t1->rise_cyc) / t1->hal.cyc_per_us;
+    t1->last_high_us = width_us;
     if (width_us < T1_REQ_MIN_US || width_us > T1_REQ_MAX_US) {
         t1->bad_pulses++;
         return false;
@@ -174,6 +181,7 @@ bool T1_DataEdgeIsr(T1_Ctrl* t1)
         t1->override_band = 0xFFu;
     }
     send_band(t1, now, band);
+    t1->have_fall = false;               /* our own bit train is not a T1 low period */
     t1->last_sent = band;
     t1->frames_sent++;
     return true;

@@ -4467,8 +4467,8 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
         }
 
         case MENU_T1_FOLLOW:
-            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_follow, 0, 1, 1, 1);
-            txt_ptr = ts.ea2oy_t1_follow ? "Si" : "No";
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_follow, 0, 2, 1, 1);
+            txt_ptr = ts.ea2oy_t1_follow == 0u ? "No" : ts.ea2oy_t1_follow == 1u ? "Toque" : "Pulsado";
             break;
 
         case MENU_T1_SEND_BAND:
@@ -4492,6 +4492,24 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             case 3:  txt_ptr = "Sin respuesta"; clr = Red; break;
             default: txt_ptr = "Pulsar"; break;
             }
+            break;
+        }
+
+        case MENU_T1_LINE:
+        {
+            uint8_t dh = 0, th = 0;
+            uint32_t ed = 0;
+            UiV2Radio_T1GetLine(&dh, &th, &ed, NULL, NULL);
+            if (ts.ea2oy_key_jack == 0u) { txt_ptr = "Jack en CW"; clr = Grey; break; }
+            snprintf(options, 32, "D:%c T:%c %lu", dh ? 'A' : 'B', th ? 'A' : 'B', (unsigned long)ed);
+            break;
+        }
+
+        case MENU_T1_PULSE:
+        {
+            uint32_t hi = 0, lo = 0;
+            UiV2Radio_T1GetLine(NULL, NULL, NULL, &hi, &lo);
+            snprintf(options, 32, "A%lu B%lu", (unsigned long)((hi + 500u) / 1000u), (unsigned long)((lo + 500u) / 1000u));
             break;
         }
 

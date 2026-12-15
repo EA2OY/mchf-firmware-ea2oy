@@ -237,6 +237,18 @@ void Dbg_WatchLine(void)
 
 /* ================================================================ session / system */
 static int c_help(DbgCall* c);
+static int c_t1(DbgCall* c)
+{
+    (void)c;
+    uint8_t dh = 0, th = 0, band = 0;
+    uint32_t ed = 0, hi = 0, lo = 0, req = 0, ans = 0, bad = 0;
+    UiV2Radio_T1GetLine(&dh, &th, &ed, &hi, &lo);
+    UiV2Radio_T1GetStats(&req, &ans, &bad, &band);
+    Dbg_Printf("t1 jack=%u follow=%u data=%u tune=%u edges=%lu last_high_us=%lu last_low_us=%lu req=%lu ans=%lu bad=%lu last_band=%u\n",
+               ts.ea2oy_key_jack, ts.ea2oy_t1_follow, dh, th, (unsigned long)ed, (unsigned long)hi, (unsigned long)lo,
+               (unsigned long)req, (unsigned long)ans, (unsigned long)bad, band);
+    return DBG_DONE;
+}
 static int c_hello(DbgCall* c)
 {
     (void)c;
@@ -1168,6 +1180,7 @@ static int c_lcd_redraw(DbgCall* c) { (void)c; const Screen* s = Screen_Current(
 #define D DBG_PERM_DANGER
 static const DbgCmd k_cmds[] = {
     { "hello", R, c_hello, "", "version, protocolo, permisos" },
+    { "t1", R, c_t1, "", "Elecraft T1: niveles de DATA/TUNE, flancos, ultimo pulso, peticiones (solo lectura)" },
     { "help", R, c_help, "[comando]", "esta ayuda" },
     { "exit", R, c_exit, "", "cerrar la sesion (vuelve el CAT)" },
     { "unlock", R, c_unlock, "control|danger", "subir permisos de la sesion" },

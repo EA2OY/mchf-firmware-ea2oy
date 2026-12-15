@@ -531,10 +531,12 @@ const MenuDescriptor t1Group[] =
 {
     { MENU_T1, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Elecraft T1: el jack KEY controla el acoplador (punta = DATA, anillo = TUNE, cable estereo TRS). Ponlo ANTES de enchufar el cable: en modo manipulador el T1 podria parecer una tecla pulsada") },
     { MENU_T1, MENU_ITEM, MENU_EA2OY_T1_WATTS, NULL, "Potencia TUNE", UiMenuDesc("Potencia de la portadora al sintonizar con F4 (0.5 a 2.0 W, regulada en lazo cerrado)") },
-    { MENU_T1, MENU_ITEM, MENU_T1_FOLLOW, NULL, "Seguir banda", UiMenuDesc("Si: al cambiar de banda la radio despierta al T1 (pulso corto, sin transmitir) y le envia la banda; el T1 carga el ajuste que guardo para esa banda") },
-    { MENU_T1, MENU_ITEM, MENU_T1_SEND_BAND, NULL, "Enviar banda", UiMenuDesc("Despierta al T1 y le envia la banda actual, sin transmitir. Sirve para probar el cable: con INFO en el T1, B1..B11 indica la banda recibida") },
+    { MENU_T1, MENU_ITEM, MENU_T1_FOLLOW, NULL, "Seguir banda", UiMenuDesc("Al cambiar de banda la radio despierta al T1 sin transmitir y le envia la banda; el T1 carga el ajuste que guardo para esa banda. Toque = pulso de 0,3 s (modo potencia). Pulsado = 0,6 s (modo sintonia: el T1 espera RF 3 s y se apaga)") },
+    { MENU_T1, MENU_ITEM, MENU_T1_SEND_BAND, NULL, "Enviar banda", UiMenuDesc("Mantiene TUNE 0,6 s (el T1 se enciende con el LED verde) y contesta a su peticion con la banda actual. La radio no transmite. Con INFO en el T1, B1..B11 indica la banda recibida") },
     { MENU_T1, MENU_ITEM, MENU_T1_BYPASS, NULL, "Bypass T1", UiMenuDesc("Despierta al T1 y le envia el codigo 12 (L y C a cero): queda en bypass hasta el siguiente envio de banda") },
     { MENU_T1, MENU_ITEM, MENU_T1_STATUS, NULL, "Respuestas", UiMenuDesc("Peticiones del T1 contestadas y ultima banda enviada. 0 = el T1 no ha pedido nunca la banda (revisar cable o modo del jack)") },
+    { MENU_T1, MENU_ITEM, MENU_T1_LINE, NULL, "Linea DATA/TUNE", UiMenuDesc("Nivel actual de DATA (punta) y TUNE (anillo), A = alto, B = bajo, y cuantos cambios ha tenido DATA. Si DATA no cambia nunca al encender el T1, su peticion no llega") },
+    { MENU_T1, MENU_ITEM, MENU_T1_PULSE, NULL, "Ultimo pulso DATA", UiMenuDesc("Duracion del ultimo nivel alto y del ultimo bajo vistos en DATA, en ms. La peticion del T1 es un alto de unos 50 ms") },
     { MENU_T1, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
 };
 

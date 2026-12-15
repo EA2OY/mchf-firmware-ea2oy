@@ -40,7 +40,7 @@ enum {
 #define T1_BIT0_HIGH_US      1500u
 #define T1_BIT_LOW_US        1500u
 #define T1_TUNE_PULSE_MS     600u     /* hold: auto-tune */
-#define T1_WAKE_PULSE_MS     200u     /* tap: wake up only (asks for band data, no tune) */
+#define T1_WAKE_PULSE_MS     300u     /* tap: wake up only (power display mode, no tune) */
 #define T1_CARRIER_DELAY_MS  (T1_TUNE_PULSE_MS + 300u)  /* key the carrier after the TUNE hold */
 #define T1_SETTLED_MS        2000u    /* stop after SWR <= 1.5 stayed stable this long (manual p. 8) */
 
@@ -69,6 +69,12 @@ typedef struct T1_Ctrl {
     volatile uint32_t bad_pulses;
     volatile uint8_t  last_sent;
     volatile uint32_t last_answer_ms; /* caller time stamp of the last answer (0 = never) */
+    /* line diagnostics (whatever the T1 does on DATA, valid request or not) */
+    volatile uint32_t edges;
+    volatile uint32_t fall_cyc;
+    volatile bool     have_fall;
+    volatile uint32_t last_high_us;   /* width of the last high period seen */
+    volatile uint32_t last_low_us;    /* width of the last low period seen (between two highs) */
 } T1_Ctrl;
 
 /* Map RF frequency in Hz to the T1 band ID (1..11, or T1_BAND_NONE outside the bands). */

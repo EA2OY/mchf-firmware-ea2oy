@@ -1164,7 +1164,7 @@ void UiV2Radio_T1Poll(void)
     if (s_t1_wake_pending && (uint32_t)(HAL_GetTick() - s_t1_band_change_ms) >= T1_FOLLOW_DELAY_MS &&
         ts.txrx_mode == TRX_MODE_RX && !T1_TuneActive(&s_t1)) {
         s_t1_wake_pending = false;
-        T1_TriggerTune(&s_t1, T1_WAKE_PULSE_MS);
+        T1_TriggerTune(&s_t1, (ts.ea2oy_t1_follow >= 2u) ? T1_TUNE_PULSE_MS : T1_WAKE_PULSE_MS);
     }
     T1_Poll(&s_t1);
 }
@@ -1205,7 +1205,10 @@ uint8_t UiV2Radio_T1SendBand(uint8_t bypass)
         T1_SetOneShotBand(&s_t1, T1_BAND_BYPASS);
     }
     s_t1_wake_pending = false;
-    T1_TriggerTune(&s_t1, T1_WAKE_PULSE_MS);
+    /* Full ~0.6 s hold: the manual only promises the band request after activation by the TUNE
+     * signal held about 1/2 s. The T1 then waits about 3 s for RF and switches itself off; the radio
+     * does not transmit. */
+    T1_TriggerTune(&s_t1, T1_TUNE_PULSE_MS);
     uint32_t now = HAL_GetTick();
     s_t1_action_ms = now ? now : 1u;
     return 1u;
@@ -1242,6 +1245,16 @@ void UiV2Radio_T1GetStats(uint32_t* requests, uint32_t* answers, uint32_t* bad, 
     if (answers)   { *answers   = s_t1.frames_sent; }
     if (bad)       { *bad       = s_t1.bad_pulses; }
     if (last_band) { *last_band = s_t1.last_sent; }
+}
+
+/* Live line diagnostics for the menu and the debug command */
+void UiV2Radio_T1GetLine(uint8_t* data_hi, uint8_t* tune_hi, uint32_t* edges, uint32_t* hi_us, uint32_t* lo_us)
+{
+    if (data_hi) { *data_hi = (PADDLE_DIT_PIO->IDR & PADDLE_DIT) ? 1u : 0u; }
+    if (tune_hi) { *tune_hi = (PADDLE_DAH_PIO->IDR & PADDLE_DAH) ? 1u : 0u; }
+    if (edges)   { *edges = s_t1.edges; }
+    if (hi_us)   { *hi_us = s_t1.last_high_us; }
+    if (lo_us)   { *lo_us = s_t1.last_low_us; }
 }
 
 const char* UiV2Radio_T1BandName(uint8_t band_id)

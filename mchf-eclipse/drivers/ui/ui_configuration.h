@@ -619,7 +619,7 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_EA2OY_SCOPE_CLEAN                    436     // 0=Off, 1=Auto, 2=Calibrated
 #define EEPROM_EA2OY_IQ96                           437     // 0=48 kHz, 1=96 kHz (boot)
 #define EEPROM_EA2OY_SCOPE_CENTER                   438     // 1=centred scope, 0=full width
-#define EEPROM_EA2OY_T1_FOLLOW                      439     // 1=wake Elecraft T1 on band change
+#define EEPROM_EA2OY_T1_FOLLOW                      439     // 0=off, 1=wake T1 on band change with a tap, 2=with a 0.6 s hold
 #define EEPROM_FIRST_UNUSED                         440		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)

@@ -196,6 +196,7 @@ uint8_t UiV2Radio_T1SendBand(uint8_t bypass);
 uint8_t UiV2Radio_T1ActionState(uint8_t* band_out);
 void    UiV2Radio_T1GetStats(uint32_t* requests, uint32_t* answers, uint32_t* bad, uint8_t* last_band);
 const char* UiV2Radio_T1BandName(uint8_t band_id);
+void    UiV2Radio_T1GetLine(uint8_t* data_hi, uint8_t* tune_hi, uint32_t* edges, uint32_t* hi_us, uint32_t* lo_us);
 float   UiV2Radio_GetT1TargetWatts(void);
 uint16_t UiV2Radio_GetBatAlarmMv(void);
 void    UiV2Radio_SetBatAlarmMv(uint16_t alarm_mv);
