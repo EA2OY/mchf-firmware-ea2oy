@@ -51,6 +51,8 @@ typedef struct ToolsSwrState {
     float        last_swr;
     uint32_t     point_elapsed_ms;
     uint32_t     tune_settled_ms;
+    uint32_t     t1_wait_ms;        /* T1 tune: time since the TUNE pulse started */
+    bool         t1_keyed;          /* T1 tune: carrier keyed (after the TUNE hold) */
     uint8_t      t1_band_id;
     T1_Limiter   limiter;
 } ToolsSwrState;

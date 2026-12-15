@@ -41,6 +41,8 @@ enum {
 #define T1_BIT_LOW_US        1500u
 #define T1_TUNE_PULSE_MS     600u     /* hold: auto-tune */
 #define T1_WAKE_PULSE_MS     200u     /* tap: wake up only (asks for band data, no tune) */
+#define T1_CARRIER_DELAY_MS  (T1_TUNE_PULSE_MS + 300u)  /* key the carrier after the TUNE hold */
+#define T1_SETTLED_MS        2000u    /* stop after SWR <= 1.5 stayed stable this long (manual p. 8) */
 
 typedef struct T1_Hal {
     void     (*data_drive)(bool drive);    /* true: drive DATA (output), false: listen (input) */
@@ -136,6 +138,8 @@ typedef struct T1_Limiter {
 typedef T1_Limiter T1_TuneLimiter;
 
 void  T1_LimiterInitDefaults(T1_LimiterCfg* cfg);
+/* Settings for a T1 auto-tune carrier: 10 s timeout (first tune ~5 s), 1.5 s SWR transients. */
+void  T1_LimiterInitTuneCfg(T1_LimiterCfg* cfg, float target_watts);
 void  T1_LimiterStart(T1_Limiter* lim, const T1_LimiterCfg* cfg);
 void  T1_LimiterStop(T1_Limiter* lim);
 bool  T1_LimiterIsActive(const T1_Limiter* lim);

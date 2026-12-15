@@ -1179,15 +1179,11 @@ void UiV2Radio_T1StartTune(uint32_t freq_hz, uint8_t band_id)
     }
     uint8_t b = (band_id >= T1_BAND_160M && band_id <= T1_BAND_6M) ? band_id : T1_BandFromFreqHz(freq_hz);
     T1_SetBand(&s_t1, b);
+    T1_SetOneShotBand(&s_t1, 0xFFu);    /* a bypass request that got no answer must not hit the tune */
     s_t1_wake_pending = false;
     /* Hold TUNE about 1/2 s like the T1 switch: it wakes, asks for the band (answered from the
      * EXTI interrupt) and then waits about 3 s for RF. The caller keys the carrier after the pulse. */
     T1_TriggerTune(&s_t1, T1_TUNE_PULSE_MS);
-}
-
-uint32_t UiV2Radio_T1TunePulseMs(void)
-{
-    return T1_TUNE_PULSE_MS;
 }
 
 uint8_t UiV2Radio_IsT1Enabled(void)
@@ -1227,7 +1223,17 @@ uint8_t UiV2Radio_T1ActionState(uint8_t* band_out)
     if (s_t1.last_answer_ms != 0u && (int32_t)(s_t1.last_answer_ms - s_t1_action_ms) >= 0) {
         return 2u;
     }
-    return ((uint32_t)(HAL_GetTick() - s_t1_action_ms) < T1_ANSWER_WAIT_MS) ? 1u : 3u;
+    if ((uint32_t)(HAL_GetTick() - s_t1_action_ms) < T1_ANSWER_WAIT_MS) {
+        return 1u;
+    }
+    T1_SetOneShotBand(&s_t1, 0xFFu);    /* no request came: drop a pending bypass */
+    return 3u;
+}
+
+uint8_t UiV2Radio_T1AnsweredSince(uint32_t tick_ms)
+{
+    uint32_t a = s_t1.last_answer_ms;
+    return (a != 0u && (int32_t)(a - tick_ms) >= 0) ? 1u : 0u;
 }
 
 void UiV2Radio_T1GetStats(uint32_t* requests, uint32_t* answers, uint32_t* bad, uint8_t* last_band)

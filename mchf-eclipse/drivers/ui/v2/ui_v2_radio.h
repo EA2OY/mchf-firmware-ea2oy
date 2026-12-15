@@ -191,7 +191,7 @@ void    UiV2Radio_T1Poll(void);
 void    UiV2Radio_T1StartTune(uint32_t freq_hz, uint8_t band_id);
 uint8_t UiV2Radio_IsT1Enabled(void);
 void    UiV2Radio_T1DataEdgeIsr(void);
-uint32_t UiV2Radio_T1TunePulseMs(void);
+uint8_t UiV2Radio_T1AnsweredSince(uint32_t tick_ms);
 uint8_t UiV2Radio_T1SendBand(uint8_t bypass);
 uint8_t UiV2Radio_T1ActionState(uint8_t* band_out);
 void    UiV2Radio_T1GetStats(uint32_t* requests, uint32_t* answers, uint32_t* bad, uint8_t* last_band);

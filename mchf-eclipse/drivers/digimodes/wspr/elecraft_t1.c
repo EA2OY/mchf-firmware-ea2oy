@@ -195,6 +195,17 @@ void T1_LimiterInitDefaults(T1_LimiterCfg* cfg)
     cfg->timeout_ms       = 6000u;
 }
 
+void T1_LimiterInitTuneCfg(T1_LimiterCfg* cfg, float target_watts)
+{
+    if (!cfg) {
+        return;
+    }
+    T1_LimiterInitDefaults(cfg);
+    cfg->target_watts     = target_watts;
+    cfg->timeout_ms       = 10000u;
+    cfg->swr_transient_ms = 1500u;
+}
+
 static void clamp_cfg(T1_LimiterCfg* c)
 {
     if (c->target_watts < T1_LIM_MIN_TARGET_W) { c->target_watts = T1_LIM_MIN_TARGET_W; }

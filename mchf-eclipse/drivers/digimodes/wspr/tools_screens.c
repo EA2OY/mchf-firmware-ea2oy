@@ -215,8 +215,7 @@ const ToolsSwrState* Tools_SwrState(void) { return &swr_st; }
 static void start_point_limiter(bool for_t1)
 {
     T1_LimiterCfg cfg;
-    T1_LimiterInitDefaults(&cfg);
-    cfg.target_watts = swr_t1_target_w;
+    T1_LimiterInitTuneCfg(&cfg, swr_t1_target_w);
     if (!for_t1) {
         /* Analyzer sweep: allow high-SWR points to be measured safely at <= 1.0 W. */
         cfg.target_watts     = T1_LIM_DEFAULT_TARGET_W;
@@ -254,10 +253,12 @@ void Tools_SwrStartT1Tune(void)
     swr_st.t1_band_id      = T1_BandFromFreqHz(f);
     swr_st.tune_settled_ms = 0u;
     swr_st.mode            = TOOLS_SWR_T1_TUNING;
+    swr_st.t1_wait_ms      = 0u;
+    swr_st.t1_keyed        = false;
     start_point_limiter(true);
     if (swr_cb.set_freq_hz)      { swr_cb.set_freq_hz(f); }
     if (swr_cb.on_t1_tune_start) { swr_cb.on_t1_tune_start(f, swr_st.t1_band_id); }
-    if (swr_cb.set_tx_drive)     { swr_cb.set_tx_drive(true, swr_st.limiter.drive); }
+    /* the carrier is keyed in Tools_SwrStep once the TUNE hold is over */
     swr_dirty_info = true;
     swr_dirty_keys = true;
 }
@@ -281,6 +282,16 @@ void Tools_SwrStep(uint32_t dt_ms)
         return;
     }
     if (dt_ms == 0u) { dt_ms = 10u; }
+
+    if (swr_st.mode == TOOLS_SWR_T1_TUNING && !swr_st.t1_keyed) {
+        swr_st.t1_wait_ms += dt_ms;
+        if (swr_st.t1_wait_ms >= T1_CARRIER_DELAY_MS) {
+            start_point_limiter(true);
+            swr_st.t1_keyed = true;
+            if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(true, swr_st.limiter.drive); }
+        }
+        return;
+    }
 
     float fwd_w = 0.0f, swr = 1.0f;
     if (swr_cb.read_coupler) {
@@ -331,10 +342,10 @@ void Tools_SwrStep(uint32_t dt_ms)
             }
         }
     } else {
-        /* T1 tuning: detect settled low SWR (< 1.50 for 300 ms). */
+        /* T1 tuning: detect settled low SWR (<= 1.50 for T1_SETTLED_MS). */
         if (fwd_w >= 0.35f && swr <= 1.50f) {
             swr_st.tune_settled_ms += dt_ms;
-            if (swr_st.tune_settled_ms >= 300u) {
+            if (swr_st.tune_settled_ms >= T1_SETTLED_MS) {
                 if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(false, 0.0f); }
                 T1_LimiterStop(&swr_st.limiter);
                 swr_st.mode = TOOLS_SWR_DONE;

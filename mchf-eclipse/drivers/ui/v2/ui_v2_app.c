@@ -2223,10 +2223,7 @@ static void main_t1_toggle(void)
 static void main_t1_key_carrier(void)
 {
     T1_LimiterCfg cfg;
-    T1_LimiterInitDefaults(&cfg);
-    cfg.target_watts     = UiV2Radio_GetT1TargetWatts();
-    cfg.timeout_ms       = 10000u;   /* first tune of a band takes about 5 s (manual p. 2) */
-    cfg.swr_transient_ms = 1500u;    /* SWR jumps around while the relays search */
+    T1_LimiterInitTuneCfg(&cfg, UiV2Radio_GetT1TargetWatts());
     T1_LimiterStart(&s_main_t1.lim, &cfg);
     s_main_t1.last_us    = UiV2Radio_NowUs();
     s_main_t1.settled_ms = 0u;
@@ -2244,7 +2241,10 @@ static void main_t1_step(void)
         return;
     }
     if (!s_main_t1.carrier) {
-        if ((uint32_t)(HAL_GetTick() - s_main_t1.start_ms) >= UiV2Radio_T1TunePulseMs() + 300u) {
+        /* key once the TUNE hold is over and the T1 got its band (or 1 s later without an answer) */
+        uint32_t el = (uint32_t)(HAL_GetTick() - s_main_t1.start_ms);
+        if ((el >= T1_CARRIER_DELAY_MS && UiV2Radio_T1AnsweredSince(s_main_t1.start_ms)) ||
+            el >= T1_TUNE_PULSE_MS + 1000u) {
             main_t1_key_carrier();
         }
         return;
@@ -2270,7 +2270,7 @@ static void main_t1_step(void)
     if (fwd_w >= 0.35f && swr <= 1.50f) {
         s_main_t1.settled_ms += dt_ms;
         /* manual p. 8: once SWR has stayed stable for a few seconds, stop transmitting */
-        if (s_main_t1.settled_ms >= 2000u) {
+        if (s_main_t1.settled_ms >= T1_SETTLED_MS) {
             main_t1_stop();
         }
     } else {
