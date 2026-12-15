@@ -1,5 +1,7 @@
 # Prueba del Elecraft T1 con FÉNIX Beta 2.7.4
 
+> **Actualización (2.7.7):** conectado directamente con un cable, el T1 se bloquea, incluso con la mcHF apagada. Hace falta el adaptador con MOSFET de [`ADAPTADOR-T1.md`](ADAPTADOR-T1.md) y la opción "TUNE por transistor = Sí". Las pruebas de abajo siguen valiendo con el adaptador puesto. La sección "Cable y conexión" queda sustituida por esa hoja.
+
 Flashea la 2.7.4 (la auditoría de la 2.7.2 ya terminó). El binario está en `binarios\FENIX-Beta2.7.4\fw-mchf.bin` (MD5 `52f8e998ae9fda55f098dcd28a0cced8`), y también en el Escritorio, en `FENIX-Beta2\Beta2.7.4\`.
 
 ## Cable y conexión

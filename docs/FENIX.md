@@ -26,6 +26,8 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.3 | `13d90e1b` | Compilada (protocolo Elecraft T1 según el manual y menú Elecraft T1) |
 | Beta 2.7.4 | `dda39fe0` | Compilada (correcciones de la auditoría 2.7.2: decimales en el modo debug, `dsp gen`, `band`, CRC32, variable 411, cuelgues por watchdog en la caja negra) |
 | Beta 2.7.5 | `b7b2bbe1` | Compilada (T1: "Enviar banda" con pulsación de 0,6 s y diagnóstico de la línea DATA/TUNE) |
+| Beta 2.7.6 | `aeafeb6f` | Compilada (T1: resistencias de DATA/TUNE configurables, registro de flancos, comandos debug `t1`; prueba `AUDITORIA-T1.md`) |
+| Beta 2.7.7 | `137b4a7f` | Compilada (T1: opción "TUNE por transistor" para el adaptador con MOSFET, `ADAPTADOR-T1.md`) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -86,10 +88,10 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT | B1 (P4) | `drivers/timesync/` | Probado PC (143/143) |
 | Log de QSO en la EEPROM (~3.800 QSO, anillo en 0x2000+), exportación ADIF, copia y restauración de la configuración en pendrive USB, volcado por CAT | B1 (P7, P12) | `drivers/log/` | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
-| **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0, cable estéreo TRS), con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE. Desde 2.7.3: protocolo según el manual rev B y menú propio (seguir banda, enviar banda, bypass, respuestas) | B1 (P10), B2.7.3 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, menú Elecraft T1 | Sin probar en radio |
+| **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0) **con adaptador de MOSFET en TUNE** (`ADAPTADOR-T1.md`), limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú **Elecraft T1**: modo del jack, potencia, TUNE por transistor, seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1` | B1 (P10), B2.7.3 → B2.7.7 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, `ui_menu*.c` | Conexión directa probada en radio: **el T1 se bloquea**. Adaptador sin probar |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
-| **Modo debug por USB**: unos 70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio; programa `tools/fenix_dbg.py`. Ver [FENIX-DEBUG.md](FENIX-DEBUG.md) | B2.7 | `drivers/debug/`, `tools/fenix_dbg.py` | Sin probar en radio |
-| Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro | B1 → B2.3 | `ui_menu*.c` | Probado radio (B1) |
+| **Modo debug por USB**: unos 70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio (también reinicios por watchdog); programa `tools/fenix_dbg.py`. Ver [FENIX-DEBUG.md](FENIX-DEBUG.md) | B2.7 → B2.7.6 | `drivers/debug/`, `tools/fenix_dbg.py` | Probado radio (auditoría 2.7.2) |
+| Menú **EA2OY Settings**: indicativo, locator, jack KEY, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro, espectro centrado (la potencia del T1 pasó al menú Elecraft T1 en la 2.7.3) | B1 → B2.7.3 | `ui_menu*.c` | Probado radio (B1) |
 
 ---
 
@@ -130,6 +132,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D32 | Parche local al HAL USB de ST (`PCD_WriteEmptyTxFifo`: `>=` y desactivar la interrupción al terminar) y paquetes CDC de 60 bytes como máximo | Un paquete que llenaba la FIFO de 16 palabras dejaba la CPU atrapada en la interrupción USB; las respuestas CAT nunca llegaban a ese tamaño | Agrandar la FIFO: no cabe con la de audio USB |
 | D33 | Protocolo del T1 rehecho según el manual rev B: TUNE de 600 ms, DATA en reposo bajo con petición alta de 50 ms contestada desde la interrupción (tren de bits con interrupciones enmascaradas, unos 22 ms), portadora después del pulso | El código anterior usaba un pulso de 250 ms (es un "toque": modo potencia) y esperaba la petición invertida, así que nunca contestaba | Contestar desde el bucle principal: su latencia no cumple el ±15 % |
 | D34 | Un reinicio por watchdog crea un registro de cuelgue en la caja negra | Si una interrupción de más prioridad que el audio deja sin CPU al detector de cuelgues (como la tormenta USB de la 2.7.1), no quedaba ningún registro | Detector en otra interrupción: no hay ninguna que se libre de una tormenta de prioridad 1 |
+| D35 | El T1 se conecta con un adaptador: MOSFET N en drenador abierto en TUNE; DATA directa | La entrada TUNE del T1 está referida a su pila de 9 V: cualquier carga, aunque sea la mcHF apagada, cuenta como botón pulsado y lo bloquea | Conexión directa (el T1 se bloquea); diodo (no queda abierto del todo) |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
@@ -144,7 +147,8 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 - **Funciones sin equivalente en la v2:** VFO/memoria, alternar espectro/cascada, indicador de cambio de filtro.
 - **Medidor de audio en TX:** comprobar si va a saltos.
 - **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: cobertura RX en 4209,5 kHz sin verificar.
-- **Elecraft T1:** comportamiento del jack KEY en modo T1 con un manipulador conectado.
+- **Elecraft T1:** probar el adaptador con MOSFET; comprobar si el T1 acepta los 3,3 V de DATA como nivel alto (INFO debe decir B1..B11, no B0) y si un toque de 0,3 s basta para que pida la banda ("Seguir banda").
+- **Cuelgues con MODO+ y NR** vistos antes de la 2.7.2: no se reprodujeron en la auditoría (20 cambios de modo seguidos). Probablemente era el fallo USB; queda confirmarlo con el uso.
 - **Ideas (Icom IC-7110), pendientes de decidir:**
   - presets de un toque;
   - audio scope;
@@ -159,7 +163,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–439) | Incluye las EA2OY 432–439: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda |
+| Variables de configuración UHSDR (0–442) | Incluye las EA2OY 432–442: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
 | 0x1880 | Indicativo y locator (`EOY1`) |

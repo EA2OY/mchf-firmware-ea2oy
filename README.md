@@ -14,18 +14,41 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.7.5: [Releases → FÉNIX Beta 2.7.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.5) (`fw-mchf.bin`, MD5 `ddbbcfdeba2b9784cafff174c399b50c`). Flasheo manual. Incluye el protocolo Elecraft T1 según el manual (B2.7.3), las correcciones de la auditoría USB de la 2.7.2 (B2.7.4) y el diagnóstico de la línea del T1 con hold completo en «Enviar banda» (B2.7.5).
+Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.7) (`fw-mchf.bin`, MD5 `16202b247c15552153b29298b9dbeed0`). Flasheo manual. Incluye el protocolo Elecraft T1 según el manual (B2.7.3), las correcciones de la auditoría USB de la 2.7.2 (B2.7.4), el diagnóstico del T1 (B2.7.5–2.7.6) y la opción «TUNE por transistor» para el adaptador con MOSFET (B2.7.7).
+
+### Historial de betas
+
+- **Beta 2**: UI fiel al original, avisos emergentes y splash FÉNIX.
+- **2.1**: supresión del pico central.
+- **2.2**: banda del filtro visible y frecuencia centrada.
+- **2.3**: espectro de 96 kHz experimental (48 kHz por defecto, con vuelta automática).
+- **2.4**: táctil arreglado, sin parpadeos en etiqueta de ancho y globo de baliza, opción «Espectro centrado».
+- **2.5**: la cascada y la traza del espectro siguen al VFO al sintonizar.
+- **2.6**: cascada a altura completa, sin escala del S-meter viejo en TX, cambio de paso tocando la etiqueta del paso.
+- **2.6.1**: corregida la cascada que se recalculaba sin pausa.
+- **2.7**: modo debug por USB, caja negra que sobrevive al reinicio, reinicio automático tras fallo grave.
+- **2.7.1**: diagnóstico del cuelgue de la sesión debug (marca 0x55, `!!crash` sin sesión, watchdog).
+- **2.7.2**: **corregido el bloqueo USB al enviar mensajes de 61–64 bytes o más** (HAL USB de ST). Probada en radio: auditoría completa sin cuelgues ni fugas.
+- **2.7.3**: protocolo Elecraft T1 según el manual rev B y menú propio «Elecraft T1».
+- **2.7.4**: correcciones de la auditoría (decimales debug, `dsp gen`, `band`, CRC32 en capturas, variable 411, cuelgues por watchdog en la caja negra).
+- **2.7.5–2.7.6**: diagnóstico del T1 (niveles DATA/TUNE, último pulso), resistencias configurables, registro de flancos, comandos debug `t1`.
+- **2.7.7**: opción **«TUNE por transistor»** para el adaptador con MOSFET (`ADAPTADOR-T1.md`).
 
 ### Funciones añadidas
 
 **Interfaz (UI v2, estilo Icom, 320×240)**
 - Capa gráfica nueva: fuentes DejaVu antialias, temas Oscuro, Alto contraste y Nocturno Rojo.
 - Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F.
+- Plan de bandas IARU R1 sobre el espectro y aviso de TX fuera de banda.
 - Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS 3×3.
 - Barra de encoders fiel a M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Potencia siempre visible, avisos emergentes estilo Icom (OSD), toasts, mensaje de filtro RX, temperatura/TCXO, selector de banda táctil.
-- Splash de arranque FÉNIX animado con progreso y panel de diagnóstico.
-- Táctil: tocar para sintonizar (paso según zoom), pulsación larga = zoom; teclas: F1 corto = menú rápido, F1 largo = menú técnico, F5 = SALIR en pantallas secundarias.
+- Subrayado del paso de sintonía, candado de bloqueo y banda en la cabecera.
+- Franja de texto de los decodificadores RTTY/PSK/CW.
+- Atajos: pulsación larga en el reloj = guardar configuración; F4 largo = TX deshabilitada.
+- Splash de arranque FÉNIX animado: progreso, panel de problemas y aviso de firmware nuevo; tocar = saltar.
+- Teclas: F1 corto = menú rápido, F1 largo = menú técnico, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 corto = MODO+, F5 largo (o toque en APPS) = lanzador 3×3; F5 = SALIR en pantallas secundarias.
+- Táctil: tocar para sintonizar (paso según zoom), pulsación larga = zoom.
 
 **Espectro y cascada**
 - Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom.
@@ -49,15 +72,17 @@ Binario compilado Beta 2.7.5: [Releases → FÉNIX Beta 2.7.5](https://github.co
 - Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
 - Log de QSO en EEPROM (~3.800 registros), exportación ADIF, copia y restauración de configuración en pendrive USB, volcado por CAT.
 - Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
-- **Elecraft T1** por el jack KEY, con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE. Desde B2.7.3: protocolo según el manual rev B (TUNE 600 ms, DATA contestado desde la interrupción) y menú propio «Elecraft T1» (seguir banda, enviar banda, bypass, respuestas). B2.7.5: diagnóstico de la línea del T1 en el menú y hold completo en «Enviar banda». Prueba: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md).
-- Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU.
-- Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro, espectro centrado.
-- **Modo debug por USB** (B2.7; B2.7.2 corrige el bloqueo USB con mensajes >60 B; B2.7.4 aplica las correcciones de la auditoría): ~70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio y reinicio automático tras fallo grave con protección contra bucles. Se entra escribiendo `hello` en el puerto COM del CAT; programa PC `tools/fenix_dbg.py`. Uso y diseño: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0), con limitación en lazo cerrado a 1 W (0,5–2 W). **Requiere adaptador con MOSFET en la línea TUNE** ([`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md)): conectado directamente, el T1 se bloquea (su entrada TUNE está referida a su pila de 9 V). F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú propio **«Elecraft T1»**: modo del jack, potencia, TUNE por transistor (B2.7.7), seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1`. Protocolo según manual rev B (B2.7.3): TUNE de 600 ms y petición de banda de 50 ms contestada desde la interrupción. Prueba: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md), diagnóstico: [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md).
+- Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU, bucle principal.
+- **Modo debug por USB** (B2.7→B2.7.6): ~70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio (**también a reinicios por watchdog**); reinicio automático tras fallo grave con protección contra bucles (modo seguro a partir del 3.º, parada en el 5.º); marca 0x55 del bootloader en cada reinicio provocado; programa PC `tools/fenix_dbg.py`. Se entra escribiendo `hello` en el puerto COM del CAT. Probado en radio (auditoría 2.7.2: sin cuelgues ni fugas). Uso y diseño: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- Menú **EA2OY Settings**: indicativo, locator, jack KEY, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro, espectro centrado (la potencia del T1 pasó al menú «Elecraft T1» en B2.7.3).
 
 ### Documentación
 
 - [`docs/FENIX.md`](docs/FENIX.md) — referencia completa: funciones, registro de decisiones, limitaciones conocidas y mapa de EEPROM.
 - [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — modo debug por USB: protocolo, comandos, capturas y caja negra (Beta 2.7+).
+- [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — adaptador con MOSFET para la línea TUNE del Elecraft T1.
+- [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — diagnóstico y pruebas del T1 (Beta 2.7.6).
 - [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — prueba del afinador Elecraft T1 con la Beta 2.7.4: cable TRS, orden de conexión, menú y verificaciones.
 
 ### Créditos y licencia
@@ -74,18 +99,41 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.7.5 compiled binary: [Releases → FÉNIX Beta 2.7.5](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.5) (`fw-mchf.bin`, MD5 `ddbbcfdeba2b9784cafff174c399b50c`). Manual flashing. Includes the Elecraft T1 protocol per the manual (B2.7.3), the fixes from the 2.7.2 USB audit (B2.7.4) and T1 line diagnostics with full hold on «Send band» (B2.7.5).
+Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.7) (`fw-mchf.bin`, MD5 `16202b247c15552153b29298b9dbeed0`). Manual flashing. Includes the Elecraft T1 protocol per the manual (B2.7.3), the fixes from the 2.7.2 USB audit (B2.7.4), T1 diagnostics (B2.7.5–2.7.6) and the «TUNE por transistor» option for the MOSFET adapter (B2.7.7).
+
+### Beta history
+
+- **Beta 2**: UI faithful to the original, pop-up warnings and FÉNIX splash.
+- **2.1**: centre-spike suppression.
+- **2.2**: visible filter passband and centred frequency.
+- **2.3**: experimental 96 kHz spectrum (48 kHz default, automatic fallback).
+- **2.4**: touch fixed, no flicker on width label and beacon balloon, «Espectro centrado» option.
+- **2.5**: waterfall and spectrum trace follow the VFO while tuning.
+- **2.6**: full-height waterfall, no legacy S-meter scale on TX, step change by tapping the step label.
+- **2.6.1**: fixed waterfall recalculating without pause.
+- **2.7**: USB debug mode, black box surviving reboots, automatic restart after a serious fault.
+- **2.7.1**: diagnosis of the debug-session hang (0x55 mark, session-less `!!crash`, watchdog).
+- **2.7.2**: **fixed the USB freeze on messages of 61–64 bytes or more** (ST USB HAL). Radio-tested: full audit without hangs or leaks.
+- **2.7.3**: Elecraft T1 protocol per manual rev B and its own «Elecraft T1» menu.
+- **2.7.4**: audit fixes (debug decimals, `dsp gen`, `band`, CRC32 in captures, variable 411, watchdog hangs in the black box).
+- **2.7.5–2.7.6**: T1 diagnostics (DATA/TUNE levels, last pulse), configurable resistors, edge log, `t1` debug commands.
+- **2.7.7**: **«TUNE por transistor»** option for the MOSFET adapter (`ADAPTADOR-T1.md`).
 
 ### Added features
 
 **Interface (UI v2, Icom style, 320×240)**
 - New graphics layer: antialiased DejaVu fonts, Dark, High-contrast and Red-Night themes.
 - Icom-style main screen: status bar with pills, large VFO, S/Po/SWR/ALC meter, spectrum, waterfall and F-keys.
+- IARU R1 band plan over the spectrum and out-of-band TX warning.
 - Full technical menu redrawn + contextual 2×4 quick menu + 3×3 APPS launcher.
 - Encoder bar faithful to M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Always-visible power, Icom-style OSD pop-up warnings, toasts, RX filter message, temperature/TCXO, touch band selector.
-- Animated FÉNIX boot splash with progress and diagnostics panel.
-- Touch: tap to tune (step follows zoom), long press = zoom; keys: F1 short = quick menu, F1 long = technical menu, F5 = EXIT on secondary screens.
+- Tuning-step underline, lock indicator and band in the header.
+- RTTY/PSK/CW decoder text strip.
+- Shortcuts: long press on the clock = save configuration; F4 long = TX disabled.
+- Animated FÉNIX boot splash: progress, problems panel and new-firmware notice; tap = skip.
+- Keys: F1 short = quick menu, F1 long = technical menu, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 short = MODO+, F5 long (or APPS tap) = 3×3 launcher; F5 = EXIT on secondary screens.
+- Touch: tap to tune (step follows zoom), long press = zoom.
 
 **Spectrum and waterfall**
 - True geometry: centre at the LO, ±6 kHz IF shift and zoom.
@@ -109,15 +157,17 @@ Beta 2.7.5 compiled binary: [Releases → FÉNIX Beta 2.7.5](https://github.com/
 - Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
 - QSO log in EEPROM (~3,800 records), ADIF export, configuration backup/restore to USB stick, CAT dump.
 - SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.
-- **Elecraft T1** via the KEY jack, closed-loop limited to 1 W (0.5–2 W); F4 = TUNE. Since B2.7.3: protocol per manual rev B (600 ms TUNE, DATA answered from the interrupt) and its own «Elecraft T1» menu (follow band, send band, bypass, responses). B2.7.5: T1 line diagnostics in the menu and full hold on «Send band». Test: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md). *(Spanish)*
-- Instrumentation in *System Info*: heap, max stack, margins, CPU load.
-- **EA2OY Settings** menu: callsign, locator, KEY jack, T1 power, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width, centred spectrum.
-- **USB debug mode** (B2.7; B2.7.2 fixes the USB freeze on messages >60 B; B2.7.4 applies the audit fixes): ~70 commands for query, control, capture, self-diagnosis, test TX and emergency; black box surviving reboots and automatic restart after a serious fault with loop protection. Enter by typing `hello` on the CAT COM port; PC program `tools/fenix_dbg.py`. Usage and design: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- **Elecraft T1** via the KEY jack (tip = DATA = PE1, ring = TUNE = PE0), closed-loop limited to 1 W (0.5–2 W). **Requires a MOSFET adapter on the TUNE line** ([`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md)): connected directly, the T1 locks up (its TUNE input is referenced to its internal 9 V battery). F4 = TUNE (carrier after the pulse, until ROE stable for 2 s or 10 s). Own **«Elecraft T1»** menu: jack mode, power, TUNE by transistor (B2.7.7), follow band (No/Touch/Pressed), send band, bypass, responses, DATA/TUNE line, last pulse, DATA and TUNE resistors. Debug command `t1`. Protocol per manual rev B (B2.7.3): 600 ms TUNE and 50 ms band request answered from the interrupt. Test: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md), diagnostics: [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md). *(Spanish)*
+- Instrumentation in *System Info*: heap, max stack, margins, CPU load, main loop.
+- **USB debug mode** (B2.7→B2.7.6): ~70 commands for query, control, capture, self-diagnosis, test TX and emergency; black box surviving reboots (**including watchdog restarts**); automatic restart after a serious fault with loop protection (safe mode from the 3rd, stop at the 5th); 0x55 bootloader mark on every firmware-initiated restart; PC program `tools/fenix_dbg.py`. Enter by typing `hello` on the CAT COM port. Radio-tested (2.7.2 audit: no hangs, no leaks). Usage and design: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- **EA2OY Settings** menu: callsign, locator, KEY jack, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width, centred spectrum (T1 power moved to the «Elecraft T1» menu in B2.7.3).
 
 ### Documentation
 
 - [`docs/FENIX.md`](docs/FENIX.md) — full reference: features, decision log, known limitations and EEPROM map. *(Spanish)*
 - [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — USB debug mode: protocol, commands, captures and black box (Beta 2.7+). *(Spanish)*
+- [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — MOSFET adapter for the Elecraft T1 TUNE line. *(Spanish)*
+- [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — T1 diagnostics and tests (Beta 2.7.6). *(Spanish)*
 - [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — Elecraft T1 tuner test with Beta 2.7.4: TRS cable, connection order, menu and checks. *(Spanish)*
 
 ### Credits and license

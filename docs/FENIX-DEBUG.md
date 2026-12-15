@@ -1,6 +1,6 @@
 # FÉNIX — Modo debug por USB
 
-Estado: **implementado en Beta 2.7** (fases F1–F6), sin probar aún en la radio. La sección 12 resume lo que hay de verdad y en qué se aparta del diseño. Documento vivo: cualquier comando nuevo se añade aquí y en la tabla del firmware.
+Estado: **implementado en Beta 2.7** (fases F1–F6) y **probado en la radio** con la 2.7.2 (auditoría completa, `RESULTADOS-AUDITORIA-FENIX-2.7.2.md`). La sección 12 resume lo que hay de verdad y en qué se aparta del diseño. Documento vivo: cualquier comando nuevo se añade aquí y en la tabla del firmware.
 
 Objetivo: conectar la mcHF al PC por el mismo cable USB del CAT y poder **ver, medir, controlar, capturar y diagnosticar** todo el firmware. Debe servir tanto a una persona con un terminal como a un script (o a Claude) que la interroga sola.
 
@@ -379,3 +379,16 @@ OK
 - `=end <bytes> <crc32>` en `lcd shot`, `cap get` y `cap wfall`. Es CRC-32 IEEE, como zlib, de los datos enviados desde el desplazamiento 0.
 - Un reinicio por watchdog deja en `crash` un registro `hang` con `source=watchdog`.
 - Envía cada comando terminado en salto de línea. Sin él, la línea se junta con el siguiente comando (en la auditoría, `mode usb` + `key g2` llegó como `mode usbkey g2` y devolvió el ERR de modo).
+
+## Elecraft T1 (2.7.5 a 2.7.7)
+
+| Comando | Permiso | Qué hace |
+|---|---|---|
+| `t1` | lectura | Resistencias (`pull`, `tunepull`), `tunefet`, modo del jack, seguir banda, niveles de DATA y TUNE, flancos, último alto y bajo en µs, peticiones, respuestas, última banda |
+| `t1 log` / `t1 log clear` | lectura | Últimos 64 flancos de DATA y TUNE: tiempo en µs desde el primero, línea, nivel tras el flanco y tiempo desde el anterior |
+| `t1 pulse <ms>` | control | Tira TUNE durante 20 a 3000 ms (solo en RX). La radio no transmite |
+| `t1 send` | control | Pulso de 0,6 s y respuesta con la banda actual cuando el T1 la pida |
+| `t1 pull down\|up\|none` | control | Resistencia interna de DATA (punta) |
+| `t1 tunepull up\|none` | control | Resistencia interna de TUNE (anillo), solo en conexión directa |
+
+Con "TUNE por transistor = Sí", PE0 es una salida push-pull: baja en reposo y alta para "pulsar" TUNE a través del MOSFET del adaptador (`ADAPTADOR-T1.md`).
