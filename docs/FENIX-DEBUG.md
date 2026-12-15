@@ -195,7 +195,7 @@ Con esto se puede **automatizar una prueba completa** ("pulsa MODO+ 10 veces y m
 
   `cap get` lo descarga y el PC lo guarda como WAV o CSV para analizarlo.
 - `dsp sweep <f0> <f1>`: barrido con generador interno para medir la respuesta real de los filtros de audio.
-- `dsp gen <hz> <nivel>`: generador de señal de prueba inyectado en la cadena de RX (sin antena).
+- `dsp gen <hz> [dbfs]` (o `hz=<hz> dbfs=<dbfs>`): generador de señal de prueba inyectado en la cadena de RX (sin antena). `hz` es la distancia al oscilador local, de −23000 a 23000; `dbfs` vale −60 si no se da.
 - `iq cal`: lanza la autocalibración de balance IQ y lee los coeficientes. `iq stats`: desequilibrio de amplitud y fase medido.
 - `scope cal`, `scope profile`: calibración y perfil del pico central (`ScopeClean`).
 - `codec reg <n> [valor]`: leer o escribir registros del WM8731 (escribir es danger).
@@ -371,3 +371,11 @@ OK
 6. `crash`.
 7. `python tools/fenix_dbg.py shot pantalla.png`.
 
+
+## Notas de la 2.7.4 (tras la auditoría de la 2.7.2)
+
+- Los valores con decimales salen ahora con un formateador propio. El `printf` reducido (newlib-nano) no imprimía nada con `%f`, así que esos campos llegaban vacíos.
+- `band <nombre>` ya existe: sin argumento dice la banda actual; con nombre (`20m`, `40m`...) cambia a la memoria de esa banda en el VFO activo. Requiere `unlock control`.
+- `=end <bytes> <crc32>` en `lcd shot`, `cap get` y `cap wfall`. Es CRC-32 IEEE, como zlib, de los datos enviados desde el desplazamiento 0.
+- Un reinicio por watchdog deja en `crash` un registro `hang` con `source=watchdog`.
+- Envía cada comando terminado en salto de línea. Sin él, la línea se junta con el siguiente comando (en la auditoría, `mode usb` + `key g2` llegó como `mode usbkey g2` y devolvió el ERR de modo).

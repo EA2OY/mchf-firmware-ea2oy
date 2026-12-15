@@ -20,7 +20,11 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.5 | `8e2d3ab3` | Compilada |
 | Beta 2.6 | `f6e4c595` | Compilada |
 | Beta 2.6.1 | `a7996bbb` | Compilada |
-| Beta 2.7 | ver `git log` | Compilada (modo debug USB) |
+| Beta 2.7 | `7ee322a5` | Compilada (modo debug USB). Auditoría: la sesión cuelga la radio |
+| Beta 2.7.1 | `0ff3c577` | Compilada (diagnóstico del cuelgue, reinicios con 0x55) |
+| Beta 2.7.2 | `2e5e1bfd` | Compilada (corregido el cuelgue USB del HAL) |
+| Beta 2.7.3 | `13d90e1b` | Compilada (protocolo Elecraft T1 según el manual y menú Elecraft T1) |
+| Beta 2.7.4 | `dda39fe0` | Compilada (correcciones de la auditoría 2.7.2: decimales en el modo debug, `dsp gen`, `band`, CRC32, variable 411, cuelgues por watchdog en la caja negra) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -81,7 +85,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT | B1 (P4) | `drivers/timesync/` | Probado PC (143/143) |
 | Log de QSO en la EEPROM (~3.800 QSO, anillo en 0x2000+), exportación ADIF, copia y restauración de la configuración en pendrive USB, volcado por CAT | B1 (P7, P12) | `drivers/log/` | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
-| **Elecraft T1** por el jack KEY (PE1 = DATA, PE0 = TUNE), con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE | B1 (P10) | `digimodes/wspr/elecraft_t1.c`, menú EA2OY | Sin probar en radio |
+| **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0, cable estéreo TRS), con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE. Desde 2.7.3: protocolo según el manual rev B y menú propio (seguir banda, enviar banda, bypass, respuestas) | B1 (P10), B2.7.3 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, menú Elecraft T1 | Sin probar en radio |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
 | **Modo debug por USB**: unos 70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio; programa `tools/fenix_dbg.py`. Ver [FENIX-DEBUG.md](FENIX-DEBUG.md) | B2.7 | `drivers/debug/`, `tools/fenix_dbg.py` | Sin probar en radio |
 | Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro | B1 → B2.3 | `ui_menu*.c` | Probado radio (B1) |
@@ -121,6 +125,10 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D28 | Caja negra en una sección `.noinit` de la RAM (la CCM la borra el arranque) | Sobrevive a un reinicio por software o por fallo sin escribir la EEPROM; solo se copia a EEPROM tras un fallo real | Escribir siempre en EEPROM |
 | D29 | Un fallo grave (HardFault) reinicia la radio. A partir del 3.º seguido arranca en modo seguro y en el 5.º se para | Antes se quedaba colgada sin dar información. La parada final evita reinicios sin fin | Reiniciar siempre |
 | D30 | Sin código en pantalla para el nivel danger | Decisión del usuario: la radio está siempre en su mesa | Código de 4 cifras |
+| D31 | Todo reinicio provocado por el firmware escribe antes `0x55` (BOOT_REBOOT) en `SRAM2_BASE` | Sin la marca, el bootloader espera segundos con la retención de alimentación suelta y la radio se apaga (visto en la auditoría con `!!reset`) | `NVIC_SystemReset` a secas |
+| D32 | Parche local al HAL USB de ST (`PCD_WriteEmptyTxFifo`: `>=` y desactivar la interrupción al terminar) y paquetes CDC de 60 bytes como máximo | Un paquete que llenaba la FIFO de 16 palabras dejaba la CPU atrapada en la interrupción USB; las respuestas CAT nunca llegaban a ese tamaño | Agrandar la FIFO: no cabe con la de audio USB |
+| D33 | Protocolo del T1 rehecho según el manual rev B: TUNE de 600 ms, DATA en reposo bajo con petición alta de 50 ms contestada desde la interrupción (tren de bits con interrupciones enmascaradas, unos 22 ms), portadora después del pulso | El código anterior usaba un pulso de 250 ms (es un "toque": modo potencia) y esperaba la petición invertida, así que nunca contestaba | Contestar desde el bucle principal: su latencia no cumple el ±15 % |
+| D34 | Un reinicio por watchdog crea un registro de cuelgue en la caja negra | Si una interrupción de más prioridad que el audio deja sin CPU al detector de cuelgues (como la tormenta USB de la 2.7.1), no quedaba ningún registro | Detector en otra interrupción: no hay ninguna que se libre de una tormenta de prioridad 1 |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
@@ -150,7 +158,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–438) | Incluye las EA2OY 432–438: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado |
+| Variables de configuración UHSDR (0–439) | Incluye las EA2OY 432–439: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
 | 0x1880 | Indicativo y locator (`EOY1`) |

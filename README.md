@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.7: [Releases → FÉNIX Beta 2.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7) (`fw-mchf.bin`, MD5 `474a79913d365106ba0e7a987cb7e18f`). Flasheo manual.
+Binario compilado Beta 2.7.4: [Releases → FÉNIX Beta 2.7.4](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.4) (`fw-mchf.bin`, MD5 `52f8e998ae9fda55f098dcd28a0cced8`). Flasheo manual. Incluye las correcciones de la auditoría USB de la 2.7.2 y el protocolo Elecraft T1 según el manual (B2.7.3).
 
 ### Funciones añadidas
 
@@ -49,15 +49,16 @@ Binario compilado Beta 2.7: [Releases → FÉNIX Beta 2.7](https://github.com/EA
 - Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
 - Log de QSO en EEPROM (~3.800 registros), exportación ADIF, copia y restauración de configuración en pendrive USB, volcado por CAT.
 - Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
-- **Elecraft T1** por el jack KEY, con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE.
+- **Elecraft T1** por el jack KEY, con limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE. Desde B2.7.3: protocolo según el manual rev B (TUNE 600 ms, DATA contestado desde la interrupción) y menú propio «Elecraft T1» (seguir banda, enviar banda, bypass, respuestas). Prueba: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md).
 - Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU.
 - Menú **EA2OY Settings**: indicativo, locator, jack KEY, potencia T1, tema, alarma de batería, log/USB, pico central, calibrar fondo, ancho de espectro, espectro centrado.
-- **Modo debug por USB** (B2.7): ~70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio y reinicio automático tras fallo grave con protección contra bucles. Se entra escribiendo `hello` en el puerto COM del CAT; programa PC `tools/fenix_dbg.py`. Uso y diseño: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- **Modo debug por USB** (B2.7; B2.7.2 corrige el bloqueo USB con mensajes >60 B; B2.7.4 aplica las correcciones de la auditoría): ~70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio y reinicio automático tras fallo grave con protección contra bucles. Se entra escribiendo `hello` en el puerto COM del CAT; programa PC `tools/fenix_dbg.py`. Uso y diseño: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
 
 ### Documentación
 
 - [`docs/FENIX.md`](docs/FENIX.md) — referencia completa: funciones, registro de decisiones, limitaciones conocidas y mapa de EEPROM.
-- [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — modo debug por USB: protocolo, comandos, capturas y caja negra (Beta 2.7).
+- [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — modo debug por USB: protocolo, comandos, capturas y caja negra (Beta 2.7+).
+- [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — prueba del afinador Elecraft T1 con la Beta 2.7.4: cable TRS, orden de conexión, menú y verificaciones.
 
 ### Créditos y licencia
 
@@ -73,7 +74,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.7 compiled binary: [Releases → FÉNIX Beta 2.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7) (`fw-mchf.bin`, MD5 `474a79913d365106ba0e7a987cb7e18f`). Manual flashing.
+Beta 2.7.4 compiled binary: [Releases → FÉNIX Beta 2.7.4](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.4) (`fw-mchf.bin`, MD5 `52f8e998ae9fda55f098dcd28a0cced8`). Manual flashing. Includes the fixes from the 2.7.2 USB audit and the Elecraft T1 protocol per the manual (B2.7.3).
 
 ### Added features
 
@@ -108,15 +109,16 @@ Beta 2.7 compiled binary: [Releases → FÉNIX Beta 2.7](https://github.com/EA2O
 - Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
 - QSO log in EEPROM (~3,800 records), ADIF export, configuration backup/restore to USB stick, CAT dump.
 - SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.
-- **Elecraft T1** via the KEY jack, closed-loop limited to 1 W (0.5–2 W); F4 = TUNE.
+- **Elecraft T1** via the KEY jack, closed-loop limited to 1 W (0.5–2 W); F4 = TUNE. Since B2.7.3: protocol per manual rev B (600 ms TUNE, DATA answered from the interrupt) and its own «Elecraft T1» menu (follow band, send band, bypass, responses). Test: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md). *(Spanish)*
 - Instrumentation in *System Info*: heap, max stack, margins, CPU load.
 - **EA2OY Settings** menu: callsign, locator, KEY jack, T1 power, theme, battery alarm, log/USB, centre spike, background calibration, spectrum width, centred spectrum.
-- **USB debug mode** (B2.7): ~70 commands for query, control, capture, self-diagnosis, test TX and emergency; black box surviving reboots and automatic restart after a serious fault with loop protection. Enter by typing `hello` on the CAT COM port; PC program `tools/fenix_dbg.py`. Usage and design: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
+- **USB debug mode** (B2.7; B2.7.2 fixes the USB freeze on messages >60 B; B2.7.4 applies the audit fixes): ~70 commands for query, control, capture, self-diagnosis, test TX and emergency; black box surviving reboots and automatic restart after a serious fault with loop protection. Enter by typing `hello` on the CAT COM port; PC program `tools/fenix_dbg.py`. Usage and design: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
 
 ### Documentation
 
 - [`docs/FENIX.md`](docs/FENIX.md) — full reference: features, decision log, known limitations and EEPROM map. *(Spanish)*
-- [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — USB debug mode: protocol, commands, captures and black box (Beta 2.7). *(Spanish)*
+- [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — USB debug mode: protocol, commands, captures and black box (Beta 2.7+). *(Spanish)*
+- [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — Elecraft T1 tuner test with Beta 2.7.4: TRS cable, connection order, menu and checks. *(Spanish)*
 
 ### Credits and license
 
