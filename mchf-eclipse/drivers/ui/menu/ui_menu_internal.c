@@ -786,7 +786,8 @@ bool UiMenu_RenderPrevScreen()
 static _Bool uhsdr_get_entry(void* ctx, uint16_t group_id, int raw_index, MenuV2Entry* out)
 {
     (void)ctx;
-    if (group_id > 11u || raw_index < 0 || !groups[group_id].entries)
+    extern const uint16_t menu_groups_count;
+    if (group_id >= menu_groups_count || raw_index < 0 || !groups[group_id].entries)
     {
         return 0;
     }

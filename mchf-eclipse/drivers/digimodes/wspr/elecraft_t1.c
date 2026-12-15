@@ -30,13 +30,16 @@ uint8_t T1_BandFromFreqHz(uint32_t freq_hz)
             return t1_bands[i].band_id;
         }
     }
-    return T1_BAND_BYPASS;
+    return T1_BAND_NONE;
 }
 
 const char* T1_BandName(uint8_t band_id)
 {
     if (band_id == T1_BAND_BYPASS) {
         return "BYP";
+    }
+    if (band_id == T1_BAND_NONE) {
+        return "--";
     }
     for (uint32_t i = 0u; i < (uint32_t)(sizeof(t1_bands) / sizeof(t1_bands[0])); i++) {
         if (t1_bands[i].band_id == band_id) {
@@ -55,140 +58,125 @@ void T1_Init(T1_Ctrl* t1, const T1_Hal* hal)
     if (hal) {
         t1->hal = *hal;
     }
-    t1->current_band = T1_BAND_20M;
-    t1->state = T1_PROT_IDLE;
-    if (t1->hal.data_set_dir) { t1->hal.data_set_dir(false); }
-    if (t1->hal.data_write)   { t1->hal.data_write(true); }
-    if (t1->hal.tune_write)   { t1->hal.tune_write(false); }
+    if (t1->hal.cyc_per_us == 0u) {
+        t1->hal.cyc_per_us = 168u;
+    }
+    t1->current_band  = T1_BAND_NONE;
+    t1->override_band = 0xFFu;
+    if (t1->hal.tune_write) { t1->hal.tune_write(false); }
+    if (t1->hal.data_drive) { t1->hal.data_drive(false); }
 }
 
-void T1_SetBand(T1_Ctrl* t1, uint8_t band_id, bool push)
+void T1_SetBand(T1_Ctrl* t1, uint8_t band_id)
 {
     if (!t1) {
         return;
     }
-    if (band_id < T1_BAND_160M || band_id > T1_BAND_BYPASS) {
-        band_id = T1_BAND_BYPASS;
+    t1->current_band = (band_id <= T1_BAND_BYPASS) ? band_id : T1_BAND_NONE;
+}
+
+void T1_SetOneShotBand(T1_Ctrl* t1, uint8_t band_id)
+{
+    if (!t1) {
+        return;
     }
-    t1->current_band = band_id;
-    if (push) {
-        t1->pending_push = true;
-    }
+    t1->override_band = (band_id <= T1_BAND_BYPASS) ? band_id : 0xFFu;
 }
 
 void T1_TriggerTune(T1_Ctrl* t1, uint16_t pulse_ms)
 {
-    if (!t1 || !t1->hal.tune_write || !t1->hal.now_us) {
+    if (!t1 || !t1->hal.tune_write || !t1->hal.cycles) {
         return;
     }
     if (pulse_ms == 0u) {
         pulse_ms = T1_TUNE_PULSE_MS;
     }
-    t1->tune_dur_us   = (uint32_t)pulse_ms * 1000u;
-    t1->tune_start_us = t1->hal.now_us();
-    t1->tune_active   = true;
+    t1->tune_dur_cyc   = (uint32_t)pulse_ms * 1000u * t1->hal.cyc_per_us;
+    t1->tune_start_cyc = t1->hal.cycles();
+    t1->tune_active    = true;
     t1->hal.tune_write(true);
 }
 
-static void start_turnaround(T1_Ctrl* t1, uint32_t now_us)
+bool T1_TuneActive(const T1_Ctrl* t1)
 {
-    t1->tx_band   = t1->current_band;
-    t1->t_mark_us = now_us;
-    t1->state     = T1_PROT_TURNAROUND;
-    if (t1->hal.data_set_dir) { t1->hal.data_set_dir(true); }
-    if (t1->hal.data_write)   { t1->hal.data_write(false); }
+    return t1 && t1->tune_active;
 }
 
 void T1_Poll(T1_Ctrl* t1)
 {
-    if (!t1 || !t1->hal.now_us) {
+    if (!t1 || !t1->hal.cycles) {
         return;
     }
-    uint32_t now = t1->hal.now_us();
-
-    /* Manage PE0 TUNE pulse release. */
-    if (t1->tune_active && (uint32_t)(now - t1->tune_start_us) >= t1->tune_dur_us) {
+    if (t1->tune_active && (uint32_t)(t1->hal.cycles() - t1->tune_start_cyc) >= t1->tune_dur_cyc) {
         t1->tune_active = false;
         if (t1->hal.tune_write) {
             t1->hal.tune_write(false);
         }
     }
+}
 
-    switch (t1->state) {
-    case T1_PROT_IDLE:
-        if (t1->hal.data_read && !t1->hal.data_read()) {
-            t1->t_mark_us = now;
-            t1->state     = T1_PROT_REQ_LOW;
-        } else if (t1->pending_push) {
-            t1->pending_push = false;
-            start_turnaround(t1, now);
-        }
-        break;
-
-    case T1_PROT_REQ_LOW:
-        if (!t1->hal.data_read || t1->hal.data_read()) {
-            uint32_t width = (uint32_t)(now - t1->t_mark_us);
-            if (width >= T1_REQ_MIN_US && width <= T1_REQ_MAX_US) {
-                t1->requests_seen++;
-                t1->pending_push = false;
-                start_turnaround(t1, now);
-            } else {
-                t1->state = T1_PROT_IDLE;
-            }
-        } else if ((uint32_t)(now - t1->t_mark_us) > T1_REQ_MAX_US) {
-            /* Line held low (e.g. paddle plugged in); ignore until released. */
-            t1->state = T1_PROT_IDLE;
-        }
-        break;
-
-    case T1_PROT_TURNAROUND:
-        if ((uint32_t)(now - t1->t_mark_us) >= T1_TURNAROUND_US) {
-            t1->bit_pos   = 3u;
-            t1->t_mark_us = now;
-            t1->state     = T1_PROT_BIT_HIGH;
-            if (t1->hal.data_write) { t1->hal.data_write(true); }
-        }
-        break;
-
-    case T1_PROT_BIT_HIGH: {
-        uint32_t high_us = ((t1->tx_band >> t1->bit_pos) & 1u) ? T1_BIT1_HIGH_US : T1_BIT0_HIGH_US;
-        if ((uint32_t)(now - t1->t_mark_us) >= high_us) {
-            t1->t_mark_us = now;
-            t1->state     = T1_PROT_BIT_LOW;
-            if (t1->hal.data_write) { t1->hal.data_write(false); }
-        }
-        break;
-    }
-
-    case T1_PROT_BIT_LOW:
-        if ((uint32_t)(now - t1->t_mark_us) >= T1_BIT_LOW_US) {
-            if (t1->bit_pos > 0u) {
-                t1->bit_pos--;
-                t1->t_mark_us = now;
-                t1->state     = T1_PROT_BIT_HIGH;
-                if (t1->hal.data_write) { t1->hal.data_write(true); }
-            } else {
-                if (t1->hal.data_write)   { t1->hal.data_write(true); }
-                if (t1->hal.data_set_dir) { t1->hal.data_set_dir(false); }
-                t1->frames_sent++;
-                t1->state = T1_PROT_IDLE;
-            }
-        }
-        break;
+static void wait_until(const T1_Ctrl* t1, uint32_t start_cyc, uint32_t us)
+{
+    uint32_t n = us * t1->hal.cyc_per_us;
+    while ((uint32_t)(t1->hal.cycles() - start_cyc) < n) {
     }
 }
 
-void T1_SendBandBlocking(T1_Ctrl* t1, uint8_t band_id)
+static void send_band(T1_Ctrl* t1, uint32_t req_end_cyc, uint8_t band)
 {
-    if (!t1 || !t1->hal.now_us) {
-        return;
+    /* Turnaround: take the line (low, its idle level) and wait 10 ms from the end of the request. */
+    t1->hal.data_write(false);
+    t1->hal.data_drive(true);
+    wait_until(t1, req_end_cyc, T1_TURNAROUND_US);
+
+    uint32_t irq = t1->hal.irq_save ? t1->hal.irq_save() : 0u;
+    uint32_t t = t1->hal.cycles();
+    for (int bit = 3; bit >= 0; bit--) {
+        bool one = ((band >> bit) & 1u) != 0u;
+        t1->hal.data_write(true);
+        wait_until(t1, t, one ? T1_BIT1_HIGH_US : T1_BIT0_HIGH_US);
+        t = t1->hal.cycles();
+        t1->hal.data_write(false);
+        wait_until(t1, t, T1_BIT_LOW_US);
+        t = t1->hal.cycles();
     }
-    T1_SetBand(t1, band_id, true);
-    uint32_t start = t1->hal.now_us();
-    while ((t1->pending_push || t1->state != T1_PROT_IDLE) &&
-           (uint32_t)(t1->hal.now_us() - start) < 100000u) {
-        T1_Poll(t1);
+    if (t1->hal.irq_restore) {
+        t1->hal.irq_restore(irq);
     }
+    /* The last low period may last forever: release to the (pulled-down) input, the line stays low. */
+    t1->hal.data_drive(false);
+}
+
+bool T1_DataEdgeIsr(T1_Ctrl* t1)
+{
+    if (!t1 || !t1->hal.data_read || !t1->hal.cycles || !t1->hal.data_drive || !t1->hal.data_write) {
+        return false;
+    }
+    uint32_t now = t1->hal.cycles();
+    if (t1->hal.data_read()) {
+        t1->rise_cyc = now;
+        t1->req_high = true;
+        return false;
+    }
+    if (!t1->req_high) {
+        return false;
+    }
+    t1->req_high = false;
+    uint32_t width_us = (uint32_t)(now - t1->rise_cyc) / t1->hal.cyc_per_us;
+    if (width_us < T1_REQ_MIN_US || width_us > T1_REQ_MAX_US) {
+        t1->bad_pulses++;
+        return false;
+    }
+    t1->requests_seen++;
+    uint8_t band = t1->current_band;
+    if (t1->override_band != 0xFFu) {
+        band = t1->override_band;
+        t1->override_band = 0xFFu;
+    }
+    send_band(t1, now, band);
+    t1->last_sent = band;
+    t1->frames_sent++;
+    return true;
 }
 
 /* ---------------------------------------------------------------- Closed-loop 1 W Auto-Limiter */

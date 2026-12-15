@@ -90,6 +90,15 @@ static _Bool ea2oy_qsolog_is_tx(void)
 
 void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
 {
+    if (ts.ea2oy_key_jack != 0u && (GPIO_Pin == PADDLE_DIT || GPIO_Pin == PADDLE_DAH))
+    {
+        // FENIX: KEY jack in Elecraft T1 mode, DIT = T1 DATA (band request / answer)
+        if (GPIO_Pin == PADDLE_DIT)
+        {
+            UiV2Radio_T1DataEdgeIsr();
+        }
+        return;
+    }
     if (ts.paddles_active != false)
     {
         switch(GPIO_Pin)

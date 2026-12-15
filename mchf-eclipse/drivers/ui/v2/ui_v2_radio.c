@@ -992,79 +992,151 @@ void UiV2Radio_InitMenuV2(void (*on_exit)(void*))
 
 /* ================================================================ Elecraft T1 KEY Jack HAL & Config Helpers */
 
-static T1_Ctrl s_t1;
-static bool    s_t1_inited;
-static uint8_t s_t1_last_band = 0xFFu;
+/* ---- Elecraft T1 on the KEY jack (tip = DATA = PE1 = DIT, ring = TUNE = PE0 = DAH) ----------------
+ * TUNE: open-drain, only ever pulls to ground (the T1 side is a diode into its own pull-up).
+ * DATA: input with pull-down (the line idles low, manual p. 8) and an interrupt on both edges to
+ *       time the 50 ms request; push-pull 3.3 V while sending the band ID. The T1 drives DATA
+ *       through 3.3 kOhm, so its 5 V high is safe on these 5 V-tolerant pins.
+ * The mode bits of PE1 are changed from the EXTI interrupt, so they are written with interrupts
+ * masked (no HAL_GPIO_Init read-modify-write there). */
+static T1_Ctrl  s_t1;
+static volatile bool s_t1_inited;
+static uint8_t  s_t1_last_band = 0xFFu;
+static bool     s_t1_wake_pending;
+static uint32_t s_t1_band_change_ms;
+static uint32_t s_t1_action_ms;      /* last menu action (send band / bypass), 0 = none */
 
-static void t1_hal_data_set_dir(bool output)
+#define T1_FOLLOW_DELAY_MS  1500u     /* band must stay put this long before the T1 is woken */
+#define T1_ANSWER_WAIT_MS   3000u
+
+static uint32_t pin_index(uint32_t mask)
 {
-    GPIO_InitTypeDef g;
-    memset(&g, 0, sizeof(g));
-    g.Pin   = PADDLE_DIT;
-    g.Pull  = GPIO_PULLUP;
-    g.Speed = GPIO_SPEED_FREQ_LOW;
-    g.Mode  = output ? GPIO_MODE_OUTPUT_OD : GPIO_MODE_INPUT;
-    HAL_GPIO_Init(PADDLE_DIT_PIO, &g);
+    return (uint32_t)__builtin_ctz(mask);
+}
+
+static void t1_hal_data_drive(bool drive)
+{
+    uint32_t pos = pin_index(PADDLE_DIT) * 2u;
+    uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    uint32_t m = PADDLE_DIT_PIO->MODER & ~(3u << pos);
+    if (drive) {
+        m |= (1u << pos);                       /* general purpose output (push-pull) */
+    }
+    PADDLE_DIT_PIO->MODER = m;
+    if (!drive) {
+        /* our own edges while sending must not look like a new request */
+        __HAL_GPIO_EXTI_CLEAR_IT(PADDLE_DIT);
+        NVIC_ClearPendingIRQ((PADDLE_DIT == GPIO_PIN_1) ? EXTI1_IRQn : EXTI0_IRQn);
+    }
+    if (!pm) {
+        __enable_irq();
+    }
 }
 
 static void t1_hal_data_write(bool high)
 {
-    HAL_GPIO_WritePin(PADDLE_DIT_PIO, PADDLE_DIT, high ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    PADDLE_DIT_PIO->BSRR = high ? PADDLE_DIT : ((uint32_t)PADDLE_DIT << 16);
 }
 
 static bool t1_hal_data_read(void)
 {
-    return HAL_GPIO_ReadPin(PADDLE_DIT_PIO, PADDLE_DIT) == GPIO_PIN_SET;
+    return (PADDLE_DIT_PIO->IDR & PADDLE_DIT) != 0u;
 }
 
 static void t1_hal_tune_write(bool active)
 {
-    GPIO_InitTypeDef g;
-    memset(&g, 0, sizeof(g));
-    g.Pin   = PADDLE_DAH;
-    g.Pull  = GPIO_PULLUP;
-    g.Speed = GPIO_SPEED_FREQ_LOW;
-    if (active) {
-        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_RESET);
-        g.Mode = GPIO_MODE_OUTPUT_OD;
-        HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
-        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_RESET);
-    } else {
-        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
-        g.Mode = GPIO_MODE_INPUT;
-        HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
+    PADDLE_DAH_PIO->BSRR = active ? ((uint32_t)PADDLE_DAH << 16) : PADDLE_DAH;
+}
+
+static uint32_t t1_hal_cycles(void)
+{
+    return DWT->CYCCNT;
+}
+
+static uint32_t t1_hal_irq_save(void)
+{
+    uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    return pm;
+}
+
+static void t1_hal_irq_restore(uint32_t pm)
+{
+    if (!pm) {
+        __enable_irq();
     }
 }
 
-static const T1_Hal s_t1_hal = {
-    .data_set_dir = t1_hal_data_set_dir,
-    .data_write   = t1_hal_data_write,
-    .data_read    = t1_hal_data_read,
-    .tune_write   = t1_hal_tune_write,
-    .now_us       = UiV2Radio_NowUs
-};
-
 void UiV2Radio_ApplyKeyJackMode(void)
 {
+    GPIO_InitTypeDef g;
+    memset(&g, 0, sizeof(g));
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+
     if (ts.ea2oy_key_jack != 0u) {
+        s_t1_inited = false;
         ts.paddles_active = false;
         CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-        T1_Init(&s_t1, &s_t1_hal);
-        s_t1_inited = true;
+
+        /* TUNE: open-drain output, released (high-Z, pull-up); no interrupt from our own pulses */
+        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
+        g.Pin  = PADDLE_DAH;
+        g.Mode = GPIO_MODE_OUTPUT_OD;
+        g.Pull = GPIO_PULLUP;
+        HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
+        EXTI->IMR &= ~(uint32_t)PADDLE_DAH;
+
+        /* DATA: input with pull-down, interrupt on both edges, push-pull when driven */
+        HAL_GPIO_WritePin(PADDLE_DIT_PIO, PADDLE_DIT, GPIO_PIN_RESET);
+        g.Pin  = PADDLE_DIT;
+        g.Mode = GPIO_MODE_IT_RISING_FALLING;
+        g.Pull = GPIO_PULLDOWN;
+        HAL_GPIO_Init(PADDLE_DIT_PIO, &g);
+        PADDLE_DIT_PIO->OTYPER &= ~(uint32_t)PADDLE_DIT;
+
+        T1_Hal hal;
+        memset(&hal, 0, sizeof(hal));
+        hal.data_drive  = t1_hal_data_drive;
+        hal.data_write  = t1_hal_data_write;
+        hal.data_read   = t1_hal_data_read;
+        hal.tune_write  = t1_hal_tune_write;
+        hal.cycles      = t1_hal_cycles;
+        hal.cyc_per_us  = SystemCoreClock / 1000000u;
+        hal.irq_save    = t1_hal_irq_save;
+        hal.irq_restore = t1_hal_irq_restore;
+        T1_Init(&s_t1, &hal);
+
         uint8_t b = T1_BandFromFreqHz(df.tune_new);
         s_t1_last_band = b;
-        T1_SetBand(&s_t1, b, true);
+        T1_SetBand(&s_t1, b);
+        s_t1_wake_pending = false;
+        s_t1_inited = true;
     } else {
+        if (s_t1_inited) {
+            t1_hal_tune_write(false);
+        }
         s_t1_inited = false;
         s_t1_last_band = 0xFFu;
-        GPIO_InitTypeDef g;
-        memset(&g, 0, sizeof(g));
+        s_t1_wake_pending = false;
         g.Pin  = PADDLE_DAH | PADDLE_DIT;
         g.Mode = GPIO_MODE_IT_FALLING;
         g.Pull = GPIO_PULLUP;
         HAL_GPIO_Init(GPIOE, &g);
         ts.paddles_active = true;
+    }
+}
+
+/* From the EXTI interrupt (both edges of DATA) while the jack is in T1 mode. */
+void UiV2Radio_T1DataEdgeIsr(void)
+{
+    if (!s_t1_inited || ts.ea2oy_key_jack == 0u) {
+        return;
+    }
+    if (T1_DataEdgeIsr(&s_t1)) {
+        uint32_t now = HAL_GetTick();
+        s_t1.last_answer_ms = now ? now : 1u;
     }
 }
 
@@ -1083,7 +1155,16 @@ void UiV2Radio_T1Poll(void)
     uint8_t b = T1_BandFromFreqHz(df.tune_new);
     if (b != s_t1_last_band) {
         s_t1_last_band = b;
-        T1_SetBand(&s_t1, b, true);
+        T1_SetBand(&s_t1, b);
+        /* "Seguir banda": wake the T1 up (tap, no tune) once the band has settled, so it asks for
+         * the band and loads the settings it stored for it, without transmitting. */
+        s_t1_wake_pending = (ts.ea2oy_t1_follow != 0u) && (b != T1_BAND_NONE);
+        s_t1_band_change_ms = HAL_GetTick();
+    }
+    if (s_t1_wake_pending && (uint32_t)(HAL_GetTick() - s_t1_band_change_ms) >= T1_FOLLOW_DELAY_MS &&
+        ts.txrx_mode == TRX_MODE_RX && !T1_TuneActive(&s_t1)) {
+        s_t1_wake_pending = false;
+        T1_TriggerTune(&s_t1, T1_WAKE_PULSE_MS);
     }
     T1_Poll(&s_t1);
 }
@@ -1096,16 +1177,70 @@ void UiV2Radio_T1StartTune(uint32_t freq_hz, uint8_t band_id)
     if (!s_t1_inited) {
         UiV2Radio_ApplyKeyJackMode();
     }
-    uint8_t b = (band_id >= T1_BAND_160M && band_id <= T1_BAND_BYPASS)
-                ? band_id : T1_BandFromFreqHz(freq_hz);
-    s_t1_last_band = b;
-    T1_SendBandBlocking(&s_t1, b);
+    uint8_t b = (band_id >= T1_BAND_160M && band_id <= T1_BAND_6M) ? band_id : T1_BandFromFreqHz(freq_hz);
+    T1_SetBand(&s_t1, b);
+    s_t1_wake_pending = false;
+    /* Hold TUNE about 1/2 s like the T1 switch: it wakes, asks for the band (answered from the
+     * EXTI interrupt) and then waits about 3 s for RF. The caller keys the carrier after the pulse. */
     T1_TriggerTune(&s_t1, T1_TUNE_PULSE_MS);
+}
+
+uint32_t UiV2Radio_T1TunePulseMs(void)
+{
+    return T1_TUNE_PULSE_MS;
 }
 
 uint8_t UiV2Radio_IsT1Enabled(void)
 {
     return (ts.ea2oy_key_jack != 0u) ? 1u : 0u;
+}
+
+/* Menu actions: wake the T1 with a tap (no tune, no RF from the radio) and answer its request with
+ * the current band, or once with ID 12 (L and C to 0 = bypass until the next band answer). */
+uint8_t UiV2Radio_T1SendBand(uint8_t bypass)
+{
+    if (ts.ea2oy_key_jack == 0u || ts.txrx_mode != TRX_MODE_RX) {
+        return 0u;
+    }
+    if (!s_t1_inited) {
+        UiV2Radio_ApplyKeyJackMode();
+    }
+    if (bypass) {
+        T1_SetOneShotBand(&s_t1, T1_BAND_BYPASS);
+    }
+    s_t1_wake_pending = false;
+    T1_TriggerTune(&s_t1, T1_WAKE_PULSE_MS);
+    uint32_t now = HAL_GetTick();
+    s_t1_action_ms = now ? now : 1u;
+    return 1u;
+}
+
+/* 0 = no action yet, 1 = waiting for the T1, 2 = answered, 3 = no request seen */
+uint8_t UiV2Radio_T1ActionState(uint8_t* band_out)
+{
+    if (band_out) {
+        *band_out = s_t1.last_sent;
+    }
+    if (s_t1_action_ms == 0u) {
+        return 0u;
+    }
+    if (s_t1.last_answer_ms != 0u && (int32_t)(s_t1.last_answer_ms - s_t1_action_ms) >= 0) {
+        return 2u;
+    }
+    return ((uint32_t)(HAL_GetTick() - s_t1_action_ms) < T1_ANSWER_WAIT_MS) ? 1u : 3u;
+}
+
+void UiV2Radio_T1GetStats(uint32_t* requests, uint32_t* answers, uint32_t* bad, uint8_t* last_band)
+{
+    if (requests)  { *requests  = s_t1.requests_seen; }
+    if (answers)   { *answers   = s_t1.frames_sent; }
+    if (bad)       { *bad       = s_t1.bad_pulses; }
+    if (last_band) { *last_band = s_t1.last_sent; }
+}
+
+const char* UiV2Radio_T1BandName(uint8_t band_id)
+{
+    return T1_BandName(band_id);
 }
 
 float UiV2Radio_GetT1TargetWatts(void)

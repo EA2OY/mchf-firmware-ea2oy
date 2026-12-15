@@ -333,6 +333,10 @@ enum
     MENU_EA2OY_SCOPE_CAL,
     MENU_EA2OY_IQ96,
     MENU_EA2OY_SCOPE_CENTER,
+    MENU_T1_FOLLOW,
+    MENU_T1_SEND_BAND,
+    MENU_T1_BYPASS,
+    MENU_T1_STATUS,
     MAX_RADIO_CONFIG_ITEM   // Number of radio configuration menu items - This must ALWAYS remain as the LAST item!
 };
 

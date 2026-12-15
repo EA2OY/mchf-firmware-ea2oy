@@ -4466,6 +4466,54 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             break;
         }
 
+        case MENU_T1_FOLLOW:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_follow, 0, 1, 1, 1);
+            txt_ptr = ts.ea2oy_t1_follow ? "Si" : "No";
+            break;
+
+        case MENU_T1_SEND_BAND:
+        case MENU_T1_BYPASS:
+        {
+            if (ts.ea2oy_key_jack == 0u)
+            {
+                txt_ptr = "Jack en CW";
+                clr = Grey;
+                break;
+            }
+            if (mode == MENU_PROCESS_VALUE_CHANGE && var != 0)
+            {
+                (void)UiV2Radio_T1SendBand(select == MENU_T1_BYPASS);
+            }
+            uint8_t band = 0;
+            switch (UiV2Radio_T1ActionState(&band))
+            {
+            case 1:  txt_ptr = "Esperando..."; clr = Yellow; break;
+            case 2:  snprintf(options, 32, "OK %s", UiV2Radio_T1BandName(band)); clr = Green; break;
+            case 3:  txt_ptr = "Sin respuesta"; clr = Red; break;
+            default: txt_ptr = "Pulsar"; break;
+            }
+            break;
+        }
+
+        case MENU_T1_STATUS:
+        {
+            uint32_t req = 0, ans = 0, bad = 0;
+            uint8_t band = 0;
+            UiV2Radio_T1GetStats(&req, &ans, &bad, &band);
+            if (ans == 0u)
+            {
+                if (bad) { snprintf(options, 32, "0 (%lu mal)", (unsigned long)bad); }
+                else     { txt_ptr = "0"; }
+                clr = (ts.ea2oy_key_jack != 0u) ? Yellow : Grey;
+            }
+            else
+            {
+                snprintf(options, 32, "%lu, ult. %s", (unsigned long)ans, UiV2Radio_T1BandName(band));
+                clr = Green;
+            }
+            break;
+        }
+
         case MENU_EA2OY_THEME:
         {
             static const char* const tnames[3] = { "Oscuro", "Alto Contr.", "Noct. Rojo" };

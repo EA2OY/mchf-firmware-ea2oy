@@ -42,6 +42,7 @@ enum MENU_GROUP_ITEM
     MENU_DEBUG,
     MENU_HALL_OF_FAME,
     MENU_EA2OY,
+    MENU_T1,
 };
 
 
@@ -57,7 +58,8 @@ const MenuDescriptor topGroup[] =
     { MENU_TOP, MENU_GROUP, MENU_SYSINFO, NULL, "System Info", UiMenuDesc("Lists various system info values") },
     { MENU_TOP, MENU_GROUP, MENU_DEBUG, NULL, "Debug/Exper. Settings", UiMenuDesc("As the name says, contains debug or expert settings usually not relevant for operating the mcHF") },
     { MENU_TOP, MENU_GROUP, MENU_HALL_OF_FAME, NULL, "Hall of Fame", UiMenuDesc("Thanks to all who contributed to the project") },
-    { MENU_TOP, MENU_GROUP, MENU_EA2OY, NULL, "EA2OY Settings", UiMenuDesc("Station callsign/locator, Elecraft T1 KEY jack, UI v2 theme, battery alarm, QSO log & USB") },
+    { MENU_TOP, MENU_GROUP, MENU_EA2OY, NULL, "EA2OY Settings", UiMenuDesc("Station callsign/locator, UI v2 theme, spectrum, battery alarm, QSO log & USB") },
+    { MENU_TOP, MENU_GROUP, MENU_T1, NULL, "Elecraft T1", UiMenuDesc("Acoplador Elecraft T1 por el jack KEY: activar, potencia de sintonia, seguir banda, enviar banda, bypass y estado") },
 
     { MENU_TOP, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
 };
@@ -511,8 +513,7 @@ const MenuDescriptor ea2oyGroup[] =
 {
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CALLSIGN, NULL, "Indicativo", UiMenuDesc("Station callsign used in FT8/WSPR/ADIF (default EA2OY)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_GRID, NULL, "Locator", UiMenuDesc("Maidenhead grid locator used in FT8/WSPR/Sun (default IN83lh)") },
-    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("CW paddles/straight key OR native Elecraft T1 ATU (PE1=DATA, PE0=TUNE)") },
-    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_T1_WATTS, NULL, "Potencia TUNE T1", UiMenuDesc("Target TX drive power for Elecraft T1 closed-loop tune (0.5..2.0 W)") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Manipulador CW o acoplador Elecraft T1 (tambien en el menu Elecraft T1)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_THEME, NULL, "Tema UI v2", UiMenuDesc("UI v2 color palette: Oscuro, Alto Contr., Noct. Rojo") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CLEAN, NULL, "Pico central", UiMenuDesc("Espectro/cascada: Off, Auto (quita el pico del centro, fuga del oscilador local) o Calibrado (perfil medido sin antena). Solo afecta al dibujo, no al audio") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CENTER, NULL, "Espectro centrado", UiMenuDesc("Si: la frecuencia sintonizada queda en el centro (en zoom x1 se ve menos ancho: total menos 2 veces la traslacion de FI). No: ancho completo, la marca queda desplazada") },
@@ -524,6 +525,17 @@ const MenuDescriptor ea2oyGroup[] =
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CFG_BACKUP, NULL, "Copia Config", UiMenuDesc("Save EEPROM configuration backup to CFGBAK.BIN on USB pendrive") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CFG_RESTORE, NULL, "Restaurar Config", UiMenuDesc("Verify CFGBAK.BIN and restore EEPROM configuration (RX only, reboots)") },
     { MENU_EA2OY, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
+};
+
+const MenuDescriptor t1Group[] =
+{
+    { MENU_T1, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Elecraft T1: el jack KEY controla el acoplador (punta = DATA, anillo = TUNE, cable estereo TRS). Ponlo ANTES de enchufar el cable: en modo manipulador el T1 podria parecer una tecla pulsada") },
+    { MENU_T1, MENU_ITEM, MENU_EA2OY_T1_WATTS, NULL, "Potencia TUNE", UiMenuDesc("Potencia de la portadora al sintonizar con F4 (0.5 a 2.0 W, regulada en lazo cerrado)") },
+    { MENU_T1, MENU_ITEM, MENU_T1_FOLLOW, NULL, "Seguir banda", UiMenuDesc("Si: al cambiar de banda la radio despierta al T1 (pulso corto, sin transmitir) y le envia la banda; el T1 carga el ajuste que guardo para esa banda") },
+    { MENU_T1, MENU_ITEM, MENU_T1_SEND_BAND, NULL, "Enviar banda", UiMenuDesc("Despierta al T1 y le envia la banda actual, sin transmitir. Sirve para probar el cable: con INFO en el T1, B1..B11 indica la banda recibida") },
+    { MENU_T1, MENU_ITEM, MENU_T1_BYPASS, NULL, "Bypass T1", UiMenuDesc("Despierta al T1 y le envia el codigo 12 (L y C a cero): queda en bypass hasta el siguiente envio de banda") },
+    { MENU_T1, MENU_ITEM, MENU_T1_STATUS, NULL, "Respuestas", UiMenuDesc("Peticiones del T1 contestadas y ultima banda enviada. 0 = el T1 no ha pedido nunca la banda (revisar cable o modo del jack)") },
+    { MENU_T1, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
 };
 
 
@@ -539,6 +551,7 @@ MenuGroupState infoGroupState;
 MenuGroupState debugGroupState;
 MenuGroupState hall_of_fameGroupState;
 MenuGroupState ea2oyGroupState;
+MenuGroupState t1GroupState;
 
 
 const MenuGroupDescriptor groups[] =
@@ -555,4 +568,7 @@ const MenuGroupDescriptor groups[] =
     { debugGroup, &debugGroupState, topGroup },  // Group 9
     { hall_of_fameGroup, &hall_of_fameGroupState, topGroup },  // Group 10
     { ea2oyGroup, &ea2oyGroupState, topGroup },  // Group 11
+    { t1Group, &t1GroupState, topGroup },  // Group 12
 };
+
+const uint16_t menu_groups_count = sizeof(groups) / sizeof(groups[0]);

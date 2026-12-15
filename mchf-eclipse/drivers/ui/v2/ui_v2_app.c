@@ -1,5 +1,6 @@
 /* EA2OY fork - UI v2 central coordinator, Apps Launcher, SSTV/WEFAX, WSPR/Beacon, Timesync UI. GPLv3. */
 #include "ui_v2_app.h"
+#include "uhsdr_board.h"   /* HAL_GetTick */
 #include "ui_v2_radio.h"
 #include "gfx.h"
 #include "gfx_theme.h"
@@ -2175,6 +2176,8 @@ static const ToolsSunBatCallbacks s_sb_cb = {
 
 static struct {
     bool       active;
+    bool       carrier;      /* false: TUNE pulse running, carrier not keyed yet */
+    uint32_t   start_ms;
     T1_Limiter lim;
     uint32_t   last_us;
     uint32_t   settled_ms;
@@ -2209,13 +2212,25 @@ static void main_t1_toggle(void)
     uint8_t band_id = T1_BandFromFreqHz(snap.freq_hz);
     UiV2Radio_T1StartTune(snap.freq_hz, band_id);
 
+    /* The T1 starts tuning when RF arrives after TUNE is released (manual p. 6: transmit while the
+     * green LED flashes, about 3 s). Key the carrier shortly after the end of the pulse. */
+    s_main_t1.carrier    = false;
+    s_main_t1.start_ms   = HAL_GetTick();
+    s_main_t1.settled_ms = 0u;
+    s_main_t1.active     = true;
+}
+
+static void main_t1_key_carrier(void)
+{
     T1_LimiterCfg cfg;
     T1_LimiterInitDefaults(&cfg);
-    cfg.target_watts = UiV2Radio_GetT1TargetWatts();
+    cfg.target_watts     = UiV2Radio_GetT1TargetWatts();
+    cfg.timeout_ms       = 10000u;   /* first tune of a band takes about 5 s (manual p. 2) */
+    cfg.swr_transient_ms = 1500u;    /* SWR jumps around while the relays search */
     T1_LimiterStart(&s_main_t1.lim, &cfg);
     s_main_t1.last_us    = UiV2Radio_NowUs();
     s_main_t1.settled_ms = 0u;
-    s_main_t1.active     = true;
+    s_main_t1.carrier    = true;
     UiV2Radio_SetTxDrive(1u, s_main_t1.lim.drive);
 }
 
@@ -2226,6 +2241,12 @@ static void main_t1_step(void)
     }
     if (Screen_Current() != &MainScreen) {
         main_t1_stop();
+        return;
+    }
+    if (!s_main_t1.carrier) {
+        if ((uint32_t)(HAL_GetTick() - s_main_t1.start_ms) >= UiV2Radio_T1TunePulseMs() + 300u) {
+            main_t1_key_carrier();
+        }
         return;
     }
     uint32_t now_us = UiV2Radio_NowUs();
@@ -2248,7 +2269,8 @@ static void main_t1_step(void)
     UiV2Radio_SetTxDrive(1u, drive);
     if (fwd_w >= 0.35f && swr <= 1.50f) {
         s_main_t1.settled_ms += dt_ms;
-        if (s_main_t1.settled_ms >= 300u) {
+        /* manual p. 8: once SWR has stayed stable for a few seconds, stop transmitting */
+        if (s_main_t1.settled_ms >= 2000u) {
             main_t1_stop();
         }
     } else {

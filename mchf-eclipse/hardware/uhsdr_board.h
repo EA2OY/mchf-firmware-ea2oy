@@ -707,6 +707,7 @@ typedef struct TransceiverState
 
     uint8_t ea2oy_key_jack;  /* 0 = Manip. CW, 1 = Elecraft T1 */
     uint8_t ea2oy_t1_watts;  /* 0 = 0.5 W, 1 = 1.0 W, 2 = 1.5 W, 3 = 2.0 W */
+    uint8_t ea2oy_t1_follow; /* FENIX: 1 = wake the T1 on band change so it loads that band (no TX) */
     uint8_t ea2oy_ui_theme;  /* 0 = Oscuro, 1 = Alto Contr., 2 = Noct. Rojo */
     uint8_t ea2oy_bat_alarm; /* 0 = Off, 1..21 = 10.5..12.5 V (default 6 = 11.0 V) */
     uint8_t ea2oy_scope_center; /* FENIX: 1 = tuned frequency centred (narrower x1 view), 0 = full width */

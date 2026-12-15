@@ -9,8 +9,10 @@
 extern "C" {
 #endif
 
-/* Elecraft T1 4-bit Band IDs */
+/* Elecraft T1 4-bit Band IDs (owner's manual rev B, p. 8): 1..11 = 160..6 m, 0 = ignored (T1 falls
+ * back to plain operation, no per-band memory), 12 = L and C set to 0 (bypass). */
 enum {
+    T1_BAND_NONE   = 0,
     T1_BAND_160M   = 1,
     T1_BAND_80M    = 2,
     T1_BAND_60M    = 3,
@@ -25,64 +27,72 @@ enum {
     T1_BAND_BYPASS = 12
 };
 
-/* Protocol timing constants (microseconds). Tolerance: +/-15%. */
-#define T1_TURNAROUND_US   10000u
-#define T1_BIT1_HIGH_US    4000u
-#define T1_BIT0_HIGH_US    1500u
-#define T1_BIT_LOW_US      1500u
-#define T1_REQ_MIN_US      200u
-#define T1_REQ_MAX_US      200000u
-#define T1_TUNE_PULSE_MS   250u
+/* Remote jack J3 (manual p. 8): tip = DATA, ring = TUNE, sleeve = ground.
+ * TUNE: pulling it to ground for about 1/2 s starts an auto-tune (like holding the T1 switch);
+ *       a shorter pull is a tap (power display mode). Either one wakes the T1 up.
+ * DATA: idle low. Once awake the T1 sends a 50 ms HIGH request pulse. 10 ms after its end the
+ *       controller sends the band ID, MSB first: per bit a high period (4 ms = 1, 1.5 ms = 0) and a
+ *       1.5 ms low period; the last low period may last forever. Timing tolerance +/-15 %. */
+#define T1_REQ_MIN_US        35000u   /* accepted request pulse width (nominal 50 ms) */
+#define T1_REQ_MAX_US        75000u
+#define T1_TURNAROUND_US     10000u
+#define T1_BIT1_HIGH_US      4000u
+#define T1_BIT0_HIGH_US      1500u
+#define T1_BIT_LOW_US        1500u
+#define T1_TUNE_PULSE_MS     600u     /* hold: auto-tune */
+#define T1_WAKE_PULSE_MS     200u     /* tap: wake up only (asks for band data, no tune) */
 
 typedef struct T1_Hal {
-    void     (*data_set_dir)(bool output); /* true: output, false: input w/ pull-up */
-    void     (*data_write)(bool high);     /* PE1 (Tip): true=high/release, false=low */
-    bool     (*data_read)(void);           /* PE1 (Tip): read current line level */
-    void     (*tune_write)(bool active);   /* PE0 (Ring): true=assert TUNE (low), false=release */
-    uint32_t (*now_us)(void);              /* monotonic microsecond counter */
+    void     (*data_drive)(bool drive);    /* true: drive DATA (output), false: listen (input) */
+    void     (*data_write)(bool high);     /* DATA level while driving */
+    bool     (*data_read)(void);           /* DATA level */
+    void     (*tune_write)(bool active);   /* true: pull TUNE to ground, false: release */
+    uint32_t (*cycles)(void);              /* free-running CPU cycle counter (DWT) */
+    uint32_t cyc_per_us;
+    uint32_t (*irq_save)(void);            /* mask interrupts for the bit train, returns old state */
+    void     (*irq_restore)(uint32_t);
 } T1_Hal;
 
-typedef enum {
-    T1_PROT_IDLE = 0,
-    T1_PROT_REQ_LOW,
-    T1_PROT_TURNAROUND,
-    T1_PROT_BIT_HIGH,
-    T1_PROT_BIT_LOW
-} T1_ProtState;
-
 typedef struct T1_Ctrl {
-    T1_Hal       hal;
-    T1_ProtState state;
-    uint8_t      current_band;   /* T1_BAND_* */
-    uint8_t      tx_band;
-    uint8_t      bit_pos;        /* 3 down to 0 */
-    bool         pending_push;
-    uint32_t     t_mark_us;
-    bool         tune_active;
-    uint32_t     tune_start_us;
-    uint32_t     tune_dur_us;
-    uint32_t     requests_seen;
-    uint32_t     frames_sent;
+    T1_Hal            hal;
+    volatile uint8_t  current_band;   /* answered to every request */
+    volatile uint8_t  override_band;  /* one-shot answer (e.g. bypass), 0xFF = none */
+    volatile bool     req_high;
+    volatile uint32_t rise_cyc;
+    bool              tune_active;
+    uint32_t          tune_start_cyc;
+    uint32_t          tune_dur_cyc;
+    volatile uint32_t requests_seen;
+    volatile uint32_t frames_sent;
+    volatile uint32_t bad_pulses;
+    volatile uint8_t  last_sent;
+    volatile uint32_t last_answer_ms; /* caller time stamp of the last answer (0 = never) */
 } T1_Ctrl;
 
-/* Map RF frequency in Hz to Elecraft T1 Band ID (1..11, or 12=bypass if out of bands). */
+/* Map RF frequency in Hz to the T1 band ID (1..11, or T1_BAND_NONE outside the bands). */
 uint8_t     T1_BandFromFreqHz(uint32_t freq_hz);
 const char* T1_BandName(uint8_t band_id);
 
-/* Initialize T1 protocol controller and release PE1/PE0 to idle. */
+/* Initialize the controller: DATA listening, TUNE released. */
 void T1_Init(T1_Ctrl* t1, const T1_Hal* hal);
 
-/* Set current band (for answering T1 requests); if push=true, proactively transmits frame. */
-void T1_SetBand(T1_Ctrl* t1, uint8_t band_id, bool push);
+/* Band answered to the next requests. */
+void T1_SetBand(T1_Ctrl* t1, uint8_t band_id);
 
-/* Assert TUNE pulse on PE0 (Ring) for pulse_ms (0 -> default 250 ms). */
+/* Answer only the next request with this band ID (e.g. T1_BAND_BYPASS). */
+void T1_SetOneShotBand(T1_Ctrl* t1, uint8_t band_id);
+
+/* Pull TUNE to ground for pulse_ms (T1_TUNE_PULSE_MS = auto-tune, T1_WAKE_PULSE_MS = wake only). */
 void T1_TriggerTune(T1_Ctrl* t1, uint16_t pulse_ms);
+bool T1_TuneActive(const T1_Ctrl* t1);
 
-/* Non-blocking protocol step (call frequently in main loop or timer ISR). */
+/* Main loop: releases TUNE at the end of the pulse. */
 void T1_Poll(T1_Ctrl* t1);
 
-/* Convenience blocking send (polls until frame completes, <= ~35 ms). */
-void T1_SendBandBlocking(T1_Ctrl* t1, uint8_t band_id);
+/* Call on every DATA edge (EXTI, both edges). Answers a valid request at once (about 30 ms,
+ * the bit train itself with interrupts masked so its timing stays within tolerance).
+ * Returns true when a band ID was sent. */
+bool T1_DataEdgeIsr(T1_Ctrl* t1);
 
 /* ---------------------------------------------------------------- Closed-loop 1 W Auto-Limiter */
 
