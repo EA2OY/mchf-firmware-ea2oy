@@ -622,7 +622,8 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_EA2OY_T1_FOLLOW                      439     // 0=off, 1=wake T1 on band change with a tap, 2=with a 0.6 s hold
 #define EEPROM_EA2OY_T1_DATAPULL                    440     // T1 DATA input: 0=pull-down, 1=pull-up, 2=none
 #define EEPROM_EA2OY_T1_TUNEPULL                    441     // T1 TUNE ring: 0=internal pull-up, 1=none
-#define EEPROM_FIRST_UNUSED                         442		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_EA2OY_T1_TUNEFET                     442     // T1 TUNE via external MOSFET: 0=direct, 1=MOSFET (inverted)
+#define EEPROM_FIRST_UNUSED                         443		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)
 

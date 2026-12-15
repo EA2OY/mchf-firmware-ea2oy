@@ -530,6 +530,7 @@ const MenuDescriptor ea2oyGroup[] =
 const MenuDescriptor t1Group[] =
 {
     { MENU_T1, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Elecraft T1: el jack KEY controla el acoplador (punta = DATA, anillo = TUNE, cable estereo TRS). Ponlo ANTES de enchufar el cable: en modo manipulador el T1 podria parecer una tecla pulsada") },
+    { MENU_T1, MENU_ITEM, MENU_T1_TUNEFET, NULL, "TUNE por transistor", UiMenuDesc("Si: entre la mcHF y el T1 hay un adaptador con un MOSFET N en la linea TUNE (puerta al anillo de la mcHF con 10k a masa, drenador al anillo del T1, fuente a masa). La radio pone el anillo ALTO para pulsar TUNE. No: conexion directa (el T1 queda bloqueado)") },
     { MENU_T1, MENU_ITEM, MENU_EA2OY_T1_WATTS, NULL, "Potencia TUNE", UiMenuDesc("Potencia de la portadora al sintonizar con F4 (0.5 a 2.0 W, regulada en lazo cerrado)") },
     { MENU_T1, MENU_ITEM, MENU_T1_FOLLOW, NULL, "Seguir banda", UiMenuDesc("Al cambiar de banda la radio despierta al T1 sin transmitir y le envia la banda; el T1 carga el ajuste que guardo para esa banda. Toque = pulso de 0,3 s (modo potencia). Pulsado = 0,6 s (modo sintonia: el T1 espera RF 3 s y se apaga)") },
     { MENU_T1, MENU_ITEM, MENU_T1_SEND_BAND, NULL, "Enviar banda", UiMenuDesc("Mantiene TUNE 0,6 s (el T1 se enciende con el LED verde) y contesta a su peticion con la banda actual. La radio no transmite. Con INFO en el T1, B1..B11 indica la banda recibida") },

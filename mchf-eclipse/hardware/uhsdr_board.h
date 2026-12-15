@@ -709,6 +709,7 @@ typedef struct TransceiverState
     uint8_t ea2oy_t1_watts;  /* 0 = 0.5 W, 1 = 1.0 W, 2 = 1.5 W, 3 = 2.0 W */
     uint8_t ea2oy_t1_datapull; /* FENIX: T1 DATA input resistor 0 = pull-down, 1 = pull-up, 2 = none */
     uint8_t ea2oy_t1_tunepull; /* FENIX: T1 TUNE (ring) internal pull-up 0 = on, 1 = none (line left to the T1) */
+    uint8_t ea2oy_t1_tunefet;  /* FENIX: 1 = TUNE through an external N-MOSFET (PE0 push-pull, high = TUNE) */
     uint8_t ea2oy_t1_follow; /* FENIX: 1 = wake the T1 on band change so it loads that band (no TX) */
     uint8_t ea2oy_ui_theme;  /* 0 = Oscuro, 1 = Alto Contr., 2 = Noct. Rojo */
     uint8_t ea2oy_bat_alarm; /* 0 = Off, 1..21 = 10.5..12.5 V (default 6 = 11.0 V) */

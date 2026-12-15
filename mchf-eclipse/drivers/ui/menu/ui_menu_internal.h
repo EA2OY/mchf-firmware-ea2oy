@@ -341,6 +341,7 @@ enum
     MENU_T1_PULSE,
     MENU_T1_DATAPULL,
     MENU_T1_TUNEPULL,
+    MENU_T1_TUNEFET,
     MAX_RADIO_CONFIG_ITEM   // Number of radio configuration menu items - This must ALWAYS remain as the LAST item!
 };
 

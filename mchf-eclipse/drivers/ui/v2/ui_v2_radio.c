@@ -1044,9 +1044,15 @@ static bool t1_hal_data_read(void)
     return (PADDLE_DIT_PIO->IDR & PADDLE_DIT) != 0u;
 }
 
+static bool s_t1_tunefet;   /* TUNE through an external N-MOSFET: drive high to pull the T1 ring down */
+
 static void t1_hal_tune_write(bool active)
 {
-    PADDLE_DAH_PIO->BSRR = active ? ((uint32_t)PADDLE_DAH << 16) : PADDLE_DAH;
+    if (s_t1_tunefet) {
+        PADDLE_DAH_PIO->BSRR = active ? PADDLE_DAH : ((uint32_t)PADDLE_DAH << 16);
+    } else {
+        PADDLE_DAH_PIO->BSRR = active ? ((uint32_t)PADDLE_DAH << 16) : PADDLE_DAH;
+    }
 }
 
 static uint32_t t1_hal_cycles(void)
@@ -1080,12 +1086,23 @@ void UiV2Radio_ApplyKeyJackMode(void)
         CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-        /* TUNE: open-drain output, released (high-Z, pull-up); no interrupt from our own pulses */
-        HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
-        g.Pin  = PADDLE_DAH;
-        g.Mode = GPIO_MODE_OUTPUT_OD;
-        /* with the pull-up the radio feeds ~3.3 V (40 kOhm) into the T1 even when it is off */
-        g.Pull = (ts.ea2oy_t1_tunepull == 1u) ? GPIO_NOPULL : GPIO_PULLUP;
+        s_t1_tunefet = (ts.ea2oy_t1_tunefet != 0u);
+        if (s_t1_tunefet) {
+            /* TUNE through an external N-MOSFET (gate on the ring of the mcHF jack, drain to the T1 ring):
+             * the T1 ring is referred to its 9 V battery and anything below that reads as "pressed",
+             * so it must see a truly open switch. PE0 push-pull, low = released, high = TUNE. */
+            HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_RESET);
+            g.Pin  = PADDLE_DAH;
+            g.Mode = GPIO_MODE_OUTPUT_PP;
+            g.Pull = GPIO_NOPULL;
+        } else {
+            /* TUNE direct: open-drain output, released (high-Z, pull-up) */
+            HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
+            g.Pin  = PADDLE_DAH;
+            g.Mode = GPIO_MODE_OUTPUT_OD;
+            /* with the pull-up the radio feeds ~3.3 V (40 kOhm) into the T1 even when it is off */
+            g.Pull = (ts.ea2oy_t1_tunepull == 1u) ? GPIO_NOPULL : GPIO_PULLUP;
+        }
         HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
         /* TUNE edges only go to the line log (ours and any the T1 might make) */
         EXTI->RTSR |= (uint32_t)PADDLE_DAH;

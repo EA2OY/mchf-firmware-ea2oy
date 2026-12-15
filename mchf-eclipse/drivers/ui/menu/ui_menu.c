@@ -4525,6 +4525,16 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             break;
         }
 
+        case MENU_T1_TUNEFET:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_tunefet, 0, 1, 0, 1);
+            if (var_change && ts.ea2oy_key_jack != 0u)
+            {
+                UiV2Radio_ApplyKeyJackMode();
+            }
+            txt_ptr = ts.ea2oy_t1_tunefet ? "Si" : "No";
+            clr = ts.ea2oy_t1_tunefet ? Green : White;
+            break;
+
         case MENU_T1_TUNEPULL:
             var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_tunepull, 0, 1, 0, 1);
             if (var_change && ts.ea2oy_key_jack != 0u)

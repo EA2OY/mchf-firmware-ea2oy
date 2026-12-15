@@ -284,8 +284,8 @@ static int c_t1(DbgCall* c)
     uint32_t ed = 0, hi = 0, lo = 0, req = 0, ans = 0, bad = 0;
     UiV2Radio_T1GetLine(&dh, &th, &ed, &hi, &lo);
     UiV2Radio_T1GetStats(&req, &ans, &bad, &band);
-    Dbg_Printf("t1 pull=%u tunepull=%u jack=%u follow=%u data=%u tune=%u edges=%lu last_high_us=%lu last_low_us=%lu req=%lu ans=%lu bad=%lu last_band=%u\n",
-               ts.ea2oy_t1_datapull, ts.ea2oy_t1_tunepull, ts.ea2oy_key_jack, ts.ea2oy_t1_follow, dh, th, (unsigned long)ed, (unsigned long)hi, (unsigned long)lo,
+    Dbg_Printf("t1 pull=%u tunepull=%u tunefet=%u jack=%u follow=%u data=%u tune=%u edges=%lu last_high_us=%lu last_low_us=%lu req=%lu ans=%lu bad=%lu last_band=%u\n",
+               ts.ea2oy_t1_datapull, ts.ea2oy_t1_tunepull, ts.ea2oy_t1_tunefet, ts.ea2oy_key_jack, ts.ea2oy_t1_follow, dh, th, (unsigned long)ed, (unsigned long)hi, (unsigned long)lo,
                (unsigned long)req, (unsigned long)ans, (unsigned long)bad, band);
     return DBG_DONE;
 }

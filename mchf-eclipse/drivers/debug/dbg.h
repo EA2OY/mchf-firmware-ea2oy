@@ -4,7 +4,7 @@
 #define FENIX_DBG_H
 #include <stdint.h>
 
-#define FENIX_FW_VERSION   "Beta 2.7.6"
+#define FENIX_FW_VERSION   "Beta 2.7.7"
 #define FENIX_DBG_PROTO    1
 
 /* main loop */
