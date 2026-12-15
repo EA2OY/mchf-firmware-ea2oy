@@ -32,6 +32,7 @@
 #include "arm_const_structs.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <math.h>
 
@@ -136,9 +137,9 @@ static int var_fmt(const DbgVar* v, char* out, int cap)
     case T_I16: return snprintf(out, (size_t)cap, "%d", *(volatile int16_t*)v->p);
     case T_U32: return snprintf(out, (size_t)cap, "%lu", (unsigned long)*(volatile uint32_t*)v->p);
     case T_I32: return snprintf(out, (size_t)cap, "%ld", (long)*(volatile int32_t*)v->p);
-    case T_F32: return snprintf(out, (size_t)cap, "%.3f", (double)*(volatile float*)v->p);
+    case T_F32: return Dbg_FmtF(out, cap, *(volatile float*)v->p, 3);
     case T_FN:  { float f = v->fn(); if (f == (float)(int32_t)f) { return snprintf(out, (size_t)cap, "%ld", (long)f); }
-                  return snprintf(out, (size_t)cap, "%.3f", (double)f); }
+                  return Dbg_FmtF(out, cap, f, 3); }
     }
     return 0;
 }
@@ -444,6 +445,7 @@ static void print_fault(const BbFault* f)
 }
 static void print_hang(const BbHang* h)
 {
+    if (h->stalled_ms == 0xFFFFFFFFu) { Dbg_Puts("hang source=watchdog (reset por IWDG; pcs = ultimas muestras antes del reinicio)\n"); }
     Dbg_Printf("hang boot=%lu t_ms=%lu stalled_ms=%lu isr_pm=%lu psv_pm=%lu crumb=%lX\n  pcs", (unsigned long)h->boot,
                (unsigned long)h->t_ms, (unsigned long)h->stalled_ms, (unsigned long)h->isr_pm, (unsigned long)h->psv_pm,
                (unsigned long)h->crumb);
@@ -512,6 +514,24 @@ static int c_mode(DbgCall* c)
         if (strcmp(m, k_modes[i].n) == 0) { UiDriver_SetDemodMode(k_modes[i].m); return DBG_DONE; }
     }
     return Dbg_Fail(1, "modo: usb lsb cw am sam fm digi next");
+}
+static int c_band(DbgCall* c)
+{
+    const char* n = arg(c, 0);
+    if (!n) {
+        Dbg_Printf("band=%s\n", (ts.band && ts.band->name) ? ts.band->name : "?");
+        return DBG_DONE;
+    }
+    if (g_dbg.perm < DBG_PERM_CONTROL) { return Dbg_Fail(3, "requiere 'unlock control'"); }
+    if (ts.txrx_mode != TRX_MODE_RX) { return Dbg_Fail(7, "en TX"); }
+    for (int i = 0; i < MAX_BAND_NUM; i++) {
+        if (bandInfo[i] && bandInfo[i]->name && strcasecmp(bandInfo[i]->name, n) == 0) {
+            if (!band_enabled[i]) { return Dbg_Fail(1, "banda desactivada en el menu"); }
+            UiV2Radio_SelectBand(i);
+            return DBG_DONE;
+        }
+    }
+    return Dbg_Fail(1, "banda: 160m 80m 60m 40m 30m 20m 17m 15m 12m 10m 6m 4m 2m ... (como en pantalla)");
 }
 static int c_step(DbgCall* c)
 {
@@ -814,15 +834,22 @@ static int c_cap_get(DbgCall* c)
         c->u.n.a += n;
     }
     if (c->u.n.a < total) { return DBG_MORE; }
-    Dbg_Printf("=end %lu\n", (unsigned long)total);
+    Dbg_Printf("=end %lu %08lX\n", (unsigned long)total, (unsigned long)Dbg_BinCrc32());
     return DBG_DONE;
 }
 static int c_cap_fft(DbgCall* c)
 {
     int i = c->u.it.idx;
     const int len = sd.spec_len ? (int)sd.spec_len : 256;
-    if (c->step == 0u) { Dbg_Printf("fft len=%d magnify=%u hz_per_pixel=%.3f center_hz=%lu\n", len, sd.magnify, (double)sd.hz_per_pixel, (unsigned long)sd.FFT_frequency); }
-    for (int k = 0; k < 16 && i < len; k++, i++) { Dbg_Printf("%.2f%s", (double)sd.FFT_Samples[i], (i % 16 == 15) ? "\n" : " "); }
+    char fb[24];
+    if (c->step == 0u) {
+        Dbg_FmtF(fb, sizeof fb, sd.hz_per_pixel, 3);
+        Dbg_Printf("fft len=%d magnify=%u hz_per_pixel=%s center_hz=%lu\n", len, sd.magnify, fb, (unsigned long)sd.FFT_frequency);
+    }
+    for (int k = 0; k < 16 && i < len; k++, i++) {
+        Dbg_FmtF(fb, sizeof fb, sd.FFT_Samples[i], 2);
+        Dbg_Printf("%s%s", fb, (i % 16 == 15) ? "\n" : " ");
+    }
     c->u.it.idx = i;
     if (i < len) { return DBG_MORE; }
     Dbg_Puts("\n");
@@ -839,15 +866,22 @@ static int c_cap_wfall(DbgCall* c)
         c->u.n.a += n;
     }
     if (c->u.n.a < total) { return DBG_MORE; }
-    Dbg_Printf("=end %lu\n", (unsigned long)total);
+    Dbg_Printf("=end %lu %08lX\n", (unsigned long)total, (unsigned long)Dbg_BinCrc32());
     return DBG_DONE;
 }
 
 static int c_gen(DbgCall* c)
 {
     if (!arg(c, 0) || strcmp(arg(c, 0), "off") == 0) { s_gen_on = 0u; isr_armed_update(); return DBG_DONE; }
-    const float hz = strtof(arg(c, 0), NULL);
-    const float dbfs = arg(c, 1) ? strtof(arg(c, 1), NULL) : -60.0f;
+    /* accepts "<hz> [dbfs]" and "hz=<hz> [dbfs=<dbfs>]" (with the keys the old parser read 0 Hz, 0 dBFS) */
+    const char* a0 = arg(c, 0);
+    const char* a1 = arg(c, 1);
+    if (strncmp(a0, "hz=", 3) == 0) { a0 += 3; }
+    if (a1 && strncmp(a1, "dbfs=", 5) == 0) { a1 += 5; }
+    char* endp = NULL;
+    const float hz = strtof(a0, &endp);
+    if (endp == a0 || hz < -23000.0f || hz > 23000.0f) { return Dbg_Fail(1, "uso: dsp gen <hz -23000..23000> [dbfs] | off"); }
+    const float dbfs = a1 ? strtof(a1, NULL) : -60.0f;
     const float fs = (sizeof(iq_data_t) == 4u) ? 2147483647.0f : 32767.0f;
     s_gen_on = 0u;
     const float w = 2.0f * (float)M_PI * hz / 48000.0f;
@@ -855,7 +889,10 @@ static int c_gen(DbgCall* c)
     s_gen_amp = fs * powf(10.0f, (dbfs > 0.0f ? 0.0f : dbfs) / 20.0f);
     s_gen_on = 1u;
     isr_armed_update();
-    Dbg_Printf("gen hz=%.1f dbfs=%.1f (IQ offset from LO, sin antena = medida limpia)\n", (double)hz, (double)dbfs);
+    char fh[20], fd[20];
+    Dbg_FmtF(fh, sizeof fh, hz, 1);
+    Dbg_FmtF(fd, sizeof fd, dbfs > 0.0f ? 0.0f : dbfs, 1);
+    Dbg_Printf("gen hz=%s dbfs=%s (IQ offset from LO, sin antena = medida limpia)\n", fh, fd);
     return DBG_DONE;
 }
 static int c_codec(DbgCall* c)
@@ -891,9 +928,10 @@ static int c_bench(DbgCall* c)
             uint32_t t1 = DWT->CYCCNT;
             for (int k = 0; k < 10; k++) { Iq96_Interpolate(it, out, in); }
             uint32_t t2 = DWT->CYCCNT;
-            Dbg_Printf("hb96_decim_cyc=%lu hb96_interp_cyc=%lu per_irq_both_channels_cyc=%lu (%.1f%% CPU at 1500 irq/s)\n",
-                       (unsigned long)((t1 - t0) / 10u), (unsigned long)((t2 - t1) / 10u), (unsigned long)(2u * (t2 - t0) / 10u),
-                       (double)(2.0f * (float)(t2 - t0) / 10.0f * 1500.0f / (float)SystemCoreClock * 100.0f));
+            char fp[20];
+            Dbg_FmtF(fp, sizeof fp, 2.0f * (float)(t2 - t0) / 10.0f * 1500.0f / (float)SystemCoreClock * 100.0f, 1);
+            Dbg_Printf("hb96_decim_cyc=%lu hb96_interp_cyc=%lu per_irq_both_channels_cyc=%lu (%s%% CPU at 1500 irq/s)\n",
+                       (unsigned long)((t1 - t0) / 10u), (unsigned long)((t2 - t1) / 10u), (unsigned long)(2u * (t2 - t0) / 10u), fp);
         }
         free(d); free(it);
     }
@@ -1119,7 +1157,7 @@ static int c_lcd_shot(DbgCall* c)
     c->u.n.a += SHOT_ROWS;
     if (c->u.n.a < GFX_SCR_H) { return DBG_MORE; }
     Dbg_ShotAbort();
-    Dbg_Printf("=end %lu\n", (unsigned long)(GFX_SCR_W * GFX_SCR_H * 2u));
+    Dbg_Printf("=end %lu %08lX\n", (unsigned long)(GFX_SCR_W * GFX_SCR_H * 2u), (unsigned long)Dbg_BinCrc32());
     return DBG_DONE;
 }
 static int c_lcd_redraw(DbgCall* c) { (void)c; const Screen* s = Screen_Current(); if (s && s->draw_full) { s->draw_full(); } return DBG_DONE; }
@@ -1161,6 +1199,7 @@ static const DbgCmd k_cmds[] = {
     { "watch", R, c_watch, "<v1,v2,..> [hz] | off", "telemetria periodica (!w)" },
     { "freq", R, c_freq, "[hz]", "leer o fijar frecuencia" },
     { "mode", R, c_mode, "[usb|lsb|cw|am|sam|fm|digi|next]", "leer o fijar modo" },
+    { "band", R, c_band, "[nombre]", "leer o cambiar de banda (memoria de banda del VFO activo)" },
     { "step", C, c_step, "up|down", "paso de sintonia" },
     { "key", C, c_key, "[tecla] [hold]", "pulsar una tecla fisica" },
     { "enc", C, c_enc, "1|2|3|f <pasos>", "girar un mando" },

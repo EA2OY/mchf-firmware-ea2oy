@@ -119,9 +119,34 @@ uint16_t Dbg_Crc16(uint16_t crc, const uint8_t* p, uint32_t n)
     return crc;
 }
 
+/* CRC-32 (IEEE, as zlib) of a whole binary stream: restarts at offset 0, reported on the "=end" line */
+static uint32_t s_bin_crc = 0xFFFFFFFFu;
+uint32_t Dbg_BinCrc32(void) { return ~s_bin_crc; }
+
+/* "<integer>.<dec digits>" without the float printf (newlib-nano prints nothing for %f) */
+int Dbg_FmtF(char* out, int cap, float f, int dec)
+{
+    if (f != f) { return snprintf(out, (size_t)cap, "nan"); }
+    uint32_t scale = 1u;
+    for (int i = 0; i < dec; i++) { scale *= 10u; }
+    const int neg = f < 0.0f;
+    float a = neg ? -f : f;
+    if (a > 2.0e9f) { return snprintf(out, (size_t)cap, "%s%s", neg ? "-" : "", "inf"); }
+    uint32_t ip = (uint32_t)a;
+    uint32_t fp = (uint32_t)((a - (float)ip) * (float)scale + 0.5f);
+    if (fp >= scale) { ip++; fp -= scale; }
+    if (dec <= 0) { return snprintf(out, (size_t)cap, "%s%lu", neg ? "-" : "", (unsigned long)ip); }
+    return snprintf(out, (size_t)cap, "%s%lu.%0*lu", neg ? "-" : "", (unsigned long)ip, dec, (unsigned long)fp);
+}
+
 /* one binary chunk line: "=<offset> <crc16hex> <base64>\n" (max 192 raw bytes) */
 void Dbg_BinLine(uint32_t offset, const uint8_t* p, int n)
 {
+    if (offset == 0u) { s_bin_crc = 0xFFFFFFFFu; }
+    for (int i = 0; i < n; i++) {
+        s_bin_crc ^= p[i];
+        for (int k = 0; k < 8; k++) { s_bin_crc = (s_bin_crc >> 1) ^ (0xEDB88320u & (0u - (s_bin_crc & 1u))); }
+    }
     char b[280];
     int k = snprintf(b, sizeof b, "=%lu %04X ", (unsigned long)offset, Dbg_Crc16(0xFFFFu, p, (uint32_t)n));
     k += Dbg_B64(p, n, b + k);

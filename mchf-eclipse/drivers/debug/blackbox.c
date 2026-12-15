@@ -81,6 +81,21 @@ void Bb_Init(void)
     } else {
         bb.fault_streak = 0u;
     }
+    /* A watchdog reset means the previous run froze where the audio-interrupt hang detector could not
+     * see it (e.g. an interrupt storm above the audio priority). Keep a hang record of it, built from
+     * what survived the reset, so it is persisted to the EEPROM history like a detected hang. */
+    if ((csr & RCC_CSR_WDGRSTF) && bb.boot_count > 1u &&
+        !(bb.hang.valid == BB_REC_MAGIC && bb.hang.boot + 1u == bb.boot_count)) {
+        BbHang* h = &bb.hang;
+        memset(h, 0, sizeof *h);
+        h->boot = bb.boot_count - 1u;
+        h->stalled_ms = 0xFFFFFFFFu;          /* marker: found by the watchdog, length unknown */
+        h->crumb = s_prev_crumb;
+        for (uint32_t k = 0; k < 8u; k++) { h->pcs[k] = s_prev_pcs[k]; }
+        h->valid = BB_REC_MAGIC;
+        bb.pending_notice = 1u;
+        Bb_Event(BBE_HANG, 1, (int32_t)s_prev_pcs[0]);
+    }
     s_beat = s_beat_seen = 0u;
     Bb_Event(BBE_BOOT, (uint16_t)(csr >> 24), (int32_t)bb.boot_count);
 }

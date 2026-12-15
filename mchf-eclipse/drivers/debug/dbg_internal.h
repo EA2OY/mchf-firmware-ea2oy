@@ -58,6 +58,8 @@ int      Dbg_Fail(int code, const char* msg);
 int      Dbg_B64(const uint8_t* in, int n, char* out);
 uint16_t Dbg_Crc16(uint16_t crc, const uint8_t* p, uint32_t n);
 void     Dbg_BinLine(uint32_t offset, const uint8_t* p, int n);
+uint32_t Dbg_BinCrc32(void);          /* CRC-32 of the stream sent since offset 0 */
+int      Dbg_FmtF(char* out, int cap, float f, int dec);
 void     Dbg_Exit(void);
 void     Dbg_RequestSafeBoot(void);
 void     Dbg_RebootDfu(void);
