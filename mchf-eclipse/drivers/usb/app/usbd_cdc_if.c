@@ -387,13 +387,16 @@ static void CDC_InitiateTransmit(USBD_HandleTypeDef *pdev)
     uint16_t USB_Tx_ptr;
     uint16_t USB_Tx_length;
 
-    if (CDC_Tx_Length > CDC_DATA_FS_IN_PACKET_SIZE)
+    /* FENIX: packets of at most 60 bytes. Always a short packet, so the host completes every read at once
+     * (no zero-length packet needed), and never a packet that fills the whole 16-word TX FIFO. */
+#define CDC_TX_CHUNK (CDC_DATA_FS_IN_PACKET_SIZE - 4)
+    if (CDC_Tx_Length > CDC_TX_CHUNK)
     {
         USB_Tx_ptr = CDC_Tx_PtrOut;
-        USB_Tx_length = CDC_DATA_FS_IN_PACKET_SIZE;
+        USB_Tx_length = CDC_TX_CHUNK;
 
-        CDC_Tx_PtrOut += CDC_DATA_FS_IN_PACKET_SIZE;
-        CDC_Tx_Length -= CDC_DATA_FS_IN_PACKET_SIZE;
+        CDC_Tx_PtrOut += CDC_TX_CHUNK;
+        CDC_Tx_Length -= CDC_TX_CHUNK;
     }
     else
     {
@@ -463,6 +466,14 @@ static int8_t  CDC_DataIn (USBD_HandleTypeDef *pdev)
         }
         else
         {
+            /* FENIX: we are in the completion callback of the previous packet, but the class still has
+             * TxState = 1 until this function returns, so USBD_CDC_TransmitPacket() refused the next
+             * packet (BUSY): the rest of any message longer than 64 bytes was lost and USB output
+             * stayed blocked for good. Release the class state before chaining the next packet. */
+            if (pdev->pClassData != NULL)
+            {
+                ((USBD_CDC_HandleTypeDef*)pdev->pClassData)->TxState = 0;
+            }
             CDC_InitiateTransmit(pdev);
         }
     }

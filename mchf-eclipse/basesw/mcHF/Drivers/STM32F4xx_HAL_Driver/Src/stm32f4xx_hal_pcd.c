@@ -1282,7 +1282,10 @@ static HAL_StatusTypeDef PCD_WriteEmptyTxFifo(PCD_HandleTypeDef *hpcd, uint32_t 
   
   len32b = (len + 3U) / 4U;
  
-  while  ( (USBx_INEP(epnum)->DTXFSTS & USB_OTG_DTXFSTS_INEPTFSAV) > len32b &&
+  /* FENIX: '>=' (as in later ST HAL releases). With '>' a packet that fills the whole TX FIFO
+   * (61..64 bytes on the 16-word CDC data FIFO) was never written, the FIFO-empty interrupt stayed
+   * enabled and the CPU was trapped in the USB interrupt forever (radio frozen, audio buzzing). */
+  while  ( (USBx_INEP(epnum)->DTXFSTS & USB_OTG_DTXFSTS_INEPTFSAV) >= len32b &&
           ep->xfer_count < ep->xfer_len &&
             ep->xfer_len != 0U)
   {
@@ -1301,7 +1304,7 @@ static HAL_StatusTypeDef PCD_WriteEmptyTxFifo(PCD_HandleTypeDef *hpcd, uint32_t 
     ep->xfer_count += len;
   }
   
-  if(len <= 0U)
+  if (ep->xfer_len <= ep->xfer_count)   /* FENIX: transfer complete (was 'len <= 0', never true) */
   {
     fifoemptymsk = 0x1U << epnum;
     USBx_DEVICE->DIEPEMPMSK &= ~fifoemptymsk;
