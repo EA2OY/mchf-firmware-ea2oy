@@ -239,13 +239,53 @@ void Dbg_WatchLine(void)
 static int c_help(DbgCall* c);
 static int c_t1(DbgCall* c)
 {
-    (void)c;
+    const char* sub = arg(c, 0);
+    if (sub && strcmp(sub, "log") == 0) {
+        if (arg(c, 1) && strcmp(arg(c, 1), "clear") == 0) { UiV2Radio_T1LogClear(); return DBG_DONE; }
+        uint32_t k = c->u.it.idx, cyc0 = 0, cyc = 0, prev = 0;
+        uint8_t tn = 0, lv = 0;
+        const uint32_t mhz = SystemCoreClock / 1000000u;
+        if (c->step == 0u) { Dbg_Printf("t1 log n=%lu (us desde la primera, linea, nivel tras el flanco)\n", (unsigned long)UiV2Radio_T1LogCount()); }
+        (void)UiV2Radio_T1LogGet(0, &cyc0, NULL, NULL);
+        for (int j = 0; j < 8 && UiV2Radio_T1LogGet(k, &cyc, &tn, &lv); j++, k++) {
+            if (k > 0u) { (void)UiV2Radio_T1LogGet(k - 1u, &prev, NULL, NULL); } else { prev = cyc; }
+            Dbg_Printf("%lu %s %u (+%lu)\n", (unsigned long)((cyc - cyc0) / mhz), tn ? "TUNE" : "DATA", lv,
+                       (unsigned long)((cyc - prev) / mhz));
+        }
+        c->u.it.idx = (int)k;
+        return UiV2Radio_T1LogGet(k, NULL, NULL, NULL) ? DBG_MORE : DBG_DONE;
+    }
+    if (sub && (strcmp(sub, "pulse") == 0 || strcmp(sub, "send") == 0 || strcmp(sub, "pull") == 0 || strcmp(sub, "tunepull") == 0)) {
+        if (g_dbg.perm < DBG_PERM_CONTROL) { return Dbg_Fail(3, "requiere 'unlock control'"); }
+        if (ts.ea2oy_key_jack == 0u) { return Dbg_Fail(1, "jack KEY en modo CW: activar 'Modo Jack KEY = Elecraft T1' en el menu"); }
+        if (strcmp(sub, "pulse") == 0) {
+            long ms = arg(c, 1) ? num(arg(c, 1)) : 600;
+            if (!UiV2Radio_T1Pulse((uint32_t)ms)) { return Dbg_Fail(1, "uso: t1 pulse <20..3000 ms> (solo en RX)"); }
+            return DBG_DONE;
+        }
+        if (strcmp(sub, "send") == 0) {
+            if (!UiV2Radio_T1SendBand(0u)) { return Dbg_Fail(7, "no en RX"); }
+            return DBG_DONE;
+        }
+        const char* v = arg(c, 1);
+        if (strcmp(sub, "tunepull") == 0) {
+            if (!v || (strcmp(v, "up") != 0 && strcmp(v, "none") != 0)) { return Dbg_Fail(1, "uso: t1 tunepull up|none"); }
+            ts.ea2oy_t1_tunepull = (strcmp(v, "none") == 0) ? 1u : 0u;
+            UiV2Radio_ApplyKeyJackMode();
+            return DBG_DONE;
+        }
+        uint8_t p = v && strcmp(v, "up") == 0 ? 1u : v && strcmp(v, "none") == 0 ? 2u : v && strcmp(v, "down") == 0 ? 0u : 9u;
+        if (p > 2u) { return Dbg_Fail(1, "uso: t1 pull down|up|none"); }
+        ts.ea2oy_t1_datapull = p;
+        UiV2Radio_ApplyKeyJackMode();
+        return DBG_DONE;
+    }
     uint8_t dh = 0, th = 0, band = 0;
     uint32_t ed = 0, hi = 0, lo = 0, req = 0, ans = 0, bad = 0;
     UiV2Radio_T1GetLine(&dh, &th, &ed, &hi, &lo);
     UiV2Radio_T1GetStats(&req, &ans, &bad, &band);
-    Dbg_Printf("t1 jack=%u follow=%u data=%u tune=%u edges=%lu last_high_us=%lu last_low_us=%lu req=%lu ans=%lu bad=%lu last_band=%u\n",
-               ts.ea2oy_key_jack, ts.ea2oy_t1_follow, dh, th, (unsigned long)ed, (unsigned long)hi, (unsigned long)lo,
+    Dbg_Printf("t1 pull=%u tunepull=%u jack=%u follow=%u data=%u tune=%u edges=%lu last_high_us=%lu last_low_us=%lu req=%lu ans=%lu bad=%lu last_band=%u\n",
+               ts.ea2oy_t1_datapull, ts.ea2oy_t1_tunepull, ts.ea2oy_key_jack, ts.ea2oy_t1_follow, dh, th, (unsigned long)ed, (unsigned long)hi, (unsigned long)lo,
                (unsigned long)req, (unsigned long)ans, (unsigned long)bad, band);
     return DBG_DONE;
 }
@@ -1180,7 +1220,7 @@ static int c_lcd_redraw(DbgCall* c) { (void)c; const Screen* s = Screen_Current(
 #define D DBG_PERM_DANGER
 static const DbgCmd k_cmds[] = {
     { "hello", R, c_hello, "", "version, protocolo, permisos" },
-    { "t1", R, c_t1, "", "Elecraft T1: niveles de DATA/TUNE, flancos, ultimo pulso, peticiones (solo lectura)" },
+    { "t1", R, c_t1, "[log [clear] | pulse <ms> | send | pull down|up|none | tunepull up|none]", "Elecraft T1: estado; log de flancos; pulse/send/pull con 'unlock control' (la radio NO transmite)" },
     { "help", R, c_help, "[comando]", "esta ayuda" },
     { "exit", R, c_exit, "", "cerrar la sesion (vuelve el CAT)" },
     { "unlock", R, c_unlock, "control|danger", "subir permisos de la sesion" },

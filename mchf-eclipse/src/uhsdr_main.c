@@ -97,6 +97,10 @@ void HAL_GPIO_EXTI_Callback (uint16_t GPIO_Pin)
         {
             UiV2Radio_T1DataEdgeIsr();
         }
+        else
+        {
+            UiV2Radio_T1TuneEdgeIsr();
+        }
         return;
     }
     if (ts.paddles_active != false)

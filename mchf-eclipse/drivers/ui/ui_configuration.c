@@ -281,6 +281,8 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_EA2OY_KEY_JACK, &ts.ea2oy_key_jack, 0, 0, 1 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_T1_WATTS, &ts.ea2oy_t1_watts, 1, 0, 3 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_T1_FOLLOW, &ts.ea2oy_t1_follow, 1, 0, 2 },
+    { ConfigEntry_UInt8, EEPROM_EA2OY_T1_DATAPULL, &ts.ea2oy_t1_datapull, 0, 0, 2 },
+    { ConfigEntry_UInt8, EEPROM_EA2OY_T1_TUNEPULL, &ts.ea2oy_t1_tunepull, 0, 0, 1 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_UI_THEME, &ts.ea2oy_ui_theme, 0, 0, 2 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_BAT_ALARM, &ts.ea2oy_bat_alarm, 6, 0, 21 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_SCOPE_CLEAN, &ts.ea2oy_scope_clean, 1, 0, 2 },

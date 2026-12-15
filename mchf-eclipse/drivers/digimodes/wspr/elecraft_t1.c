@@ -143,7 +143,9 @@ static void send_band(T1_Ctrl* t1, uint32_t req_end_cyc, uint8_t band)
     if (t1->hal.irq_restore) {
         t1->hal.irq_restore(irq);
     }
-    /* The last low period may last forever: release to the (pulled-down) input, the line stays low. */
+    /* The last low period may last forever: keep it 20 ms (with a pull-up on DATA the line rises when
+     * released, which must not look like the start of another bit), then listen again. */
+    wait_until(t1, t1->hal.cycles(), 20000u);
     t1->hal.data_drive(false);
 }
 

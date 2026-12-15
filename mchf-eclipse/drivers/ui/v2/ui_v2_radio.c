@@ -1084,15 +1084,19 @@ void UiV2Radio_ApplyKeyJackMode(void)
         HAL_GPIO_WritePin(PADDLE_DAH_PIO, PADDLE_DAH, GPIO_PIN_SET);
         g.Pin  = PADDLE_DAH;
         g.Mode = GPIO_MODE_OUTPUT_OD;
-        g.Pull = GPIO_PULLUP;
+        /* with the pull-up the radio feeds ~3.3 V (40 kOhm) into the T1 even when it is off */
+        g.Pull = (ts.ea2oy_t1_tunepull == 1u) ? GPIO_NOPULL : GPIO_PULLUP;
         HAL_GPIO_Init(PADDLE_DAH_PIO, &g);
-        EXTI->IMR &= ~(uint32_t)PADDLE_DAH;
+        /* TUNE edges only go to the line log (ours and any the T1 might make) */
+        EXTI->RTSR |= (uint32_t)PADDLE_DAH;
+        EXTI->FTSR |= (uint32_t)PADDLE_DAH;
+        EXTI->IMR  |= (uint32_t)PADDLE_DAH;
 
         /* DATA: input with pull-down, interrupt on both edges, push-pull when driven */
         HAL_GPIO_WritePin(PADDLE_DIT_PIO, PADDLE_DIT, GPIO_PIN_RESET);
         g.Pin  = PADDLE_DIT;
         g.Mode = GPIO_MODE_IT_RISING_FALLING;
-        g.Pull = GPIO_PULLDOWN;
+        g.Pull = (ts.ea2oy_t1_datapull == 1u) ? GPIO_PULLUP : (ts.ea2oy_t1_datapull == 2u) ? GPIO_NOPULL : GPIO_PULLDOWN;
         HAL_GPIO_Init(PADDLE_DIT_PIO, &g);
         PADDLE_DIT_PIO->OTYPER &= ~(uint32_t)PADDLE_DIT;
 
@@ -1128,12 +1132,63 @@ void UiV2Radio_ApplyKeyJackMode(void)
     }
 }
 
+/* Line log: every DATA and TUNE edge with its time, for the debug command "t1 log" */
+#define T1_LOG_N 64u
+static volatile uint32_t s_t1_log_cyc[T1_LOG_N];
+static volatile uint8_t  s_t1_log_what[T1_LOG_N];   /* bit1: 0 = DATA, 1 = TUNE; bit0: level after the edge */
+static volatile uint32_t s_t1_log_n;
+
+static void t1_log(uint8_t tune, uint8_t level)
+{
+    uint32_t i = s_t1_log_n;
+    s_t1_log_cyc[i % T1_LOG_N]  = DWT->CYCCNT;
+    s_t1_log_what[i % T1_LOG_N] = (uint8_t)((tune ? 2u : 0u) | (level ? 1u : 0u));
+    s_t1_log_n = i + 1u;
+}
+
+void UiV2Radio_T1TuneEdgeIsr(void)
+{
+    if (!s_t1_inited || ts.ea2oy_key_jack == 0u) {
+        return;
+    }
+    t1_log(1u, (PADDLE_DAH_PIO->IDR & PADDLE_DAH) ? 1u : 0u);
+}
+
+uint32_t UiV2Radio_T1LogCount(void) { return s_t1_log_n; }
+void     UiV2Radio_T1LogClear(void) { s_t1_log_n = 0u; }
+/* k = 0 oldest kept entry; returns 0 when out of range */
+uint8_t UiV2Radio_T1LogGet(uint32_t k, uint32_t* cyc, uint8_t* tune, uint8_t* level)
+{
+    uint32_t n = s_t1_log_n, first = (n > T1_LOG_N) ? n - T1_LOG_N : 0u;
+    if (first + k >= n) { return 0u; }
+    uint32_t i = (first + k) % T1_LOG_N;
+    if (cyc)   { *cyc = s_t1_log_cyc[i]; }
+    if (tune)  { *tune = (s_t1_log_what[i] & 2u) ? 1u : 0u; }
+    if (level) { *level = s_t1_log_what[i] & 1u; }
+    return 1u;
+}
+
+/* debug: pull TUNE to ground for ms (no RF from the radio) */
+uint8_t UiV2Radio_T1Pulse(uint32_t ms)
+{
+    if (ts.ea2oy_key_jack == 0u || ts.txrx_mode != TRX_MODE_RX || ms < 20u || ms > 3000u) {
+        return 0u;
+    }
+    if (!s_t1_inited) {
+        UiV2Radio_ApplyKeyJackMode();
+    }
+    s_t1_wake_pending = false;
+    T1_TriggerTune(&s_t1, (uint16_t)ms);
+    return 1u;
+}
+
 /* From the EXTI interrupt (both edges of DATA) while the jack is in T1 mode. */
 void UiV2Radio_T1DataEdgeIsr(void)
 {
     if (!s_t1_inited || ts.ea2oy_key_jack == 0u) {
         return;
     }
+    t1_log(0u, (PADDLE_DIT_PIO->IDR & PADDLE_DIT) ? 1u : 0u);
     if (T1_DataEdgeIsr(&s_t1)) {
         uint32_t now = HAL_GetTick();
         s_t1.last_answer_ms = now ? now : 1u;

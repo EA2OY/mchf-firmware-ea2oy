@@ -537,6 +537,8 @@ const MenuDescriptor t1Group[] =
     { MENU_T1, MENU_ITEM, MENU_T1_STATUS, NULL, "Respuestas", UiMenuDesc("Peticiones del T1 contestadas y ultima banda enviada. 0 = el T1 no ha pedido nunca la banda (revisar cable o modo del jack)") },
     { MENU_T1, MENU_ITEM, MENU_T1_LINE, NULL, "Linea DATA/TUNE", UiMenuDesc("Nivel actual de DATA (punta) y TUNE (anillo), A = alto, B = bajo, y cuantos cambios ha tenido DATA. Si DATA no cambia nunca al encender el T1, su peticion no llega") },
     { MENU_T1, MENU_ITEM, MENU_T1_PULSE, NULL, "Ultimo pulso DATA", UiMenuDesc("Duracion del ultimo nivel alto y del ultimo bajo vistos en DATA, en ms. La peticion del T1 es un alto de unos 50 ms") },
+    { MENU_T1, MENU_ITEM, MENU_T1_DATAPULL, NULL, "Resist. DATA", UiMenuDesc("Resistencia interna de la radio en la linea DATA. Bajada: el T1 tiene que poner el alto. Subida: sirve si el T1 solo tira a masa y suelta (colector abierto). Prueba la otra si el T1 nunca da respuesta") },
+    { MENU_T1, MENU_ITEM, MENU_T1_TUNEPULL, NULL, "Resist. TUNE", UiMenuDesc("Subida: la radio pone una resistencia interna a 3,3 V en el anillo (TUNE). Ninguna: el anillo queda solo con lo que ponga el T1 (prueba esto si con el cable puesto el T1 no responde a sus botones). Mide antes la tension del anillo del T1 sin cable: debe ser 5 V o menos") },
     { MENU_T1, MENU_STOP, 0, NULL, NULL, UiMenuDesc("") }
 };
 

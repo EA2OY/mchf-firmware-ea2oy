@@ -4513,6 +4513,27 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             break;
         }
 
+        case MENU_T1_DATAPULL:
+        {
+            static const char* const pn[3] = { "Bajada", "Subida", "Ninguna" };
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_datapull, 0, 2, 0, 1);
+            if (var_change && ts.ea2oy_key_jack != 0u)
+            {
+                UiV2Radio_ApplyKeyJackMode();
+            }
+            txt_ptr = pn[ts.ea2oy_t1_datapull <= 2u ? ts.ea2oy_t1_datapull : 0u];
+            break;
+        }
+
+        case MENU_T1_TUNEPULL:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_t1_tunepull, 0, 1, 0, 1);
+            if (var_change && ts.ea2oy_key_jack != 0u)
+            {
+                UiV2Radio_ApplyKeyJackMode();
+            }
+            txt_ptr = ts.ea2oy_t1_tunepull ? "Ninguna" : "Subida";
+            break;
+
         case MENU_T1_STATUS:
         {
             uint32_t req = 0, ans = 0, bad = 0;
