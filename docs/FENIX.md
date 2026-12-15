@@ -25,6 +25,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.2 | `2e5e1bfd` | Compilada (corregido el cuelgue USB del HAL) |
 | Beta 2.7.3 | `13d90e1b` | Compilada (protocolo Elecraft T1 según el manual y menú Elecraft T1) |
 | Beta 2.7.4 | `dda39fe0` | Compilada (correcciones de la auditoría 2.7.2: decimales en el modo debug, `dsp gen`, `band`, CRC32, variable 411, cuelgues por watchdog en la caja negra) |
+| Beta 2.7.5 | `b7b2bbe1` | Compilada (T1: "Enviar banda" con pulsación de 0,6 s y diagnóstico de la línea DATA/TUNE) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
