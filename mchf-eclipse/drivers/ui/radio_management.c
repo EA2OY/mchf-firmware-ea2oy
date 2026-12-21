@@ -337,6 +337,7 @@ const digital_mode_desc_t digimodes[DigitalMode_Num_Modes] =
     { "NAVTEX"  , true },
     { "WSPR"    , true },
     { "BEACON"  , true },
+    { "FT2"     , true },
 };
 
 static void RadioManagement_SetCouplingForFrequency(uint32_t freq);
@@ -615,6 +616,7 @@ bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
 #endif
                             || digital_mode == DigitalMode_FT8
                             || digital_mode == DigitalMode_FT4
+                            || digital_mode == DigitalMode_FT2
                             || digital_mode == DigitalMode_WSPR
                             || digital_mode == DigitalMode_BEACON
                     )
@@ -632,6 +634,7 @@ bool RadioManagement_IsDigiTxMode(void)
         case DigitalMode_BPSK:
         case DigitalMode_FT8:
         case DigitalMode_FT4:
+        case DigitalMode_FT2:
         case DigitalMode_WSPR:
         case DigitalMode_BEACON:
             return true;

@@ -21,7 +21,7 @@ typedef struct {
     uint16_t ms;     /* 0..999 */
 } tsu_civil_t;
 
-typedef enum { TSU_PROTO_FT8 = 0, TSU_PROTO_FT4 = 1 } tsu_proto_t;
+typedef enum { TSU_PROTO_FT8 = 0, TSU_PROTO_FT4 = 1, TSU_PROTO_FT2 = 2 } tsu_proto_t;
 
 bool     Tsu_IsLeap(int year);
 uint8_t  Tsu_DaysInMonth(int year, int mon);

@@ -2639,6 +2639,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
                 break;
             case DigitalMode_FT8:
             case DigitalMode_FT4:
+            case DigitalMode_FT2:
                 Ftx_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
                 break;
             case DigitalMode_SSTV:

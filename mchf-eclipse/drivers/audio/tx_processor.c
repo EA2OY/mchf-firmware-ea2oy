@@ -1003,6 +1003,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             break;
         case DigitalMode_FT8:
         case DigitalMode_FT4:
+        case DigitalMode_FT2:
             signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Ftx_IsrTxSample48k, false);
             iq_gain_comp = SSB_GAIN_COMP;
             break;

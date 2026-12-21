@@ -1633,6 +1633,9 @@ void UiDriver_DisplayDemodMode()
 		case DigitalMode_FT4:
 			txt = "FT4";
 			break;
+		case DigitalMode_FT2:
+			txt = "FT2";
+			break;
 		case DigitalMode_SSTV:
 			txt = "SSTV";
 			break;
@@ -7784,9 +7787,11 @@ void UiDriver_TaskHandler_MainTasks()
 		{
 		case DigitalMode_FT8:
 		case DigitalMode_FT4:
+		case DigitalMode_FT2:
 			if (!UiV2_OwnsFtxStep())
 			{
-				const tsu_proto_t tsu_p = (ts.digital_mode == DigitalMode_FT4) ? TSU_PROTO_FT4 : TSU_PROTO_FT8;
+				const tsu_proto_t tsu_p = (ts.digital_mode == DigitalMode_FT4) ? TSU_PROTO_FT4 :
+				                          (ts.digital_mode == DigitalMode_FT2) ? TSU_PROTO_FT2 : TSU_PROTO_FT8;
 				const uint64_t utc_ms = Timesync_NowMs();
 				const uint64_t slot_idx = Tsu_SlotIndex(utc_ms, tsu_p);
 				static uint64_t last_slot_idx = UINT64_MAX;

@@ -313,7 +313,7 @@ static void draw_status_bar(bool full)
     }
 
     if (full || cur_state.proto != drawn_state.proto) {
-        const char* pstr = (cur_state.proto == FTX_FT4) ? "FT4" : "FT8";
+        const char* pstr = (cur_state.proto == FTX_FT2) ? "FT2" : (cur_state.proto == FTX_FT4) ? "FT4" : "FT8";
         Widget_PillState(SB_PROTO_X, 2, H_STATUS - 4, pstr, &Gfx_Font10, WPILL_ACCENT, t->panel);
     }
 
@@ -611,7 +611,9 @@ static bool ftx_on_touch(int x, int y, bool hold)
     /* 1. Status bar */
     if (y < Y_SEP_TOP) {
         if (x < SB_BAND_X && callbacks.on_mode_changed) {
-            cur_state.proto = (cur_state.proto == FTX_FT8) ? FTX_FT4 : FTX_FT8;
+            /* cycle FT8 -> FT4 -> FT2 -> FT8 */
+            cur_state.proto = (cur_state.proto == FTX_FT8) ? FTX_FT4 :
+                              (cur_state.proto == FTX_FT4) ? FTX_FT2 : FTX_FT8;
             qso.cfg.proto = cur_state.proto;
             callbacks.on_mode_changed(cur_state.proto);
             return true;

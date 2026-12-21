@@ -57,7 +57,8 @@ static bool s_station_dirty;
 typedef enum {
     PEND_NONE = 0,
     PEND_FT8,
-    PEND_FT4
+    PEND_FT4,
+    PEND_FT2
 } PendingApp_t;
 static PendingApp_t s_pending_app;
 
@@ -66,10 +67,26 @@ typedef enum {
     STD_MODE_NONE = 0,
     STD_MODE_FT8,
     STD_MODE_FT4,
+    STD_MODE_FT2,
     STD_MODE_SSTV,
     STD_MODE_WSPR,
     STD_MODE_NAVTEX
 } StdFreqMode_t;
+
+/* ftx protocol -> standard-frequency mode / digital-mode id (FT8/FT4 unchanged; FT2 added) */
+static StdFreqMode_t std_mode_for_proto(ftx_proto_t p)
+{
+    if (p == FTX_FT2) { return STD_MODE_FT2; }
+    if (p == FTX_FT4) { return STD_MODE_FT4; }
+    return STD_MODE_FT8;
+}
+
+static uint8_t digi_id_for_proto(ftx_proto_t p)
+{
+    if (p == FTX_FT2) { return UIV2_DIGI_FT2; }
+    if (p == FTX_FT4) { return UIV2_DIGI_FT4; }
+    return UIV2_DIGI_FT8;
+}
 
 static const uint32_t k_ft8_freqs[] = {
     1840000u, 3573000u, 5357000u, 7074000u, 10136000u,
@@ -78,6 +95,11 @@ static const uint32_t k_ft8_freqs[] = {
 static const uint32_t k_ft4_freqs[] = {
     3575500u, 7047500u, 10140000u, 14080000u,
     18104000u, 21140000u, 24919000u, 28180000u
+};
+/* FT2 has no fixed global calling freq; it shares the FT8 HF band set (band centres) */
+static const uint32_t k_ft2_freqs[] = {
+    1840000u, 3573000u, 5357000u, 7074000u, 10136000u,
+    14074000u, 18100000u, 21074000u, 24915000u, 28074000u
 };
 static const uint32_t k_sstv_freqs[] = {
     3730000u, 7171000u, 14230000u, 21340000u, 28680000u
@@ -99,6 +121,7 @@ static StdFreqTable get_std_table(StdFreqMode_t m)
     switch (m) {
     case STD_MODE_FT8:    return (StdFreqTable){ k_ft8_freqs,    10u, 5u };
     case STD_MODE_FT4:    return (StdFreqTable){ k_ft4_freqs,     8u, 3u };
+    case STD_MODE_FT2:    return (StdFreqTable){ k_ft2_freqs,    10u, 5u };
     case STD_MODE_SSTV:   return (StdFreqTable){ k_sstv_freqs,    5u, 2u };
     case STD_MODE_WSPR:   return (StdFreqTable){ k_wspr_freqs,    9u, 4u };
     case STD_MODE_NAVTEX: return (StdFreqTable){ k_navtex_freqs,  1u, 0u };
@@ -157,7 +180,7 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
 {
     const Screen* cs = Screen_Current();
     if (cs == &FtxScreen) {
-        return (ScreenFtx_State()->proto == FTX_FT4) ? STD_MODE_FT4 : STD_MODE_FT8;
+        return std_mode_for_proto((ftx_proto_t)ScreenFtx_State()->proto);
     }
     if (cs == &SstvWefax_Screen) {
         return STD_MODE_SSTV;
@@ -172,6 +195,7 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
         switch (snap->digital_mode) {
         case UIV2_DIGI_FT8:    return STD_MODE_FT8;
         case UIV2_DIGI_FT4:    return STD_MODE_FT4;
+        case UIV2_DIGI_FT2:    return STD_MODE_FT2;
         case UIV2_DIGI_SSTV:   return STD_MODE_SSTV;
         case UIV2_DIGI_WSPR:   return STD_MODE_WSPR;
         case UIV2_DIGI_NAVTEX: return STD_MODE_NAVTEX;
@@ -227,6 +251,7 @@ static const char* demod_pill_text(const UiV2Radio_Snapshot* s)
         case UIV2_DIGI_BPSK:   return "PSK";
         case UIV2_DIGI_FT8:    return "FT8";
         case UIV2_DIGI_FT4:    return "FT4";
+        case UIV2_DIGI_FT2:    return "FT2";
         case UIV2_DIGI_SSTV:   return "SSTV";
         case UIV2_DIGI_WEFAX:  return "WFAX";
         case UIV2_DIGI_NAVTEX: return "NAVT";
@@ -299,7 +324,8 @@ static void ftx_cb_menu(bool sync_requested)
         UiV2Radio_TxStop();
         Ftx_Stop();
         Overlay_Release(OVL_FTX);
-        s_pending_app = (ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 : PEND_FT8;
+        s_pending_app = (ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 :
+                        (ScreenFtx_State()->proto == FTX_FT2) ? PEND_FT2 : PEND_FT8;
         Wizard_Open();
         Screen_Switch(&TimesyncWizard_Screen);
     } else {
@@ -316,9 +342,9 @@ static void ftx_cb_mode_changed(ftx_proto_t p)
 
     UiV2Radio_Snapshot snap;
     UiV2Radio_GetSnapshot(&snap);
-    StdFreqMode_t sm = (p == FTX_FT4) ? STD_MODE_FT4 : STD_MODE_FT8;
+    StdFreqMode_t sm = std_mode_for_proto(p);
     uint32_t f = std_freq_for_band(sm, snap.freq_hz);
-    UiV2Radio_SaveAndEnterDigiMode((p == FTX_FT4) ? UIV2_DIGI_FT4 : UIV2_DIGI_FT8, f);
+    UiV2Radio_SaveAndEnterDigiMode(digi_id_for_proto(p), f);
 
     uint32_t ovl_bytes = 0u, sram_bytes = 0u;
     void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
@@ -333,10 +359,10 @@ static void launch_ftx_now(ftx_proto_t proto)
 {
     UiV2Radio_Snapshot snap;
     UiV2Radio_GetSnapshot(&snap);
-    StdFreqMode_t sm = (proto == FTX_FT4) ? STD_MODE_FT4 : STD_MODE_FT8;
+    StdFreqMode_t sm = std_mode_for_proto(proto);
     uint32_t freq_hz = std_freq_for_band(sm, snap.freq_hz);
 
-    UiV2Radio_SaveAndEnterDigiMode((proto == FTX_FT4) ? UIV2_DIGI_FT4 : UIV2_DIGI_FT8, freq_hz);
+    UiV2Radio_SaveAndEnterDigiMode(digi_id_for_proto(proto), freq_hz);
 
     uint32_t ovl_bytes = 0u, sram_bytes = 0u;
     void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
@@ -380,7 +406,7 @@ static void launch_ftx_now(ftx_proto_t proto)
 static void open_ftx_app(ftx_proto_t proto)
 {
     if (!Timesync_IsSynced()) {
-        s_pending_app = (proto == FTX_FT4) ? PEND_FT4 : PEND_FT8;
+        s_pending_app = (proto == FTX_FT4) ? PEND_FT4 : (proto == FTX_FT2) ? PEND_FT2 : PEND_FT8;
         Wizard_Open();
         Screen_Switch(&TimesyncWizard_Screen);
         return;
@@ -1138,6 +1164,7 @@ static void wiz_finish_check(void)
         Wizard_Close();
         if (p == PEND_FT8)      { launch_ftx_now(FTX_FT8); }
         else if (p == PEND_FT4) { launch_ftx_now(FTX_FT4); }
+        else if (p == PEND_FT2) { launch_ftx_now(FTX_FT2); }
         else                    { UiV2Radio_RestoreSavedMode(); UiV2_ReturnToMain(); }
     }
 }
@@ -1709,7 +1736,7 @@ typedef struct {
 } AppTileDef;
 
 static const AppTileDef k_app_tiles[APP_COUNT] = {
-    { "FT8 / FT4",    "QSO Digital",    "Decodificador y secuenciador FT8/FT4" },
+    { "FT8 / FT4",    "QSO Digital",    "Decodificador y secuenciador FT8/FT4/FT2" },
     { "SSTV / WEFAX", "Imagen HF",      "Receptor SSTV VIS y Weather Fax" },
     { "NAVTEX / CW",  "Texto Digi",     "Decodificador NAVTEX, CW2 y PSK" },
     { "WSPR / BALIZA","Baliza TX",      "Transmisor WSPR-2 y baliza CW/QRSS" },
@@ -1937,7 +1964,8 @@ static QuickMenuMode_t qm_get_mode(void* ctx)
     UiV2Radio_GetSnapshot(&s);
     if (s.dmod_mode == UIV2_DEMOD_CW) { return QM_MODE_CW; }
     if (s.dmod_mode == UIV2_DEMOD_DIGI) {
-        if (s.digital_mode == UIV2_DIGI_FT8 || s.digital_mode == UIV2_DIGI_FT4) { return QM_MODE_FTX; }
+        if (s.digital_mode == UIV2_DIGI_FT8 || s.digital_mode == UIV2_DIGI_FT4 ||
+            s.digital_mode == UIV2_DIGI_FT2) { return QM_MODE_FTX; }
         if (s.digital_mode == UIV2_DIGI_SSTV || s.digital_mode == UIV2_DIGI_WEFAX) { return QM_MODE_SSTV; }
         return QM_MODE_DIGI;
     }
@@ -2019,7 +2047,9 @@ static void qm_get_value(void* ctx, QuickMenuMode_t mode, uint16_t opt_id,
         *clr_out = MENUV2_CLR_ACCENT;
         break;
     case QM_OPT_FTX_PROTO:
-        snprintf(val_out, (size_t)val_cap, "%s", (ScreenFtx_State()->proto == FTX_FT4) ? "FT4" : "FT8");
+        snprintf(val_out, (size_t)val_cap, "%s",
+                 (ScreenFtx_State()->proto == FTX_FT2) ? "FT2" :
+                 (ScreenFtx_State()->proto == FTX_FT4) ? "FT4" : "FT8");
         *clr_out = MENUV2_CLR_ACCENT;
         break;
     case QM_OPT_FTX_AUTO:
@@ -2076,9 +2106,13 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
     case QM_OPT_CW_DECODER:  UiV2Radio_AdjustCwDecoder(delta); break;
     case QM_OPT_CW_SIDETONE: UiV2Radio_AdjustCwSidetone(delta); break;
     case QM_OPT_CW_BEACON:   Screen_Switch(&WsprBeacon_Screen); break;
-    case QM_OPT_FTX_PROTO:
-        ftx_cb_mode_changed((ScreenFtx_State()->proto == FTX_FT4) ? FTX_FT8 : FTX_FT4);
+    case QM_OPT_FTX_PROTO: {
+        /* cycle FT8 -> FT4 -> FT2 -> FT8 */
+        ftx_proto_t cur = (ftx_proto_t)ScreenFtx_State()->proto;
+        ftx_proto_t nxt = (cur == FTX_FT8) ? FTX_FT4 : (cur == FTX_FT4) ? FTX_FT2 : FTX_FT8;
+        ftx_cb_mode_changed(nxt);
         break;
+    }
     case QM_OPT_FTX_AUTO:    FtxQso_CycleAutoMode(ScreenFtx_Qso()); break;
     case QM_OPT_FTX_PARITY:  ScreenFtx_State()->tx_parity ^= 1u; break;
     case QM_OPT_SSTV_SAVE:   img_toggle_save_bmp(); Screen_Switch(&SstvWefax_Screen); break;
@@ -2664,7 +2698,8 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
                                     const UiV2Radio_Snapshot* s, uint64_t utc_ms)
 {
     ftx_proto_t proto = feed_screen ? ScreenFtx_State()->proto : FTX_FT8;
-    tsu_proto_t tsu_p = (proto == FTX_FT4) ? TSU_PROTO_FT4 : TSU_PROTO_FT8;
+    tsu_proto_t tsu_p = (proto == FTX_FT4) ? TSU_PROTO_FT4 :
+                        (proto == FTX_FT2) ? TSU_PROTO_FT2 : TSU_PROTO_FT8;
     uint64_t slot_len = Tsu_SlotLengthMs(tsu_p);
     uint64_t slot_idx = Tsu_SlotIndex(utc_ms, tsu_p);
     uint32_t slot_utc_s = (uint32_t)((slot_idx * slot_len) / 1000ULL);

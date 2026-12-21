@@ -111,7 +111,7 @@ void Tsu_FormatIso(char *b, const tsu_civil_t *c)
     put2(b + 17, c->sec); b[19] = 'Z'; b[20] = 0;
 }
 
-uint32_t Tsu_SlotLengthMs(tsu_proto_t p) { return p == TSU_PROTO_FT4 ? 7500u : 15000u; }
+uint32_t Tsu_SlotLengthMs(tsu_proto_t p) { return p == TSU_PROTO_FT4 ? 7500u : (p == TSU_PROTO_FT2 ? 3750u : 15000u); }
 uint64_t Tsu_SlotIndex(uint64_t t, tsu_proto_t p) { return t / Tsu_SlotLengthMs(p); }
 uint32_t Tsu_SlotPhaseMs(uint64_t t, tsu_proto_t p) { return (uint32_t)(t % Tsu_SlotLengthMs(p)); }
 uint8_t  Tsu_SlotParity(uint64_t t, tsu_proto_t p) { return (uint8_t)(Tsu_SlotIndex(t, p) & 1u); }

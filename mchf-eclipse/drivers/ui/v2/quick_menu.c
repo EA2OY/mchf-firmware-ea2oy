@@ -51,7 +51,7 @@ static const QuickMenuItemDef s_profiles[QM_MODE_COUNT][QUICKMENU_MAX_ITEMS] = {
         { QM_OPT_CW_BEACON,   "CW Beacon",     "Start / stop CW / QRSS beacon" },
     },
     [QM_MODE_FTX] = {
-        { QM_OPT_FTX_PROTO,  "Protocol",       "Switch between FT8 (15s) and FT4 (7.5s)" },
+        { QM_OPT_FTX_PROTO,  "Protocol",       "Switch between FT8 (15s) / FT4 (7.5s) / FT2 (3.75s)" },
         { QM_OPT_FTX_AUTO,   "Sequencer",      "Cycle Manual / Semi-Auto / Full-Auto" },
         { QM_OPT_FTX_PARITY, "TX Slot",        "Toggle Even / Odd transmission slot" },
         { QM_OPT_POWER,      "TX Power",       "Adjust TX output power" },
