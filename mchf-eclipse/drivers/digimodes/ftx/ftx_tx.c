@@ -22,7 +22,8 @@ static int16_t s_tx_level = FTX_TX_LEVEL_DEFAULT;
 
 static void build_pulse(ftx_ctx_t* c)
 {
-    const float bt = (c->proto == FTX_FT4) ? FTX_FT4_BT : FTX_FT8_BT;
+    /* [EA2OY] FT2 shares the FT4 Gaussian BT = 1.0 (only the symbol timing differs). */
+    const float bt = (c->proto == FTX_FT4 || c->proto == FTX_FT2) ? FTX_FT4_BT : FTX_FT8_BT;
     for (int i = 0; i <= 3 * FTX_TX_PULSE_Q; ++i)
     {
         float t = (float)i / (float)FTX_TX_PULSE_Q - 1.5f;
@@ -91,8 +92,18 @@ bool Ftx_QueueTx(const char* msg, uint16_t audio_hz, uint8_t parity)
     {
         ft4_encode(payload, tones);
         nsym = FT4_NN;
-        c->tx_sps = 2304u;
-        c->tx_spacing_hz = 1.0f / FT4_SYMBOL_PERIOD;
+        if (c->proto == FTX_FT2)
+        {
+            /* [EA2OY] FT2 = FT4 frame at double symbol rate (lib_proto is FT4 for both;
+               c->proto is the real one). 0.024 s symbol -> 1152 samples @ 48 kHz. */
+            c->tx_sps = (uint32_t)(FT2_SYMBOL_PERIOD * (float)FTX_TX_FS + 0.5f);
+            c->tx_spacing_hz = 1.0f / FT2_SYMBOL_PERIOD;
+        }
+        else
+        {
+            c->tx_sps = 2304u;
+            c->tx_spacing_hz = 1.0f / FT4_SYMBOL_PERIOD;
+        }
     }
     else
     {

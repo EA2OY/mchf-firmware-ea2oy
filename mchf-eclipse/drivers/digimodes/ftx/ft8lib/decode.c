@@ -200,10 +200,21 @@ void ftx_search_init(ftx_search_t* st, const ftx_waterfall_t* wf, int num_candid
     st->heap_size = 0;
     st->time_sub = 0;
     st->freq_sub = 0;
-    st->time_offset = -10;
     st->freq_offset = 0;
     st->done = 0;
     st->num_tones = (wf->protocol == FTX_PROTOCOL_FT4) ? 4 : 8;
+    /* [EA2OY] time_offset range, in blocks. FT2 (= FT4 frame at double symbol rate)
+       needs the range doubled so the ABSOLUTE time coverage matches FT4: the standard
+       TX signal (slot + 0.5 s delay) puts its first Costas block at ~21, beyond FT4's
+       +20. FT8/FT4 keep the original [-10, +20) -> unchanged behaviour. */
+    st->t_min = -10;
+    st->t_max = 20;
+    if (wf->symbol_period > 0.0f && wf->symbol_period < 0.75f * FT4_SYMBOL_PERIOD)
+    {
+        st->t_min = -20;
+        st->t_max = 40;
+    }
+    st->time_offset = st->t_min;
 }
 
 // Evaluate up to max_positions candidate positions. Returns true when the search is complete.
@@ -251,9 +262,9 @@ bool ftx_search_step(ftx_search_t* st, const ftx_waterfall_t* wf, int max_positi
         if ((++st->freq_offset + st->num_tones - 1) >= wf->num_bins)
         {
             st->freq_offset = 0;
-            if (++st->time_offset >= 20)
+            if (++st->time_offset >= st->t_max)
             {
-                st->time_offset = -10;
+                st->time_offset = st->t_min;
                 if (++st->freq_sub >= wf->freq_osr)
                 {
                     st->freq_sub = 0;

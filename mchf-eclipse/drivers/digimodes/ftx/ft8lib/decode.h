@@ -48,6 +48,7 @@ typedef struct
     WF_ELEM_T* mag;          ///< FFT magnitudes stored as uint8_t[blocks][time_osr][freq_osr][num_bins]
     int block_stride;        ///< Helper value = time_osr * freq_osr * num_bins
     ftx_protocol_t protocol; ///< Indicate if using FT4 or FT8
+    float symbol_period;     ///< [EA2OY] resolved symbol period in seconds (FT2 = 0.024; FT8/FT4 as before)
 } ftx_waterfall_t;
 
 /// Output structure of ftx_find_sync() and input structure of ftx_decode().
@@ -101,6 +102,7 @@ typedef struct
     int time_sub, freq_sub, time_offset, freq_offset;
     int num_tones;
     int done;
+    int t_min, t_max;   ///< [EA2OY] time_offset search range (FT2: doubled for the 2x symbol rate)
 } ftx_search_t;
 
 void ftx_search_init(ftx_search_t* st, const ftx_waterfall_t* wf, int num_candidates, ftx_candidate_t heap[], int min_score);

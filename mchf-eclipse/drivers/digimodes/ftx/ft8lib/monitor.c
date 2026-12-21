@@ -110,6 +110,7 @@ bool monitor_init(monitor_t* me, const monitor_config_t* cfg, void* wf_mem, void
     wf->block_stride = (cfg->time_osr * cfg->freq_osr * num_bins);
     wf->mag = (WF_ELEM_T*)wf_mem;
     wf->protocol = cfg->protocol;
+    wf->symbol_period = symbol_period;   /* [EA2OY] FT2 search range scales with it */
 
     me->symbol_period = symbol_period;
     me->max_mag = -120.0f;
