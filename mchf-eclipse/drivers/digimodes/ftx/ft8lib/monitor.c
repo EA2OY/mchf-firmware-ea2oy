@@ -36,8 +36,11 @@ static inline float sin_j(const float* T, int n, int j)
 
 bool monitor_mem_size(const monitor_config_t* cfg, size_t* wf_bytes, size_t* scratch_bytes, size_t* table_bytes)
 {
-    const float slot_time = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
-    const float symbol_period = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
+    // [EA2OY] cfg->symbol_period/slot_time > 0 override the protocol-derived timing (FT2)
+    const float slot_time = (cfg->slot_time > 0.0f) ? cfg->slot_time
+                          : ((cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME);
+    const float symbol_period = (cfg->symbol_period > 0.0f) ? cfg->symbol_period
+                              : ((cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD);
     const int block_size = (int)(cfg->sample_rate * symbol_period);
     const int nfft = block_size * cfg->freq_osr;
     const int m = largest_pow2_divisor(nfft);
@@ -68,8 +71,11 @@ bool monitor_init(monitor_t* me, const monitor_config_t* cfg, void* wf_mem, void
     {
         return false;
     }
-    float slot_time = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME;
-    float symbol_period = (cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
+    // [EA2OY] cfg->symbol_period/slot_time > 0 override the protocol-derived timing (FT2)
+    float slot_time = (cfg->slot_time > 0.0f) ? cfg->slot_time
+                    : ((cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SLOT_TIME : FT8_SLOT_TIME);
+    float symbol_period = (cfg->symbol_period > 0.0f) ? cfg->symbol_period
+                        : ((cfg->protocol == FTX_PROTOCOL_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD);
     // Compute DSP parameters that depend on the sample rate
     me->block_size = (int)(cfg->sample_rate * symbol_period); // samples corresponding to one FSK symbol
     me->subblock_size = me->block_size / cfg->time_osr;

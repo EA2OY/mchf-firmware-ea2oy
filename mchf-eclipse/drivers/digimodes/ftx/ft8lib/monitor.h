@@ -27,6 +27,11 @@ typedef struct
     int time_osr;            ///< Number of time subdivisions
     int freq_osr;            ///< Number of frequency subdivisions
     ftx_protocol_t protocol; ///< Protocol: FT4 or FT8
+    /* [EA2OY] FT2 timing override: 0 = derive from protocol (FT8/FT4, unchanged).
+       FT2 reuses the FT4 decode path but runs at double symbol rate, so the
+       waterfall must be built with FT2_SYMBOL_PERIOD / FT2_SLOT_TIME. */
+    float symbol_period;     ///< Symbol period in seconds (0: derive from protocol)
+    float slot_time;         ///< Slot duration in seconds (0: derive from protocol)
 } monitor_config_t;
 
 typedef struct

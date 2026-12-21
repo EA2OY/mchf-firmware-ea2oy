@@ -104,6 +104,10 @@ static bool make_plan(ftx_proto_t p, ftx_plan_t* pl)
     /* FT2 reuses the FT4 decode path (4-GFSK, Costas 4x4, LDPC 174/91, 87 data symbols);
        only the timing differs (symbol period 0.024 s, slot 3.75 s). */
     pl->mc.protocol = (p == FTX_FT8) ? FTX_PROTOCOL_FT8 : FTX_PROTOCOL_FT4;
+    /* [EA2OY] FT2 timing override for the waterfall (monitor derives FT8/FT4 timing from
+       the protocol otherwise; pl is not zero-initialized, so set both fields always) */
+    pl->mc.symbol_period = (p == FTX_FT2) ? FT2_SYMBOL_PERIOD : 0.0f;
+    pl->mc.slot_time = (p == FTX_FT2) ? FT2_SLOT_TIME : 0.0f;
     if (!monitor_mem_size(&pl->mc, &pl->wf, &pl->scratch, &pl->table))
         return false;
     const float sp = (p == FTX_FT2) ? FT2_SYMBOL_PERIOD : (p == FTX_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
