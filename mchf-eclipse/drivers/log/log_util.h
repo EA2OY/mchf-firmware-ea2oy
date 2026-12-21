@@ -6,7 +6,7 @@
 
 typedef enum {
     QM_FT8 = 0, QM_FT4, QM_SSB, QM_CW, QM_RTTY, QM_PSK, QM_SSTV, QM_WSPR,
-    QM_AM, QM_FM, QM_FREEDV, QM_COUNT
+    QM_AM, QM_FM, QM_FREEDV, QM_FT2, QM_COUNT
 } QsoMode;
 
 typedef enum {

@@ -212,7 +212,7 @@ static void rebuild_visible_list(bool jump_to_bottom)
 static void refresh_dup_flags(void)
 {
     uint8_t band = Log_BandFromHz(cur_state.freq_hz);
-    uint8_t mode = (cur_state.proto == FTX_FT4) ? (uint8_t)QM_FT4 : (uint8_t)QM_FT8;
+    uint8_t mode = (cur_state.proto == FTX_FT2) ? (uint8_t)QM_FT2 : (cur_state.proto == FTX_FT4) ? (uint8_t)QM_FT4 : (uint8_t)QM_FT8;
     for (int i = 0; i < all_count; i++) {
         ftx_parsed_msg_t p;
         if (FtxQso_ParseMsg(all_decs[i].raw.text, qso.cfg.my_call, &p) && p.from_call[0]) {

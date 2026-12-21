@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-typedef enum { FTX_FT8 = 0, FTX_FT4 } ftx_proto_t;
+typedef enum { FTX_FT8 = 0, FTX_FT4, FTX_FT2 } ftx_proto_t;
 
 #define FTX_DEC_FLAG_HASHED_CALL  0x01   /* message contains a <hashed> callsign */
 
@@ -38,6 +38,7 @@ int16_t Ftx_IsrTxSample48k(void);               /* ISR, TX audio at 48 kHz */
 #define FTX_MSG_LEN       36    /* message text buffer size incl. NUL (ftx_decode_t.text) */
 #define FTX_SLOT_MS_FT8   15000u
 #define FTX_SLOT_MS_FT4   7500u
+#define FTX_SLOT_MS_FT2   3750u   /* FT2: 3.75 s T/R cycle (signal ~2.47 s) */
 #define FTX_TX_DELAY_MS   500u  /* signal starts this long after the slot boundary */
 
 typedef enum {

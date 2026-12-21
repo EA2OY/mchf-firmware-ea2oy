@@ -116,7 +116,7 @@ static void fmt_report(int snr, char out[5])
 
 static uint8_t slot_parity_for(ftx_proto_t proto, uint32_t utc_s)
 {
-    uint32_t div_s = (proto == FTX_FT4) ? 7u : 15u;
+    uint32_t div_s = (proto == FTX_FT2) ? 3u : (proto == FTX_FT4) ? 7u : 15u;
     return (uint8_t)((utc_s / div_s) & 1u);
 }
 
@@ -138,7 +138,7 @@ static uint8_t current_band(const ftx_qso_t* q)
 
 static uint8_t current_mode(const ftx_qso_t* q)
 {
-    return (q->cfg.proto == FTX_FT4) ? (uint8_t)QM_FT4 : (uint8_t)QM_FT8;
+    return (q->cfg.proto == FTX_FT2) ? (uint8_t)QM_FT2 : (q->cfg.proto == FTX_FT4) ? (uint8_t)QM_FT4 : (uint8_t)QM_FT8;
 }
 
 static void format_grid4(const char* in, char out[5])

@@ -14,6 +14,9 @@ extern "C"
 #define FT4_SYMBOL_PERIOD (0.048f) ///< FT4 symbol duration, defines tone deviation in Hz and symbol rate
 #define FT4_SLOT_TIME     (7.5f)   ///< FT4 slot period
 
+#define FT2_SYMBOL_PERIOD (0.024f) ///< FT2: 4-GFSK at 2x FT4 rate (41.667 baud, NSPS 288 @12k)
+#define FT2_SLOT_TIME     (3.75f)  ///< FT2 T/R cycle (signal ~2.47 s)
+
 // Define FT8 symbol counts
 // FT8 message structure:
 //     S D1 S D2 S

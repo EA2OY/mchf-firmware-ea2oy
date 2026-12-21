@@ -177,6 +177,7 @@ int main(int argc, char** argv)
     for (int i = 1; i < argc; ++i)
     {
         if (strcmp(argv[i], "-ft4") == 0) proto = FTX_FT4;
+        else if (strcmp(argv[i], "-ft2") == 0) proto = FTX_FT2;
         else if (strcmp(argv[i], "-keep") == 0) keep_hash = true;
         else if (strcmp(argv[i], "-v") == 0) verbose = true;
         else if (strcmp(argv[i], "-osr") == 0 && i + 2 < argc)
@@ -196,7 +197,7 @@ int main(int argc, char** argv)
 
     if (nfiles == 0)
     {
-        fprintf(stderr, "Usage: wav_decode [-ft4] [-osr T F] [-budget US] [-keep] [-v] file1.wav ...\n");
+        fprintf(stderr, "Usage: wav_decode [-ft4|-ft2] [-osr T F] [-budget US] [-keep] [-v] file1.wav ...\n");
         return 1;
     }
 

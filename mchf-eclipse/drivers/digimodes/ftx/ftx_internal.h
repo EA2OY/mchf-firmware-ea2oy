@@ -20,6 +20,12 @@
 #ifndef FTX_FREQ_OSR_FT4
 #define FTX_FREQ_OSR_FT4   1
 #endif
+#ifndef FTX_TIME_OSR_FT2
+#define FTX_TIME_OSR_FT2   1      /* FT2 = FT4 at 2x rate; 1x1 default (short slot) */
+#endif
+#ifndef FTX_FREQ_OSR_FT2
+#define FTX_FREQ_OSR_FT2   1
+#endif
 #ifndef FTX_F_MIN_HZ
 #define FTX_F_MIN_HZ       200.0f /* analysed audio range; the 2.7 kHz RX filter ends near 2.7 kHz */
 #endif

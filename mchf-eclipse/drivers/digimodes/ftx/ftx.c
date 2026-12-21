@@ -15,6 +15,8 @@ static int s_time_osr_ft8 = FTX_TIME_OSR_FT8;
 static int s_freq_osr_ft8 = FTX_FREQ_OSR_FT8;
 static int s_time_osr_ft4 = FTX_TIME_OSR_FT4;
 static int s_freq_osr_ft4 = FTX_FREQ_OSR_FT4;
+static int s_time_osr_ft2 = FTX_TIME_OSR_FT2;
+static int s_freq_osr_ft2 = FTX_FREQ_OSR_FT2;
 static float s_rx_scale = 32767.0f;
 static uint32_t (*s_time_us_cb)(void) = 0;
 
@@ -73,8 +75,8 @@ void Ftx_SetOsr(int time_osr, int freq_osr)
 {
     if (time_osr < 1 || freq_osr < 1)
         return;
-    s_time_osr_ft8 = s_time_osr_ft4 = time_osr;
-    s_freq_osr_ft8 = s_freq_osr_ft4 = freq_osr;
+    s_time_osr_ft8 = s_time_osr_ft4 = s_time_osr_ft2 = time_osr;
+    s_freq_osr_ft8 = s_freq_osr_ft4 = s_freq_osr_ft2 = freq_osr;
 }
 
 void Ftx_SetRxScale(float counts_per_unit)
@@ -97,12 +99,14 @@ static bool make_plan(ftx_proto_t p, ftx_plan_t* pl)
     pl->mc.f_min = FTX_F_MIN_HZ;
     pl->mc.f_max = FTX_F_MAX_HZ;
     pl->mc.sample_rate = FTX_RX_FS;
-    pl->mc.time_osr = (p == FTX_FT4) ? s_time_osr_ft4 : s_time_osr_ft8;
-    pl->mc.freq_osr = (p == FTX_FT4) ? s_freq_osr_ft4 : s_freq_osr_ft8;
-    pl->mc.protocol = (p == FTX_FT4) ? FTX_PROTOCOL_FT4 : FTX_PROTOCOL_FT8;
+    pl->mc.time_osr = (p == FTX_FT2) ? s_time_osr_ft2 : (p == FTX_FT4) ? s_time_osr_ft4 : s_time_osr_ft8;
+    pl->mc.freq_osr = (p == FTX_FT2) ? s_freq_osr_ft2 : (p == FTX_FT4) ? s_freq_osr_ft4 : s_freq_osr_ft8;
+    /* FT2 reuses the FT4 decode path (4-GFSK, Costas 4x4, LDPC 174/91, 87 data symbols);
+       only the timing differs (symbol period 0.024 s, slot 3.75 s). */
+    pl->mc.protocol = (p == FTX_FT8) ? FTX_PROTOCOL_FT8 : FTX_PROTOCOL_FT4;
     if (!monitor_mem_size(&pl->mc, &pl->wf, &pl->scratch, &pl->table))
         return false;
-    const float sp = (p == FTX_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
+    const float sp = (p == FTX_FT2) ? FT2_SYMBOL_PERIOD : (p == FTX_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
     const uint32_t nfft = (uint32_t)((int)(FTX_RX_FS * sp) * pl->mc.freq_osr);
     uint32_t r = 256;
     while (r < 2 * nfft)
@@ -220,7 +224,7 @@ bool Ftx_StartEx(ftx_proto_t p, void* mem1, uint32_t bytes1, void* mem2, uint32_
     c->dedup = dedup;
     c->hash = hash;
     c->dw = (ftx_decode_work_t*)scratch;
-    c->slot_ms = (p == FTX_FT4) ? FTX_SLOT_MS_FT4 : FTX_SLOT_MS_FT8;
+    c->slot_ms = (p == FTX_FT2) ? FTX_SLOT_MS_FT2 : (p == FTX_FT4) ? FTX_SLOT_MS_FT4 : FTX_SLOT_MS_FT8;
     c->tx_level = FTX_TX_LEVEL_DEFAULT;
     time_init();
     c->tpu = (int)ticks_per_us();
