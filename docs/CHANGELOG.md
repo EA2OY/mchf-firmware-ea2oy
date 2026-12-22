@@ -1,0 +1,92 @@
+# Changelog — FÉNIX (EA2OY / fork de UHSDR)
+
+Registro de cambios del firmware FÉNIX para la radio **M0NKA mcHF v0.6** (STM32F407),
+fork de **UHSDR 2.12.2** (df8oe). / Firmware changelog for the **M0NKA mcHF v0.6**
+(STM32F407), a fork of **UHSDR 2.12.2** (df8oe).
+
+Basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El registro
+autoritativo de funciones/decisiones/limitaciones es `FENIX.md` (y `docs/FENIX.md`).
+Based on Keep a Changelog. The authoritative feature/decision/limitation log is
+`FENIX.md`.
+
+---
+
+## [Beta 2.7.8] — 2026-12-22 · commit `1f66ff36`
+
+### Añadido / Added
+
+**ES**
+- **SSTV TX** — transmite imágenes SSTV desde el pendrive USB: pantalla propia
+  (APPS, tile 1 con pulsación larga), explorador de archivos USB (BMP de 320 px de
+  ancho validados), 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120) y envío
+  **explícito** (la radio nunca se teclea sola). Feed *streaming* fila a fila desde
+  FatFs (una imagen completa no cabe en los 192 kB del F407).
+- **FT2 RX+TX** — FT4 a doble velocidad de símbolo (slot de 3,75 s); la píldora de
+  protocolo cicla FT8 → FT4 → FT2.
+- **Banda CB 27 MHz** — celda en el selector de bandas + parada en BAND±; píldora
+  «CB CHnn EU/US» que sigue al VFO; selector de región EU/US tocando la píldora CB
+  (tabla real FCC 47 CFR 95.963 / CEPT ECC(11)03, 40 canales).
+- **Arreglos de campo G1–G4** (ver `docs/GAP-ANALYSIS-UHSDR.md`): modo memoria
+  accesible (pulsación larga en la zona de metros + píldora MEM), macros del keyer
+  usables en la pantalla principal (passthrough de F1–F5), snap-carrier (F2 largo,
+  con la regresión del marcador fantasma corregida) y dígitos del VFO coloreados
+  según el estado del LO.
+
+**EN**
+- **SSTV TX** — transmits SSTV images from the USB pendrive: dedicated screen
+  (APPS, tile 1 long-press), USB file explorer (validated 320-px-wide BMPs), 6 modes
+  (Martin M1/M2, Scottie S1/S2, PD 90/120) and **explicit** Send (the radio never
+  keys by itself). Streaming row-by-row feed from FatFs (a full image doesn't fit the
+  192 kB F407).
+- **FT2 RX+TX** — FT4 at double symbol rate (3.75 s slot); the protocol pill cycles
+  FT8 → FT4 → FT2.
+- **CB 27 MHz band** — band-selector cell + BAND± stop; «CB CHnn EU/US» pill
+  following the VFO; EU/US region selector by touching the CB pill (real FCC 47 CFR
+  95.963 / CEPT ECC(11)03 table, 40 channels).
+- **Field-gap fixes G1–G4** (see `docs/GAP-ANALYSIS-UHSDR.md`): memory mode reachable
+  (long-press in the meter zone + MEM pill), keyer macros usable on the main screen
+  (F1–F5 passthrough), snap-carrier (F2 long-press, stray-marker regression fixed) and
+  VFO digits coloured by LO status.
+
+### Cambiado / Changed
+
+**ES**
+- **TX «warn-only»** — los segmentos restringidos del plan de bandas (beacon, guard,
+  fuera de banda) mantienen el banner rojo/aviso pero **ya no bloquean** la
+  transmisión; la decisión es del operador (afecta a FT8/FT4/FT2/WSPR y al Send de
+  SSTV).
+- **ATU interno (mchf.at/UT0UM)** — documentado como *hardware autónomo*: no existe
+  (ni hace falta) soporte de firmware; funciona con mcHF/UHSDR stock. Ver el cerebro.
+
+**EN**
+- **Warn-only TX** — restricted band-plan segments (beacon, guard, out-of-band) keep
+  the red banner/warning but **no longer block** transmit; the decision is the
+  operator's (affects FT8/FT4/FT2/WSPR and SSTV Send).
+- **Internal ATU (mchf.at/UT0UM)** — documented as *autonomous hardware*: no firmware
+  support exists (nor is needed); it works on stock mcHF/UHSDR.
+
+> Estado de verificación / Verification status: todo lo de esta beta está verificado
+> en PC (compilación, loopback, tests/p2); la prueba **en radio** queda pendiente. /
+> Everything in this beta is PC-verified (build, loopback, tests/p2); **on-air**
+> testing is pending.
+
+---
+
+## Versiones anteriores / Previous versions
+
+Resumen (el detalle por versión está en `FENIX.md`): / Summary (per-version detail in
+`FENIX.md`):
+
+| Beta | Commit | Resumen / Summary |
+|---|---|---|
+| 2.7.7 | `137b4a7f` | T1: opción «TUNE por transistor» (adaptador MOSFET) / T1 «TUNE by transistor» option (MOSFET adapter) |
+| 2.7.6 | `aeafeb6f` | T1: resistencias DATA/TUNE configurables, registro de flancos, cmds debug `t1` / T1 configurable DATA/TUNE resistors, edge logging, `t1` debug cmds |
+| 2.7.5 | `b7b2bbe1` | T1: «Enviar banda» (0,6 s) + diagnóstico de la línea DATA/TUNE / T1 «Send band» (0.6 s) + DATA/TUNE line diagnostics |
+| 2.7.4 | `dda39fe0` | Correcciones auditoría USB 2.7.2 (decimales debug, `dsp gen`, `band`, CRC32, var. 411, watchdog caja negra) / USB-audit 2.7.2 fixes |
+| 2.7.3 | `13d90e1b` | Protocolo Elecraft T1 + menú Elecraft T1 / Elecraft T1 protocol + T1 menu |
+| 2.7.2 | `2e5e1bfd` | Corregido el cuelgue USB del HAL / Fixed the USB HAL hang |
+| 2.7.1 | `0ff3c577` | Diagnóstico del cuelgue, reinicios con 0x55 / Hang diagnosis, 0x55 restarts |
+| 2.7   | `7ee322a5` | Modo debug USB / USB debug mode |
+| ≤2.6.x | — | UI v2 estilo Icom, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV eliminado por RAM / Icom-style UI v2, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV removed for RAM |
+
+[Beta 2.7.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8

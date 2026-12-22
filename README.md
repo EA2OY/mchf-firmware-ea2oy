@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.7) (`fw-mchf.bin`, MD5 `16202b247c15552153b29298b9dbeed0`). Flasheo manual. Incluye el protocolo Elecraft T1 según el manual (B2.7.3), las correcciones de la auditoría USB de la 2.7.2 (B2.7.4), el diagnóstico del T1 (B2.7.5–2.7.6) y la opción «TUNE por transistor» para el adaptador con MOSFET (B2.7.7).
+Binario compilado Beta 2.7.8: [Releases → FÉNIX Beta 2.7.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8) (`fw-mchf.bin`, MD5 `6a5428bea38d73005dcaae521aca9985`). Flasheo manual. Incluye **SSTV TX** (6 modos, explorador USB y envío explícito), **FT2 RX+TX**, los **arreglos de campo G1–G4**, la **banda CB 27 MHz** (display de canal que sigue al VFO + región EU/US) y **TX «warn-only»** en segmentos restringidos (avisa, no bloquea).
 
 ### Historial de betas
 
@@ -33,6 +33,7 @@ Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.co
 - **2.7.4**: correcciones de la auditoría (decimales debug, `dsp gen`, `band`, CRC32 en capturas, variable 411, cuelgues por watchdog en la caja negra).
 - **2.7.5–2.7.6**: diagnóstico del T1 (niveles DATA/TUNE, último pulso), resistencias configurables, registro de flancos, comandos debug `t1`.
 - **2.7.7**: opción **«TUNE por transistor»** para el adaptador con MOSFET (`ADAPTADOR-T1.md`).
+- **2.7.8**: SSTV TX (6 modos, explorador USB, envío explícito), FT2 RX+TX, arreglos de campo G1–G4, banda CB 27 MHz (40 canales, región EU/US, canal que sigue al VFO) y TX «warn-only» (los segmentos restringidos avisan pero no bloquean).
 
 ### Funciones añadidas
 
@@ -49,6 +50,9 @@ Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.co
 - Splash de arranque FÉNIX animado: progreso, panel de problemas y aviso de firmware nuevo; tocar = saltar.
 - Teclas: F1 corto = menú rápido, F1 largo = menú técnico, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 corto = MODO+, F5 largo (o toque en APPS) = lanzador 3×3; F5 = SALIR en pantallas secundarias.
 - Táctil: tocar para sintonizar (paso según zoom), pulsación larga = zoom.
+- **Banda CB 27 MHz** (B2.7.8): celda en el selector de bandas + parada en BAND±; píldora «CB CHnn EU/US» que sigue al VFO; selector de región EU/US tocando la píldora CB (tabla real FCC 47 CFR 95.963 / CEPT ECC(11)03, 40 canales).
+- **TX «warn-only»** (B2.7.8): los segmentos restringidos (beacon, guard, fuera de banda) mantienen el banner rojo pero **no bloquean** el TX — la decisión es del operador (afecta a FT8/FT4/FT2/WSPR y al Send de SSTV).
+- **Arreglos de campo G1–G4** (B2.7.8, [`docs/GAP-ANALYSIS-UHSDR.md`](docs/GAP-ANALYSIS-UHSDR.md)): modo memoria accesible (pulsación larga en la zona de metros + píldora MEM), macros del keyer usables en la pantalla principal (F1–F5 con passthrough), snap-carrier (F2 largo, con el marcador fantasma corregido) y dígitos del VFO coloreados según el estado del LO.
 
 **Espectro y cascada**
 - Geometría real: centro en el LO, traslación de FI de ±6 kHz y zoom.
@@ -63,7 +67,9 @@ Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.co
 
 **Modos digitales y decodificadores**
 - **FT8/FT4** RX/TX a pantalla completa: secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo.
+- **FT2** RX+TX (B2.7.8): FT4 a doble velocidad de símbolo (slot de 3,75 s); la píldora de protocolo cicla FT8 → FT4 → FT2.
 - **SSTV** RX (VIS + 8 modos Robot/Martin/Scottie/PD) y **WEFAX** RX, con guardado BMP en pendrive.
+- **SSTV TX** (B2.7.8): APPS tile 1 con pulsación larga → pantalla propia con explorador del pendrive (BMP 320 px de ancho validados), 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120) y envío **explícito** (F3 ENVIAR; durante la TX pasa a PARAR): la radio nunca se teclea sola.
 - **NAVTEX / SITOR-B**, decodificador **CW mejorado (CW2)**, **PSK con AFC** y vista de texto.
 - Balizas **WSPR-2** (con salto de bandas) y **CW/QRSS**.
 - Al entrar en un modo digital: USB + filtro ancho + NR/notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura todo.
@@ -84,6 +90,9 @@ Binario compilado Beta 2.7.7: [Releases → FÉNIX Beta 2.7.7](https://github.co
 - [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — adaptador con MOSFET para la línea TUNE del Elecraft T1.
 - [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — diagnóstico y pruebas del T1 (Beta 2.7.6).
 - [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — prueba del afinador Elecraft T1 con la Beta 2.7.4: cable TRS, orden de conexión, menú y verificaciones.
+- [`docs/GAP-ANALYSIS-UHSDR.md`](docs/GAP-ANALYSIS-UHSDR.md) — análisis de huecos frente a UHSDR upstream (df8oe 2.12.2): áreas comparadas y los arreglos de campo G1–G4.
+- [`docs/MANUAL-USUARIO.md`](docs/MANUAL-USUARIO.md) — manual de operación completo en español: teclas, píldoras, modos, banda CB y reglas de seguridad.
+- [`docs/MANUAL-Tecnico.md`](docs/MANUAL-Tecnico.md) — manual técnico en español: arquitectura, build, flasheo, EEPROM y límites de recursos.
 
 ### Créditos y licencia
 
@@ -99,7 +108,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.7) (`fw-mchf.bin`, MD5 `16202b247c15552153b29298b9dbeed0`). Manual flashing. Includes the Elecraft T1 protocol per the manual (B2.7.3), the fixes from the 2.7.2 USB audit (B2.7.4), T1 diagnostics (B2.7.5–2.7.6) and the «TUNE por transistor» option for the MOSFET adapter (B2.7.7).
+Beta 2.7.8 compiled binary: [Releases → FÉNIX Beta 2.7.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8) (`fw-mchf.bin`, MD5 `6a5428bea38d73005dcaae521aca9985`). Manual flashing. Includes **SSTV TX** (6 modes, USB explorer, explicit send), **FT2 RX+TX**, the **G1–G4 field-gap fixes**, the **CB 27 MHz band** (VFO-following channel display + EU/US region) and **warn-only TX** on restricted segments (warns, doesn't block).
 
 ### Beta history
 
@@ -118,6 +127,7 @@ Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/
 - **2.7.4**: audit fixes (debug decimals, `dsp gen`, `band`, CRC32 in captures, variable 411, watchdog hangs in the black box).
 - **2.7.5–2.7.6**: T1 diagnostics (DATA/TUNE levels, last pulse), configurable resistors, edge log, `t1` debug commands.
 - **2.7.7**: **«TUNE por transistor»** option for the MOSFET adapter (`ADAPTADOR-T1.md`).
+- **2.7.8**: SSTV TX (6 modes, USB explorer, explicit send), FT2 RX+TX, G1–G4 field-gap fixes, CB 27 MHz band (40 channels, EU/US region, VFO-following channel display) and warn-only TX (restricted segments warn but don't block).
 
 ### Added features
 
@@ -134,6 +144,9 @@ Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/
 - Animated FÉNIX boot splash: progress, problems panel and new-firmware notice; tap = skip.
 - Keys: F1 short = quick menu, F1 long = technical menu, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 short = MODO+, F5 long (or APPS tap) = 3×3 launcher; F5 = EXIT on secondary screens.
 - Touch: tap to tune (step follows zoom), long press = zoom.
+- **CB 27 MHz band** (B2.7.8): cell in the band selector + BAND± stop; «CB CHnn EU/US» pill following the VFO; EU/US region selector by touching the CB pill (real FCC 47 CFR 95.963 / CEPT ECC(11)03 table, 40 channels).
+- **Warn-only TX** (B2.7.8): restricted segments (beacon, guard, out of band) keep the red banner but **do not block** TX — the decision is the operator's (affects FT8/FT4/FT2/WSPR and SSTV Send).
+- **Field-gap fixes G1–G4** (B2.7.8, [`docs/GAP-ANALYSIS-UHSDR.md`](docs/GAP-ANALYSIS-UHSDR.md)): memory mode reachable (long press in the meter zone + MEM pill), keyer macros usable on the main screen (F1–F5 passthrough), snap-carrier (F2 long, stray-marker regression fixed) and VFO digits coloured by LO status.
 
 **Spectrum and waterfall**
 - True geometry: centre at the LO, ±6 kHz IF shift and zoom.
@@ -148,7 +161,9 @@ Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/
 
 **Digital modes and decoders**
 - **FT8/FT4** RX/TX full screen: manual, semi-automatic and automatic sequencer, DXCC prefixes (cty.dat), distance and bearing.
+- **FT2** RX+TX (B2.7.8): FT4 at double symbol rate (3.75 s slot); the protocol pill cycles FT8 → FT4 → FT2.
 - **SSTV** RX (VIS + 8 Robot/Martin/Scottie/PD modes) and **WEFAX** RX, saving BMP to USB stick.
+- **SSTV TX** (B2.7.8): APPS tile 1 long press → own screen with USB stick explorer (320 px-wide BMPs validated), 6 modes (Martin M1/M2, Scottie S1/S2, PD 90/120) and **explicit** send (F3 SEND; becomes PARAR during TX): the radio is never keyed automatically.
 - **NAVTEX / SITOR-B**, improved **CW decoder (CW2)**, **PSK with AFC** and text view.
 - **WSPR-2** beacons (with band hopping) and **CW/QRSS** beacons.
 - Entering a digital mode: USB + wide filter + NR/notch off, Band± jumps to standard frequencies; everything is restored on exit.
@@ -169,6 +184,9 @@ Beta 2.7.7 compiled binary: [Releases → FÉNIX Beta 2.7.7](https://github.com/
 - [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — MOSFET adapter for the Elecraft T1 TUNE line. *(Spanish)*
 - [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — T1 diagnostics and tests (Beta 2.7.6). *(Spanish)*
 - [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md) — Elecraft T1 tuner test with Beta 2.7.4: TRS cable, connection order, menu and checks. *(Spanish)*
+- [`docs/GAP-ANALYSIS-UHSDR.md`](docs/GAP-ANALYSIS-UHSDR.md) — gap analysis vs UHSDR upstream (df8oe 2.12.2): compared areas and the G1–G4 field fixes. *(Spanish)*
+- [`docs/MANUAL-USUARIO.md`](docs/MANUAL-USUARIO.md) — full Spanish operation manual: keys, pills, modes, CB band and safety rules. *(Spanish)*
+- [`docs/MANUAL-Tecnico.md`](docs/MANUAL-Tecnico.md) — Spanish technical manual: architecture, build, flashing, EEPROM and resource limits. *(Spanish)*
 
 ### Credits and license
 

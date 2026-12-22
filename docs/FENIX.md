@@ -28,6 +28,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.5 | `b7b2bbe1` | Compilada (T1: "Enviar banda" con pulsación de 0,6 s y diagnóstico de la línea DATA/TUNE) |
 | Beta 2.7.6 | `aeafeb6f` | Compilada (T1: resistencias de DATA/TUNE configurables, registro de flancos, comandos debug `t1`; prueba `AUDITORIA-T1.md`) |
 | Beta 2.7.7 | `137b4a7f` | Compilada (T1: opción "TUNE por transistor" para el adaptador con MOSFET, `ADAPTADOR-T1.md`) |
+| Beta 2.7.8 | `1f66ff36` | Compilada (SSTV TX, arreglos de campo G1–G4, banda CB 27 MHz + TX warn-only) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -59,6 +60,12 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Atajos: pulsación larga en el reloj = guardar configuración; F4 largo = TX deshabilitada | B2 | `ui_v2_app.c` | Probado PC |
 | Mapa de teclas y zonas táctiles | B2 | `drivers/ui/v2/KEYMAP_BETA2.md` | — |
 | Splash de arranque FÉNIX animado: progreso, panel de problemas, aviso de firmware nuevo; tocar = saltar | B2 | `splash.c`, `docs/brand/` | Probado PC |
+| **Banda CB 27 MHz**: celda en el selector de bandas + parada en BAND±; píldora "CB CHnn EU/US" que sigue al VFO; selector de región EU/US tocando la píldora CB (tabla real FCC 47 CFR 95.963 / CEPT ECC(11)03, 40 canales) | B2.7.8 | `cb_band.{c,h}`, `band_sel.c`, `bandplan_iaru_r1.c`, `screen_main.c` | Sin probar |
+| **TX "warn-only"**: los segmentos restringidos (beacon, guard, fuera de banda) mantienen el banner rojo pero **no bloquean** el TX; FT8/FT4/FT2/WSPR (TX automática) y SSTV (Send) avisan y continúan | B2.7.8 | `bandplan_iaru_r1.c`, `ui_v2_app.c`, `sstv_tx_screen.c`, `radio_management.c` | Sin probar |
+| G1: modo memoria accesible (pulsación larga en la zona de metros + píldora "MEM") | B2.7.8 | `ui_v2_radio.c`, `screen_main.c`, `ui_v2_app.c` | Probado PC (tests/p2) |
+| G2: macros del keyer usables en la pantalla principal (F1–F5 pasan al keyer nativo cuando está activo; etiquetas del keyer en las softkeys) | B2.7.8 | `ui_v2_app.c` | Probado PC (tests/p2) |
+| G3: snap-carrier accesible (F2 largo); corregido el marcador fantasma de coords legacy sobre el espectro v2 (regresión) | B2.7.8 | `ui_v2_radio.c`, `ui_spectrum.c` | Probado PC (tests/p2) |
+| G4: dígitos del VFO coloreados según el estado del LO (blanco/ámbar/naranja/rojo) | B2.7.8 | `ui_v2_radio.c`, `screen_main.c` | Probado PC (tests/p2) |
 
 ### 1.2 Espectro y cascada
 | Función | Desde | Código | Comprobado |
@@ -77,7 +84,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Función | Desde | Código | Comprobado |
 |---|---|---|---|
 | FT8/FT4 RX/TX a pantalla completa (ft8_lib, MIT), secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo | B1 (P5, P6) | `drivers/digimodes/ftx/` | Probado PC (590/1289 en 60 WAV) |
+| FT2 (FT4 a doble velocidad de símbolo, slot de 3,75 s): RX + TX; la píldora de protocolo cicla FT8 → FT4 → FT2 (también en el menú rápido) | B2.7.8 | `drivers/digimodes/ftx/`, `ui_v2_app.c` | Probado PC (RX decodificada; TX→RX loopback) |
 | SSTV RX (VIS, 8 modos Robot/Martin/Scottie/PD) y WEFAX RX, guardando BMP en pendrive | B1 (P8) | `drivers/digimodes/sstv/`, `wefax/` | Probado PC |
+| SSTV TX: APPS tile 1 con pulsación larga → pantalla propia; explorador del pendrive (BMP 320 px de ancho, 24 bits, sin comprimir, cabecera validada); 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120); envío explícito (F3 ENVIAR/PARAR), nunca auto-key; BMP en streaming fila a fila desde FatFs | B2.7.8 | `drivers/digimodes/sstv/sstv_tx*.{c,h}`, `sstv_tx_screen.c`, `sstv_tx_feed.c`, `ui_v2_app.c` | Probado PC (loopback de stream PASSED; RX bit-idéntico) |
 | NAVTEX / SITOR-B, decodificador CW mejorado (CW2), PSK con AFC, vista de texto | B1 (P9) | `drivers/digimodes/navtex/`, `cw2/`, `common/` | Probado PC |
 | Baliza WSPR-2 con salto de bandas, baliza CW/QRSS | B1 (P10) | `drivers/digimodes/wspr/` | Probado PC |
 | Al entrar en un modo digital: USB + filtro ancho + NR y notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura | B1 (P12) | `ui_v2_app.c` | Probado radio (sin antena) |
@@ -139,11 +148,11 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 
 ## 3. Limitaciones conocidas y pendientes
 
-- **Sin probar en la radio:** todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash y 96 kHz). En 96 kHz hay que comprobar:
+- **Sin probar en la radio:** todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only). En 96 kHz hay que comprobar:
   - carga de CPU y margen heap/pila;
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
   - si los bordes del espectro caen por la parte analógica;
-  - TX en carga ficticia, buscando imágenes a 36–48 kHz.
+  - TX en dummy load, buscando imágenes a 36–48 kHz.
 - **Funciones sin equivalente en la v2:** VFO/memoria, alternar espectro/cascada, indicador de cambio de filtro.
 - **Medidor de audio en TX:** comprobar si va a saltos.
 - **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: cobertura RX en 4209,5 kHz sin verificar.
@@ -158,7 +167,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
   - numeración de concurso;
   - espectro fijo y escaneo;
   - atenuación de la retroiluminación.
-- **Lote 2 del plan:** JS8Call RX, SSTV TX, memorias con nombre, indicativos sobre la cascada, FT2.
+- **Lote 2 del plan:** JS8Call RX (no cabe en el F407 por RAM), memorias con nombre, indicativos sobre la cascada. SSTV TX y FT2 (RX+TX) entraron en la Beta 2.7.8.
 
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
