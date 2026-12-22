@@ -1864,6 +1864,7 @@ void UiSpectrum_Redraw()
 //void ui_spectrum_init_cw_snap_display (bool visible)
 void UiSpectrum_InitCwSnapDisplay (bool visible)
 {
+	if (UiV2_IsActive()) { return; }	// EA2OY G3: legacy snap box would draw inside the v2 spectrum
 	int color = Green;
 	if(!visible)
 	{
@@ -1907,6 +1908,7 @@ void UiSpectrum_InitCwSnapDisplay (bool visible)
 
 void UiSpectrum_CwSnapDisplay (float32_t delta)
 {
+	if (UiV2_IsActive()) { return; }	// EA2OY G3: marker is drawn at legacy coords (27,122) - no stray box over the v2 spectrum
 #define max_delta 140.0
 #define divider 5.0
 #define alpha 0.7

@@ -2339,8 +2339,13 @@ static void main_cb_softkey(int idx, bool hold)
         if (hold) { UiV2_OpenMenu(); }
         else      { UiV2_OpenQuickMenu(); }
         break;
-    case 1: /* F2: SPLIT */
-        UiV2Radio_ToggleSplit();
+    case 1: /* F2: SPLIT (hold = snap carrier, native F2) */
+        if (hold) {
+            UiV2Radio_SnapCarrier();
+            UiV2_Toast("SNAP CARRIER");
+        } else {
+            UiV2Radio_ToggleSplit();
+        }
         break;
     case 2: /* F3: VFO A/B (long = copy) */
         if (hold) { UiV2Radio_CopyVfoAB(); }
@@ -2440,7 +2445,12 @@ static void main_cb_vfo_touch(bool hold)
 
 static void main_cb_meter_touch(bool hold)
 {
-    (void)hold;
+    if (hold) {
+        /* EA2OY G1: memory mode on/off (native F3-hold ToggleVfoMem); "MEM" pill + toast */
+        UiV2Radio_ToggleVfoMem();
+        UiV2_Toast(ts.vfo_mem_flag ? "MEMORY MODE" : "VFO MODE");
+        return;
+    }
     UiV2Radio_MeterNext();   /* native ts.tx_meter_mode; the screen follows the snapshot */
 }
 
@@ -2696,13 +2706,26 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
         (void)UiV2Radio_DecoderText(ms->decoder_text, (int)sizeof ms->decoder_text);
     }
 
-    snprintf(ms->softkeys[0], sizeof(ms->softkeys[0]), "MENU");
-    snprintf(ms->softkeys[1], sizeof(ms->softkeys[1]), "SPLIT");
-    snprintf(ms->softkeys[2], sizeof(ms->softkeys[2]), "VFO A/B");
-    snprintf(ms->softkeys[3], sizeof(ms->softkeys[3]), "TUNE");
-    snprintf(ms->softkeys[4], sizeof(ms->softkeys[4]), "MODO+");
-    ms->softkey_active_mask = (uint8_t)((s->split ? (1u << 1) : 0u) |
-                                        (s->tune_active ? (1u << 3) : 0u));
+    if (s->keyer_active) {
+        /* EA2OY G2: keyer F-key set engaged -> the softkeys mirror the native keyer labels
+         * (F1..F3 macro captions, F4 unused in the keyer set, F5 = TX/RX like native) */
+        snprintf(ms->softkeys[0], sizeof(ms->softkeys[0]), "%s", s->keyer_cap[0]);
+        snprintf(ms->softkeys[1], sizeof(ms->softkeys[1]), "%s", s->keyer_cap[1]);
+        snprintf(ms->softkeys[2], sizeof(ms->softkeys[2]), "%s", s->keyer_cap[2]);
+        snprintf(ms->softkeys[3], sizeof(ms->softkeys[3]), "--");
+        snprintf(ms->softkeys[4], sizeof(ms->softkeys[4]), s->keyer_buffered_tx ? "TXRX B" : "TXRX U");
+        ms->softkey_disabled_mask = (uint8_t)(ms->softkey_disabled_mask | (1u << 3));
+        ms->softkey_active_mask   = 0u;
+    } else {
+        snprintf(ms->softkeys[0], sizeof(ms->softkeys[0]), "MENU");
+        snprintf(ms->softkeys[1], sizeof(ms->softkeys[1]), "SPLIT");
+        snprintf(ms->softkeys[2], sizeof(ms->softkeys[2]), "VFO A/B");
+        snprintf(ms->softkeys[3], sizeof(ms->softkeys[3]), "TUNE");
+        snprintf(ms->softkeys[4], sizeof(ms->softkeys[4]), "MODO+");
+        ms->softkey_disabled_mask = (uint8_t)(ms->softkey_disabled_mask & ~(1u << 3));
+        ms->softkey_active_mask = (uint8_t)((s->split ? (1u << 1) : 0u) |
+                                            (s->tune_active ? (1u << 3) : 0u));
+    }
 
     osd_track(s, ms, UiV2Radio_NowMs());
 }
@@ -3045,6 +3068,12 @@ bool UiV2_OnKey(uint8_t key, bool hold)
         if (key == BUTTON_F1_PRESSED || key == BUTTON_F2_PRESSED ||
             key == BUTTON_F3_PRESSED || key == BUTTON_F4_PRESSED ||
             key == BUTTON_F5_PRESSED) {
+            /* EA2OY G2: with the native keyer F-key set engaged (M1-hold), F1..F5 belong to
+             * the keyer (macros / TX) - do not consume them here; UiDriver_HandleKeyboard
+             * then falls through to key_sets[2] (keyactions_keyer), as in the native UI. */
+            if (ts.keyer_mode.active) {
+                return false;
+            }
             return Screen_OnKey(key, hold);
         }
         return false;

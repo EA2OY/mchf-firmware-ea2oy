@@ -10,15 +10,15 @@ raises the value popup (A3); S-meter, clock, voltage and values that flip with P
 | Key | Short press (native) | Hold (native) | What v2 shows / does now |
 |-----|----------------------|---------------|--------------------------|
 | F1 | menu toggle | save configuration | v2 softkey MENU: short = Quick Menu, hold = Menu v2. **Save config moved to a long press on the clock/voltage area** (message "Saving settings ..." via popup). |
-| F2 | lower meter snapshot (`sc.snap`) | next lower meter (SWR/AUDIO/ALC) | **v2 physical F2 = SPLIT** (short and hold). Meter selection moved to touch on the meter (`UiAction_ChangeLowerMeterUp`): highlighted row + popup "TX METER". Screen snapshot (`sc.snap`): not available in v2. |
-| F3 | split / memory-mode toggle | VFO<->memory | **v2 physical F3 = VFO A/B** (short toggle, hold copy A->B). Split is on v2 F2. Memory mode (`ToggleVfoMem`): **not reachable in v2** (a "CAT"/"Mnn" label is shown if one is active). |
+| F2 | lower meter snapshot (`sc.snap`) | next lower meter (SWR/AUDIO/ALC) | **v2 physical F2 = SPLIT** (short). **Hold = SNAP CARRIER** (`sc.snap`, native F2 + toast "SNAP CARRIER"; tunes to the detected carrier in CW/AM/SAM/BPSK with the tune helper enabled). Meter selection moved to touch on the meter (`UiAction_ChangeLowerMeterUp`): highlighted row + popup "TX METER". |
+| F3 | split / memory-mode toggle | VFO<->memory | **v2 physical F3 = VFO A/B** (short toggle, hold copy A->B). Split is on v2 F2. Memory mode (`ToggleVfoMem`): **long press on the meter area** (toast "MEMORY MODE"/"VFO MODE"); a "MEM" pill appears in the VFO header while active. |
 | F4 | VFO A/B toggle | copy VFO A->B | **v2 physical F4 = TUNE** (T1 aware); hold = native TX-disable toggle (was native F5-hold): power pill grey + popup "TX DISABLED". VFO A/B / copy live on v2 F3: popup "VFO", copy posts "VFO A -> VFO B" (`UiAction_CopyVfoAB`, was a hidden 3 s HAL_Delay). |
 | F5 | tune | TX disable | **v2 physical F5 = MODO+** (next demod mode), hold = APPS launcher. Tune is on v2 F4, TX disable on v2 F4-hold. |
 | G1 | next demod mode | alternative mode | native; mode pill + popup "MODE". |
 | G2 | next DSP mode | DSP on/off | native; NR pill, popup "DSP" (OFF / NR / A-NTC / NR+NTC / M-NTC / PEAK), ENC2 cell. |
 | G3 | next power level | - | native; **power pill in the VFO header** + popup "TX POWER" with bar. |
 | G4 | next filter | `filter_path_change` / FM tone burst | native; filter pill + popup "FILTER". The `filter_path_change` flag has no indicator in v2 (it only changes what the next G4 press does). FM tone burst works. |
-| M1 | next ENC1 function (AF, RTTY baud, sidetone, compression) | keyer F-key set on/off | native; ENC1 cell + popup. Hold: the keyer macro F-key set cannot be used on the v2 main screen (F1..F5 are v2 softkeys), so the toggle is invisible (touch long-press on cell 1 deliberately ignores it). |
+| M1 | next ENC1 function (AF, RTTY baud, sidetone, compression) | keyer F-key set on/off | native; ENC1 cell + popup. Hold toggles the keyer F-key set: on the v2 main screen F1..F5 then **fall through to the native keyer set** (F1..F3 macros, F5 TX/RX) and the v2 softkeys mirror the native keyer labels (macro captions / "empty" / "REC", F4 "--", F5 "TXRX U/B"). Secondary v2 screens keep their own F1..F5. Touch long-press on cell 1 still ignores it (use the physical M1 hold). |
 | M2 | next ENC2 function (RF/SQL, NB or AGC mode, NR, notch f, peak f, bass, treble, RTTY shift) | NB box on/off | native; ENC2 cell + popup. Hold toggles `DSP_NB_ENABLE`: visible as NB vs AGC-mode in the ENC2 cell. |
 | M3 | next ENC3 function (RIT, CW speed, input gain, PSK speed) | TX audio source | native; ENC3 cell + popup; source also shown in the TX pill ("TX MIC") and popup "TX INPUT". |
 | STEP- / STEP+ | tuning step down / up | temporary step (press-and-hold); both held = frequency lock | native; step underline under the edited digit (warn colour = temporary step), compact step label, popup "TUNING STEP"; lock: "LOCK" pill, dimmed digits, popup "FREQ LOCK". |
@@ -42,7 +42,7 @@ raises the value popup (A3); S-meter, clock, voltage and values that flip with P
 | VFO header: power pill | native next power level | one level down |
 | Frequency MHz / kHz digits | v2 band selector (native virtual keypad cannot receive touches while v2 owns the screen) | same |
 | Frequency last 3 digits (100/10/1 Hz) | native `UiAction_ChangeFrequencyToNextKhz` (round down to kHz, ignored when locked) | same |
-| Meter | native lower-meter mode up | same |
+| Meter | native lower-meter mode up | memory mode toggle (`ToggleVfoMem`): "MEM" pill + toast |
 | Scope / waterfall | native touch-tune | zoom step |
 | Encoder cell | M1/M2/M3 press (cycles the function) + popup | M2: NB box toggle, M3: TX audio source (M1-hold ignored, see above) |
 | F1..F5 softkeys | see F1..F5 above | see above |

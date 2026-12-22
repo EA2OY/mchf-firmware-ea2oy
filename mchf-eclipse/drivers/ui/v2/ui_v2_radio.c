@@ -357,6 +357,8 @@ static void fill_beta2(UiV2Radio_Snapshot* o)
     }
     if (ts.cat_band_index != 255) {
         set_text(o->mem_label, sizeof o->mem_label, "CAT");
+    } else if (ts.vfo_mem_flag) {
+        set_text(o->mem_label, sizeof o->mem_label, "MEM");   /* EA2OY G1: memory mode engaged */
     } else {
 #ifdef USE_MEMORY_MODE
         if (ts.band != NULL && ts.band->band_mode < MAX_BAND_NUM) {
@@ -365,6 +367,18 @@ static void fill_beta2(UiV2Radio_Snapshot* o)
             set_text(o->mem_label, sizeof o->mem_label, t);
         }
 #endif
+    }
+
+    /* EA2OY G2: keyer F-key set state -> v2 softkey labels (native macro captions) */
+    o->keyer_active      = ts.keyer_mode.active ? 1u : 0u;
+    o->keyer_buffered_tx = ts.buffered_tx ? 1u : 0u;
+    if (o->keyer_active) {
+        const char* cap;
+        uint32_t clr;
+        for (int i = 0; i < KEYER_BUTTONS; i++) {
+            (void)UiDriver_DisplayMacroKeyerLabel((int8_t)i, &cap, &clr);
+            set_text(o->keyer_cap[i], sizeof o->keyer_cap[i], cap);
+        }
     }
 
     /* TX meter */
@@ -637,6 +651,21 @@ void UiV2Radio_ToggleSplit(void)
 void UiV2Radio_ToggleVfoAB(void)
 {
     UiAction_ToggleVfoAB();
+}
+
+void UiV2Radio_ToggleVfoMem(void)
+{
+    RadioManagement_ToggleVfoMem();   /* EA2OY G1: native F3-hold action (ts.vfo_mem_flag) */
+}
+
+void UiV2Radio_SnapCarrier(void)
+{
+    sc.snap = true;                   /* EA2OY G3: native F2 - tune to the carrier after 6 samples */
+}
+
+uint8_t UiV2Radio_LoStatus(void)
+{
+    return (uint8_t)ts.last_lo_result;   /* EA2OY G4: native LO status for the v2 digit colours */
 }
 
 void UiV2Radio_CopyVfoAB(void)

@@ -3,6 +3,7 @@
 #include "bandplan_iaru_r1.h"
 #include "osd.h"
 #include "band_sel.h"
+#include "ui_v2_radio.h"
 #include "gfx.h"
 #include "gfx_theme.h"
 #include "gfx_fonts_gen.h"
@@ -47,6 +48,9 @@ enum { ENC1 = 0, ENC2 = 1, ENC3 = 2, ENCFREQ = 3 };
 
 #define X_SPEC       MAINSCR_SPEC_X
 #define W_SPEC       MAINSCR_SPEC_W   /* 316 */
+
+/* EA2OY G4: native "Orange" of ui_lcd_hy28.h, RGB(0xFF,0xA8,0x20) in RGB565 */
+#define LO_CLR_ORANGE 0xFD44u
 
 static MainScreenState     cur_state;
 static MainScreenState     drawn_state;
@@ -363,6 +367,19 @@ static void draw_vfo_freq(bool force_clear)
 
     /* frozen (frequency lock) digits are dimmed; TX colour wins */
     uint16_t fcol = cur_state.tx_active ? t->tx : (cur_state.freq_lock ? t->text_dim : t->text);
+#ifndef GFX_SIM
+    /* EA2OY G4: native LO status colours (UiDriver_UpdateFrequency): OK = normal,
+     * tune limited = amber, tune impossible = orange, LO/I2C error = red. */
+    if (!cur_state.tx_active) {
+        switch ((Oscillator_ResultCodes_t)UiV2Radio_LoStatus()) {
+        case OSC_TUNE_IMPOSSIBLE: fcol = LO_CLR_ORANGE; break;
+        case OSC_TUNE_LIMITED:    fcol = t->warn;       break;
+        case OSC_OK:
+        case OSC_LARGE_STEP:      fcol = cur_state.freq_lock ? t->text_dim : t->text; break;
+        default:                  fcol = t->alert;      break;   /* OSC_COMM_ERROR / OSC_ERROR_VERIFY */
+        }
+    }
+#endif
     Gfx_TextFixedField(4, Y_VFO + 20, big_w, big, &Gfx_FontVfo32, fcol, t->bg, GFX_ALIGN_LEFT);
 
     int sub_x = 4 + big_w + 2;

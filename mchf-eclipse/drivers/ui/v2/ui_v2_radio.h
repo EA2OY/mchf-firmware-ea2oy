@@ -112,6 +112,12 @@ typedef struct UiV2Radio_Snapshot {
     uint8_t  decoder;          /* 0 none, 1 RTTY, 2 PSK, 3 CW (native decoders that write TextMsg) */
     char     temp_str[8];      /* "" = no sensor / TCXO function off */
     uint8_t  tcxo_on;
+
+    /* EA2OY gap-fix G2: native keyer F-key set (M1-hold) engaged -> the v2 softkeys
+     * mirror the native keyer labels (macro captions, TXRX). Transient stack data. */
+    uint8_t  keyer_active;
+    uint8_t  keyer_buffered_tx;
+    char     keyer_cap[3][8];  /* F1..F3 macro caption: recorded text / "empty" / "REC" */
 } UiV2Radio_Snapshot;
 
 /* Tune by touching the scope/waterfall: col in [0, ncols) across the v2 scope width.
@@ -173,6 +179,9 @@ void        UiV2Radio_PowerLevelDown(void);        /* long press on the power pi
 void    UiV2Radio_ToggleVfoAB(void);
 void    UiV2Radio_CopyVfoAB(void);
 void    UiV2Radio_ToggleTune(void);
+void    UiV2Radio_ToggleVfoMem(void);      /* EA2OY G1: native memory-mode toggle (F3-hold action) */
+void    UiV2Radio_SnapCarrier(void);       /* EA2OY G3: native F2 snap (sc.snap = 1) */
+uint8_t UiV2Radio_LoStatus(void);          /* EA2OY G4: ts.last_lo_result for the v2 digit colours */
 void    UiV2Radio_NextDemodMode(uint8_t alt);
 void    UiV2Radio_SetFreqHz(uint32_t freq_hz);
 void    UiV2Radio_ApplyPendingFreq(void);
