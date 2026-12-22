@@ -174,6 +174,7 @@ int         UiV2Radio_BandCount(void);
 const char* UiV2Radio_BandName(int band_mode);
 uint8_t     UiV2Radio_BandEnabled(int band_mode);
 void        UiV2Radio_SelectBand(int band_mode);   /* native UiDriver_SelectBandMemory on the active VFO */
+void        UiV2Radio_SelectCbBand(void);          /* EA2OY CB: tune the active VFO into the CB band (GEN carrier) */
 void        UiV2Radio_FreqToKhz(void);             /* native UiAction_ChangeFrequencyToNextKhz */
 void        UiV2Radio_PowerLevelDown(void);        /* long press on the power pill: one level down */
 void    UiV2Radio_ToggleVfoAB(void);

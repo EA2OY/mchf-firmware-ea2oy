@@ -40,6 +40,7 @@ typedef struct MainScreenCallbacks {
     void (*on_clock_touch)(bool hold);
     void (*on_vfo_touch)(bool hold);
     void (*on_meter_touch)(bool hold);
+    void (*on_cb_region_touch)(bool hold);         /* EA2OY CB: tap the CB pill -> cycle region plan */
     void (*on_spectrum_touch)(int x, int y, uint32_t freq_hz, bool hold);
     void (*on_enc_touch)(int index, bool hold);
     bool (*on_hw_key)(uint8_t key, bool hold);

@@ -11,7 +11,8 @@ typedef enum {
     BP_MODE_DIGI,
     BP_MODE_PHONE,
     BP_MODE_BEACON,
-    BP_MODE_GUARD
+    BP_MODE_GUARD,
+    BP_MODE_CB        /* EA2OY: 27 MHz citizen band (appended; not IARU) */
 } BandPlanMode;
 
 enum {

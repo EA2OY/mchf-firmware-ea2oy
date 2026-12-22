@@ -15,6 +15,7 @@
 // Common
 #include <assert.h>
 #include "radio_management.h"
+#include "cb_band.h"   /* EA2OY CB: CB_MIN_HZ / CB_MAX_HZ for the generic-band power exemption */
 #include "profiling.h"
 #include "adc.h"
 
@@ -483,7 +484,10 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
     if (power != -1 && band != NULL)
     {
-        if (RadioManagement_IsGenericBand(band))
+        /* EA2OY CB: inside the 27 MHz citizen band TX is an intended operation (v2 CB band):
+         * no generic-band power clamp there. Outside CB the original limits apply unchanged. */
+        if (RadioManagement_IsGenericBand(band) &&
+            (df.tune_new < CB_MIN_HZ || df.tune_new > CB_MAX_HZ))
         {
             if(ts.flags1 & FLAGS1_TX_OUTSIDE_BANDS)
             {

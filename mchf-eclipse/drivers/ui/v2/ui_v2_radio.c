@@ -7,6 +7,7 @@
 #include "ui_driver.h"
 #include "ui_spectrum.h"
 #include "radio_management.h"
+#include "cb_band.h"   /* EA2OY CB band */
 #include "audio_management.h"
 #include "audio_driver.h"
 #include "audio_filter.h"
@@ -484,8 +485,39 @@ uint8_t UiV2Radio_BandEnabled(int band_mode)
 void UiV2Radio_SelectBand(int band_mode)
 {
     if (UiV2Radio_BandEnabled(band_mode) && ts.txrx_mode == TRX_MODE_RX) {
+        /* EA2OY CB: remember the CB frequency when leaving the CB band via the grid */
+        if (Cb_InBand(df.tune_new)) {
+            vfo[get_active_vfo()].band[BAND_MODE_GEN].dial_value = df.tune_new;
+        }
         UiDriver_SelectBandMemory(get_active_vfo(), (uint8_t)band_mode);
     }
+}
+
+/* EA2OY CB: select the CB band. CB has no native band slot; it rides the generic-coverage
+ * band (27 MHz falls outside every ham band, so RadioManagement_GetBand() returns GEN) and
+ * the CB frequency is kept in the GEN band memory. The demod mode is NOT changed (the
+ * operator picks AM/FM/SSB as usual). Same RX-only guard and band-memory save rules as
+ * UiDriver_ChangeBand. */
+void UiV2Radio_SelectCbBand(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX) {
+        return;
+    }
+    vfo_name_t vfo_sel = get_active_vfo();
+    uint8_t curr = ts.band ? (uint8_t)ts.band->band_mode : 0u;
+    if (curr < MAX_BANDS && ts.cat_band_index == 255) {
+        vfo[vfo_sel].band[curr].dial_value = df.tune_old;
+        vfo[vfo_sel].band[curr].decod_mode = ts.dmod_mode;
+        vfo[vfo_sel].band[curr].digital_mode = ts.digital_mode;
+    } else {
+        ts.cat_band_index = 255;
+    }
+    uint32_t f = vfo[vfo_sel].band[BAND_MODE_GEN].dial_value;
+    if (!Cb_InBand(f)) {
+        f = CB_DEFAULT_FREQ_HZ;   /* first visit / stale memory: channel 19 */
+    }
+    RadioManagement_MuteTemporarilyRxAudio();
+    UiV2Radio_SetFreqHz(f);       /* sets ts.band = GEN via the GetBand() fallback */
 }
 
 void UiV2Radio_FreqToKhz(void)
@@ -776,6 +808,13 @@ uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr)
 
 void UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz)
 {
+    /* EA2OY CB: the CB band rides the generic band; report the CB window, not the 20m fallback */
+    if (ts.band && RadioManagement_IsGenericBand(ts.band) && Cb_InBand(df.tune_new)) {
+        if (min_hz)    { *min_hz = CB_MIN_HZ; }
+        if (max_hz)    { *max_hz = CB_MAX_HZ; }
+        if (center_hz) { *center_hz = df.tune_new; }
+        return;
+    }
     if (ts.band && !RadioManagement_IsGenericBand(ts.band) && ts.band->size > 0u) {
         if (min_hz)    { *min_hz = ts.band->tune; }
         if (max_hz)    { *max_hz = ts.band->tune + ts.band->size; }

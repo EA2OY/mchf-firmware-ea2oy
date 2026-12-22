@@ -1,6 +1,7 @@
 /* EA2OY fork - Icom-style 320x240 main screen for UI v2. GPLv3. */
 #include "screen_main.h"
 #include "bandplan_iaru_r1.h"
+#include "cb_band.h"   /* EA2OY CB channel display + region selector */
 #include "osd.h"
 #include "band_sel.h"
 #include "ui_v2_radio.h"
@@ -66,6 +67,8 @@ static uint8_t    pill_shown_count;
 static int        freq_split_x = X_METER;   /* x of the "last 3 digits" boundary of the big VFO digits */
 static int        step_lbl_x   = X_METER;   /* x of the small step label ("1k") right of the big digits */
 static int        pwr_x0, pwr_x1;           /* hit zone of the power pill in the VFO header */
+static int        bt_x0, bt_x1;             /* EA2OY CB: hit zone of the band-tag pill (CB region tap) */
+static bool       btag_cb;                  /* EA2OY CB: band-tag pill currently shows the CB band */
 
 static WBarMeter  rx_s_meter;
 static WBarMeter  tx_po_meter;
@@ -91,6 +94,8 @@ static uint32_t effective_span_hz(const MainScreenState* st)
 
 static bool compute_oob_warning(const MainScreenState* st)
 {
+    /* EA2OY: restricted segments (beacon/guard/OOB) now WARN ONLY - TX is allowed there
+     * (operator responsibility). This drives the banner/indicator, not a TX block. */
     if (st->force_oob_warning) {
         return true;
     }
@@ -199,6 +204,8 @@ static void draw_vfo_header(void)
     const int x_max = X_METER - 4;
     Gfx_Fill(0, Y_VFO, X_METER, 18, t->bg);
     pwr_x0 = pwr_x1 = 0;
+    bt_x0 = bt_x1 = 0;
+    btag_cb = false;
 
     int x = 4;
     int pw;
@@ -244,8 +251,17 @@ static void draw_vfo_header(void)
     BandPlanMode bm = BandPlan_ModeAt(tf);
     char btag[20];
     const char* bname = cur_state.band_name[0] ? cur_state.band_name : (b ? b->name : "");
+    /* EA2OY CB: tuned inside the CB band -> show the VFO's channel + region plan;
+     * the pill is then the touch target of the CB region selector. */
+    btag_cb = (bm == BP_MODE_CB);
+    int cb_ch = btag_cb ? Cb_ChannelAt(cur_state.freq_hz) : -1;
+    if (btag_cb && b) { bname = b->name; }   /* "CB", not the generic-band carrier name */
     if (b) {
-        snprintf(btag, sizeof btag, "%s %s", bname, BandPlan_ModeName(bm));
+        if (cb_ch > 0) {
+            snprintf(btag, sizeof btag, "%s CH%d %s", bname, cb_ch, Cb_RegionName(Cb_RegionGet()));
+        } else {
+            snprintf(btag, sizeof btag, "%s %s", bname, BandPlan_ModeName(bm));
+        }
         /* keep room for the VFO-B frequency in split mode: then only the band name */
         if (cur_state.split || x + Widget_PillWidth(btag, &Gfx_Font10) > x_max) {
             snprintf(btag, sizeof btag, "%s", bname);
@@ -257,7 +273,9 @@ static void draw_vfo_header(void)
                   : (bm == BP_MODE_BEACON ? WPILL_WARN : WPILL_OFF);
     pw = Widget_PillWidth(btag, &Gfx_Font10);
     if (x + pw <= x_max) {
+        bt_x0 = x;
         x += Widget_PillState(x, Y_VFO + 2, 14, btag, &Gfx_Font10, bst, t->bg) + 3;
+        bt_x1 = x - 3;
     }
 
     if (cur_state.freq_lock) {
@@ -583,12 +601,14 @@ static void draw_spectrum(void)
     if (compute_oob_warning(&cur_state) && !osd_on) {
         uint32_t tf = effective_tx_freq(&cur_state);
         BandPlanMode bm = BandPlan_ModeAt(tf);
-        banner = "! OUT OF BAND - TX INHIBITED !";
+        /* EA2OY: warn-but-allow - TX in restricted segments is permitted, the banner only
+         * tells the operator the segment is restricted (was: "TX INHIBITED" / "DO NOT TX"). */
+        banner = "! OUT OF BAND !";
         if (!cur_state.force_oob_warning) {
             if (bm == BP_MODE_BEACON) {
-                banner = "! BEACON SEGMENT - DO NOT TX !";
+                banner = "! BEACON SEGMENT - RESTRICTED !";
             } else if (bm == BP_MODE_GUARD) {
-                banner = "! GUARD CHANNEL - DO NOT TX !";
+                banner = "! GUARD CHANNEL - RESTRICTED !";
             } else if (cur_state.tx_active) {
                 banner = "! TX OUT OF BAND !";
             }
@@ -725,7 +745,8 @@ static void draw_bandplan_bar(void)
         switch (m) {
         case BP_MODE_CW:     ec = mc = t->accent; break;
         case BP_MODE_DIGI:   ec = mc = t->warn;   break;
-        case BP_MODE_PHONE:  ec = mc = t->ok;     break;
+        case BP_MODE_PHONE:
+        case BP_MODE_CB:     ec = mc = t->ok;     break;   /* CB: TX allowed (citizen band) */
         case BP_MODE_BEACON:
         case BP_MODE_GUARD:  ec = mc = t->alert;  break;
         default:             ec = t->alert; mc = t->panel_alt; break;
@@ -1144,9 +1165,11 @@ static bool main_on_touch(int x, int y, bool hold)
         if (x >= X_METER) {
             if (callbacks.on_meter_touch) { callbacks.on_meter_touch(hold); }
         } else if (y < Y_VFO + 18) {
-            /* header row: power pill, else VFO A/B */
+            /* header row: power pill, CB band pill (region selector), else VFO A/B */
             if (pwr_x1 > pwr_x0 && x >= pwr_x0 - 2 && x < pwr_x1 + 2) {
                 if (callbacks.on_power_touch) { callbacks.on_power_touch(hold); }
+            } else if (btag_cb && bt_x1 > bt_x0 && x >= bt_x0 - 2 && x < bt_x1 + 2) {
+                if (callbacks.on_cb_region_touch) { callbacks.on_cb_region_touch(hold); }
             } else if (callbacks.on_vfo_touch) {
                 callbacks.on_vfo_touch(hold);
             }

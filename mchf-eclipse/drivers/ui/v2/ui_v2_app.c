@@ -2,6 +2,9 @@
 #include "ui_v2_app.h"
 #include "uhsdr_board.h"   /* HAL_GetTick */
 #include "ui_v2_radio.h"
+#include "radio_management.h"   /* EA2OY CB: ts/df/vfo/band_enabled for the BAND± CB cycle */
+#include "ui_driver.h"          /* EA2OY CB: UiDriver_SelectBandMemory */
+#include "cb_band.h"            /* EA2OY CB band */
 #include "gfx.h"
 #include "gfx_theme.h"
 #include "gfx_fonts_gen.h"
@@ -950,8 +953,9 @@ static void wb_update(void)
         if (act == WSPR_SCHED_TUNE_BAND && dial_hz > 0u) {
             UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_WSPR, dial_hz);
         } else if (act == WSPR_SCHED_START_TX) {
-            if (UiV2Radio_IsTxAllowed(k_wspr_freqs[s_wb.band_idx]) &&
-                BandPlan_IsTxAllowed(k_wspr_freqs[s_wb.band_idx])) {
+            /* EA2OY: restricted band-plan segments warn (banner / bandplan bar) but do NOT
+             * block TX any more - the main screen keeps showing the restriction. */
+            if (UiV2Radio_IsTxAllowed(k_wspr_freqs[s_wb.band_idx])) {
                 UiV2Radio_TxStart();
                 Wspr_TxStart(s_my_call, s_my_grid, dbm, audio_hz ? audio_hz : WSPR_DEFAULT_AUDIO_HZ, 0u);
                 s_wb.dirty = true;
@@ -2396,6 +2400,9 @@ static void main_cb_power_touch(bool hold)
 
 static int s_cur_band = -1;
 
+/* EA2OY CB: pseudo band id of the CB cell in the v2 band selector grid (not a native band_mode). */
+#define UIV2_CB_BAND_ID 255
+
 /* Frequency digits: MHz/kHz = band selector (native virtual keypad cannot take touches under v2),
  * last three digits = native "round down to kHz". */
 static void main_cb_freq_touch(int zone, bool hold)
@@ -2408,21 +2415,35 @@ static void main_cb_freq_touch(int zone, bool hold)
         UiV2Radio_FreqToKhz();
         return;
     }
-    static const uint8_t order[BANDSEL_MAX_ITEMS] = { 14, 15, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+    /* EA2OY CB: the CB cell sits at its frequency position (after 12m, before 10m) */
+    static const uint8_t order[BANDSEL_MAX_ITEMS] = { 14, 15, 16, 0, 1, 2, 3, 4, 5, 6, 7,
+                                                      UIV2_CB_BAND_ID, 8, 9, 10, 11, 12, 13 };
     BandSelItem items[BANDSEL_MAX_ITEMS];
     int n = 0;
     for (int i = 0; i < BANDSEL_MAX_ITEMS; i++) {
         int id = order[i];
-        snprintf(items[n].name, sizeof items[n].name, "%s", UiV2Radio_BandName(id));
-        items[n].id = (uint8_t)id;
-        items[n].enabled = UiV2Radio_BandEnabled(id);
+        if (id == UIV2_CB_BAND_ID) {
+            snprintf(items[n].name, sizeof items[n].name, "CB");
+            items[n].id = UIV2_CB_BAND_ID;
+            items[n].enabled = 1;   /* CB is a v2 virtual band: always offered */
+        } else {
+            snprintf(items[n].name, sizeof items[n].name, "%s", UiV2Radio_BandName(id));
+            items[n].id = (uint8_t)id;
+            items[n].enabled = UiV2Radio_BandEnabled(id);
+        }
         n++;
     }
-    MainScreen_OpenBandSel(items, n, s_cur_band);
+    /* EA2OY CB: highlight the CB cell while tuned inside the CB band (native band = GEN) */
+    int cur = (s_cur_band == BAND_MODE_GEN && Cb_InBand(df.tune_new)) ? UIV2_CB_BAND_ID : s_cur_band;
+    MainScreen_OpenBandSel(items, n, cur);
 }
 
 static void main_cb_band_select(int band_id)
 {
+    if (band_id == UIV2_CB_BAND_ID) {
+        UiV2Radio_SelectCbBand();   /* EA2OY CB: v2 virtual band (GEN carrier) */
+        return;
+    }
     UiV2Radio_SelectBand(band_id);
 }
 
@@ -2479,6 +2500,14 @@ static void main_cb_enc_touch(int idx, bool hold)
     UiV2Radio_EncoderKey((uint8_t)idx, hold ? 1u : 0u);
 }
 
+/* EA2OY CB: tap the CB band pill -> next region plan, hold -> previous; toast = regional note */
+static void main_cb_cbregion_touch(bool hold)
+{
+    Cb_RegionCycle(hold ? -1 : +1);
+    UiV2_Toast(Cb_RegionNote(Cb_RegionGet()));
+    MainScreen_Invalidate();
+}
+
 static const MainScreenCallbacks s_main_cb = {
     .on_softkey        = main_cb_softkey,
     .on_pill_touch     = main_cb_pill_touch,
@@ -2488,6 +2517,7 @@ static const MainScreenCallbacks s_main_cb = {
     .on_clock_touch    = main_cb_clock_touch,
     .on_vfo_touch      = main_cb_vfo_touch,
     .on_meter_touch    = main_cb_meter_touch,
+    .on_cb_region_touch = main_cb_cbregion_touch,
     .on_spectrum_touch = main_cb_spectrum_touch,
     .on_enc_touch      = main_cb_enc_touch,
     .on_hw_key         = NULL,
@@ -2752,7 +2782,9 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
 
     if (feed_screen) {
         if (Ftx_TxDue() && !Ftx_TxActive()) {
-            if (BandPlan_IsTxAllowed(s->freq_hz) && UiV2Radio_IsTxAllowed(s->freq_hz)) {
+            /* EA2OY: restricted band-plan segments (beacon/guard/OOB) warn on the main screen
+             * but do NOT block FT8/FT4/FT2 TX any more (was: BandPlan_IsTxAllowed gate). */
+            if (UiV2Radio_IsTxAllowed(s->freq_hz)) {
                 uint32_t ms_into_slot = (uint32_t)(utc_ms % slot_len);
                 s_ftx_tx_slot_utc_s = slot_utc_s;
                 UiV2Radio_TxStart();
@@ -3037,6 +3069,62 @@ void UiV2_Update(void)
     Screen_Update();
 }
 
+/* EA2OY CB: BAND± band cycle including the CB virtual band. The native band table has no CB;
+ * CB rides the generic-coverage band and is inserted at its frequency position (after 12m).
+ * Mirrors UiDriver_ChangeBand: RX only, saves dial+mode of the band being left (skipped in CAT
+ * mode), wraps around, honours band_enabled[] (unless USE_MEMORY_MODE). The CB frequency is
+ * kept in the GEN band memory; entering CB does not change the demod mode. */
+static bool UiV2_BandStep(bool up)
+{
+    if (ts.txrx_mode == TRX_MODE_TX) {
+        return true;   /* native ignores band changes during TX; consume the key either way */
+    }
+    vfo_name_t vfo_sel = get_active_vfo();
+    bool in_cb = Cb_InBand(df.tune_new);
+    /* current cycle position: CB stop while in CB; -1 for GEN-outside-CB (like native from GEN) */
+    int curr = in_cb ? (int)BAND_MODE_GEN
+                     : ((ts.band && ts.band->band_mode < MAX_BANDS) ? (int)ts.band->band_mode : -1);
+    int stops[MAX_BANDS + 1];
+    int n = 0;
+    for (int i = 0; i < MAX_BANDS; i++) {
+        bool en = true;
+#ifndef USE_MEMORY_MODE
+        en = band_enabled[i] != false;
+#endif
+        if (en) { stops[n++] = i; }
+        if (i == BAND_MODE_12) { stops[n++] = (int)BAND_MODE_GEN; }   /* CB stop at its frequency position (always reachable) */
+    }
+    if (n == 0) { return true; }
+    int pos = -1;
+    for (int i = 0; i < n; i++) {
+        if (stops[i] == curr) { pos = i; break; }
+    }
+    int npos = (pos < 0) ? (up ? 0 : n - 1) : (pos + (up ? 1 : n - 1)) % n;
+    int target = stops[npos];
+    /* save the band being left - same rules as UiDriver_ChangeBand (tune_old, CAT skip).
+     * The CB frequency (GEN slot) is saved as tune_new: it is this feature's own memory. */
+    if (in_cb) {
+        vfo[vfo_sel].band[BAND_MODE_GEN].dial_value = df.tune_new;
+        if (ts.cat_band_index != 255) { ts.cat_band_index = 255; }
+    } else if (curr < MAX_BANDS && ts.cat_band_index == 255) {
+        vfo[vfo_sel].band[curr].dial_value = df.tune_old;
+        vfo[vfo_sel].band[curr].decod_mode = ts.dmod_mode;
+        vfo[vfo_sel].band[curr].digital_mode = ts.digital_mode;
+    } else {
+        ts.cat_band_index = 255;
+    }
+    if (target == (int)BAND_MODE_GEN) {
+        /* enter CB: last CB frequency (GEN memory) or the default channel (ch 19) */
+        uint32_t f = vfo[vfo_sel].band[BAND_MODE_GEN].dial_value;
+        if (!Cb_InBand(f)) { f = CB_DEFAULT_FREQ_HZ; }
+        RadioManagement_MuteTemporarilyRxAudio();
+        UiV2Radio_SetFreqHz(f);
+    } else {
+        UiDriver_SelectBandMemory(vfo_sel, (uint8_t)target);
+    }
+    return true;
+}
+
 bool UiV2_OnKey(uint8_t key, bool hold)
 {
     if (!s_uiv2_active) {
@@ -3061,6 +3149,11 @@ bool UiV2_OnKey(uint8_t key, bool hold)
             }
             return true;
         }
+        /* EA2OY CB: otherwise step the band cycle (CB included) instead of the native one */
+        bool up = (key == BUTTON_BNDP_PRESSED);
+        if (snap.band_swap) { up = !up; }
+        UiV2_BandStep(up);
+        return true;
     }
 
     const Screen* cs = Screen_Current();

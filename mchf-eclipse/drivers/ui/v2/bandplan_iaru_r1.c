@@ -1,5 +1,7 @@
 /* EA2OY fork - IARU Region 1 HF Band Plan (160m..10m).
- * Data verified against third_party/iaru/hf_r1_bandplan.pdf (effective 16 OCT 2020). GPLv3. */
+ * Data verified against third_party/iaru/hf_r1_bandplan.pdf (effective 16 OCT 2020). GPLv3.
+ * EA2OY addition: the CB (27 MHz citizen band) segment below is NOT part of the IARU plan;
+ * it was added for the v2 CB feature (band selector, BAND±, channel display - see cb_band.c). */
 #include "bandplan_iaru_r1.h"
 #include <stddef.h>
 
@@ -15,6 +17,7 @@ static const BandPlanBand iaru_bands[] = {
     { "17m",  18068000u, 18168000u },
     { "15m",  21000000u, 21450000u },
     { "12m",  24890000u, 24990000u },
+    { "CB",   26965000u, 27405000u },   /* EA2OY: 27 MHz citizen band (40 ch @ 10 kHz) */
     { "10m",  28000000u, 29700000u },
 };
 
@@ -77,6 +80,10 @@ static const BandPlanSegment iaru_segments[] = {
     { 24931000u, 24940000u, BP_MODE_DIGI,   BP_FLAG_NONE,  2700u },
     { 24940000u, 24990000u, BP_MODE_PHONE,  BP_FLAG_NONE,  2700u },
 
+    /* CB (EA2OY, not IARU): 26.965 - 27.405 MHz, 40 channels @ 10 kHz (see cb_band.c).
+     * No BP_FLAG_NO_TX: TX here is allowed by the band plan (operator responsibility). */
+    { 26965000u, 27405000u, BP_MODE_CB,     BP_FLAG_NONE,    0u },
+
     /* 10m: 28000 - 29700 kHz */
     { 28000000u, 28070000u, BP_MODE_CW,     BP_FLAG_NONE,   200u },
     { 28070000u, 28190000u, BP_MODE_DIGI,   BP_FLAG_NONE,   500u },
@@ -130,6 +137,7 @@ const char* BandPlan_ModeName(BandPlanMode mode)
     case BP_MODE_PHONE:  return "SSB";
     case BP_MODE_BEACON: return "BCN";
     case BP_MODE_GUARD:  return "GUARD";
+    case BP_MODE_CB:     return "CB";
     default:             return "OOB";
     }
 }

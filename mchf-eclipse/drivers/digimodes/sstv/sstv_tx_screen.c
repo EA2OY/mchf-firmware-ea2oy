@@ -10,7 +10,8 @@
  * TX SAFETY (project rule: PROHIBIDO TRANSMITIR sin antena):
  *   - entering the screen NEVER keys the radio and NEVER arms the feed;
  *   - the feed is armed only by an explicit F3 press, gated on
- *     UiV2Radio_IsTxAllowed() && BandPlan_IsTxAllowed();
+ *     UiV2Radio_IsTxAllowed(); restricted band-plan segments (beacon/guard/OOB)
+ *     only WARN ("AVISO: seg. restringido") - TX is allowed (EA2OY warn-but-allow);
  *   - the radio is keyed (UiV2Radio_TxStart) only together with the armed feed,
  *     and unkeyed on completion / PARAR / screen exit (was_keyed tracking —
  *     independent of the asynchronous ts.txrx_mode switch);
@@ -172,10 +173,15 @@ static void txs_send(void)
     if (!s_txs.sel_ok)          { txs_msg("Elija imagen (F1)");   return; }
     if (!SstvTx_FsReady())      { txs_msg("Sin pendrive USB");    return; }
     UiV2Radio_GetSnapshot(&snap);
-    if (!UiV2Radio_IsTxAllowed(snap.freq_hz) ||
-        !BandPlan_IsTxAllowed(snap.freq_hz)) {
+    if (!UiV2Radio_IsTxAllowed(snap.freq_hz)) {
         txs_msg("TX no permitida");
         return;
+    }
+    /* EA2OY: restricted band-plan segments (beacon/guard/OOB) warn but do NOT block TX;
+     * the main screen banner keeps showing the restriction (was a hard gate).
+     * Message must fit s_txs.msg (24 bytes -> max 23 chars). */
+    if (!BandPlan_IsTxAllowed(snap.freq_hz)) {
+        txs_msg("AVISO: seg. restringido");
     }
     mode = txs_mode();
     rows = Sstv_ModeHeight(mode);

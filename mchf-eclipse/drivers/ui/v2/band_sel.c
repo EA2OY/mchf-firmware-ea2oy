@@ -7,12 +7,12 @@
 #include <string.h>
 
 #define COLS   6
-#define ROWS   3
+#define ROWS   4               /* EA2OY: 4 rows (18 bands + close cell) */
 #define CELL_W 50
-#define CELL_H 34
+#define CELL_H 28              /* EA2OY: was 34; 4 rows must fit the modal area (y 79..200) */
 #define GAP    3
 #define GX     3
-#define GY     84
+#define GY     79              /* EA2OY: was 84; rows now 79..200 */
 
 static BandSelItem s_items[BANDSEL_MAX_ITEMS];
 static int         s_n;
@@ -71,7 +71,7 @@ void BandSel_Draw(void)
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, 79, GFX_SCR_W, 121, t->bg);   /* whole scope + bandplan + waterfall area */
     for (int i = 0; i < s_n; i++) { draw_cell(i, false); }
-    draw_cell(s_n, true);
+    if (s_n < COLS * ROWS) { draw_cell(s_n, true); }   /* close cell (grid full: none) */
 }
 
 int BandSel_OnTouch(int x, int y)
