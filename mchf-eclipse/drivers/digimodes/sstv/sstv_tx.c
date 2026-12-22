@@ -13,8 +13,9 @@
  * up to the first sync anchor.  Bit-cell start defaults to 350 samples after
  * leader-2 end; the RX bit windows are vt0+360*(k+1.5)+-96 with
  * vt0 ~= leader2_end + demod_lag - 39, so any offset in ~[270,440] decodes.
- * For automatic (VIS-selected) reception the caller should place the first
- * anchor at vt0+3600+first_ms*12 (see the loopback harness probe). */
+ * For automatic (VIS-selected) reception the modulator places the first anchor
+ * itself at vt0+3600+first_ms*12 (vt0 = leader2 end - 39, the RX placement);
+ * an explicit first_anchor overrides it (the loopback harness calibrates it). */
 #include "sstv_tx.h"
 #include "sstv.h"
 #include "sstv_modes.h"
@@ -48,6 +49,8 @@ typedef struct {
     /* configuration */
     const Sstv_ModeDef_t* md;
     const uint16_t* img;
+    Sstv_TxRowFn prov;     /* optional streaming row source (img == NULL) */
+    void*         prov_ctx;
     uint16_t rows;
     bool     vis;
     float    amp;
@@ -81,6 +84,17 @@ static inline uint8_t chan8(uint16_t v, int ch)   /* 5/6/5 -> 8 bit */
     return (uint8_t)((int)(v & 0x1Fu) * 255 / 31);
 }
 
+/* Pixel read: flat buffer (prov == NULL — the original, bit-identical path) or
+ * streaming row callback (row y -> 320 px, valid until the next call). */
+static inline uint16_t tx_px(const sstv_tx_t* c, uint32_t idx)
+{
+    if (c->prov) {
+        const uint16_t* rp = c->prov(c->prov_ctx, (uint16_t)(idx / SSTV_WIDTH));
+        return rp ? rp[idx % SSTV_WIDTH] : 0u;
+    }
+    return c->img[idx];
+}
+
 /* Level (0..255) sent for mode channel 'chan' of image row p, column j.
  * SK_RGB: 0=G 1=B 2=R (mode table).
  * SK_PD:  0=Y(row 2p) 1=Cr(row 2p) 2=Cb(row 2p) 3=Y(row 2p+1); chroma is
@@ -97,7 +111,7 @@ static int tx_level(const sstv_tx_t* c, int chan, int p, int j)
      * 2p (the RX shares it across the pair).  SK_RGB: period p == row p. */
     idx = (uint32_t)((m->kind == SK_PD) ? 2 * p : p) * SSTV_WIDTH + (uint32_t)j;
     if (idx >= (uint32_t)c->rows * SSTV_WIDTH) { return 0; }
-    v = c->img[idx];
+    v = tx_px(c, idx);
     r = (int)(v >> 11); r = r * 255 / 31;
     g = (int)((v >> 5) & 0x3Fu); g = g * 255 / 63;
     b = (int)(v & 0x1Fu); b = b * 255 / 31;
@@ -116,7 +130,7 @@ static int tx_level(const sstv_tx_t* c, int chan, int p, int j)
                       + (uint32_t)j;
         uint16_t yv;
         if (yi >= (uint32_t)c->rows * SSTV_WIDTH) { return 16; }
-        yv = c->img[yi];
+        yv = tx_px(c, yi);
         r = (int)(yv >> 11); r = r * 255 / 31;
         g = (int)((yv >> 5) & 0x3Fu); g = g * 255 / 63;
         b = (int)(yv & 0x1Fu); b = b * 255 / 31;
@@ -173,8 +187,9 @@ static float tx_freq(sstv_tx_t* c, float t)
     }
 }
 
-bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
-                  const uint16_t* img565, uint16_t rows, const Sstv_TxOpts_t* opts)
+static bool tx_start_impl(void* mem, uint32_t bytes, int mode,
+                          const uint16_t* img565, Sstv_TxRowFn prov, void* prov_ctx,
+                          uint16_t rows, const Sstv_TxOpts_t* opts)
 {
     sstv_tx_t* c;
     uintptr_t a;
@@ -183,7 +198,7 @@ bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
     float minoff = 1e9f;
     int k;
     Sstv_TxOpts_t o;
-    if (mem == 0 || img565 == 0 || mode < 0 || mode >= (int)SSTV_MODE_COUNT) { return false; }
+    if (mem == 0 || (img565 == 0 && prov == 0) || mode < 0 || mode >= (int)SSTV_MODE_COUNT) { return false; }
     m = &Sstv_Modes[mode];
     if (m->kind != SK_RGB && m->kind != SK_PD) { return false; }   /* Robot: TODO */
     if (rows < m->lines) { return false; }
@@ -198,7 +213,8 @@ bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
     if (o.amp <= 0.0f) { o.amp = 1.0f; }
     c = (sstv_tx_t*)a;
     memset(c, 0, sizeof(*c));
-    c->md = m; c->img = img565; c->rows = rows; c->vis = o.vis; c->amp = o.amp;
+    c->md = m; c->img = img565; c->prov = prov; c->prov_ctx = prov_ctx;
+    c->rows = rows; c->vis = o.vis; c->amp = o.amp;
     for (k = 0; k < m->nscan; k++) {
         if (m->scan[k].off_ms < minoff) { minoff = m->scan[k].off_ms; }
     }
@@ -219,7 +235,13 @@ bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
         if (o.first_anchor >= 0.0f) {
             c->a0 = o.first_anchor;
         } else if (o.vis) {
-            c->a0 = c->vis_bitse + VIS_TAIL;
+            /* RX-aligned first anchor: vt0 + 3600 + first_ms, with vt0 =
+             * leader2 end - 39 (the RX vis_update placement).  leader2 ends at
+             * vis_gap; the demod lag cancels because the sync pulse and the RX
+             * expectation shift together in the RX timeline.  (Using vis_l2 —
+             * the break end — instead of vis_gap put the anchor inside the
+             * VIS leader and truncated leader2, so auto-VIS never locked.) */
+            c->a0 = c->vis_gap - 39.0f + 3600.0f + TX_MS(m->first_ms);
         } else {
             c->a0 = c->pre - c->lo;
         }
@@ -231,6 +253,19 @@ bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
     c->t = 0.0f; c->ph = 0.0f;
     g_tx = c;
     return true;
+}
+
+bool Sstv_TxStart(void* mem, uint32_t bytes, int mode,
+                  const uint16_t* img565, uint16_t rows, const Sstv_TxOpts_t* opts)
+{
+    return tx_start_impl(mem, bytes, mode, img565, NULL, NULL, rows, opts);
+}
+
+bool Sstv_TxStartProv(void* mem, uint32_t bytes, int mode,
+                      Sstv_TxRowFn cb, void* ctx, uint16_t rows, const Sstv_TxOpts_t* opts)
+{
+    if (cb == 0) { return false; }
+    return tx_start_impl(mem, bytes, mode, NULL, cb, ctx, rows, opts);
 }
 
 void Sstv_TxStop(void) { g_tx = 0; }

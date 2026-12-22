@@ -2,3 +2,10 @@ docs/
 mchf-eclipse/.settings/org.eclipse.cdt.managedbuilder.core.prefs
 .metadata
 build/
+
+# Test/build artifacts (regenerable; PC harnesses regenerate them)
+*.exe
+*.o
+*.d
+__pycache__/
+tests/p5/*.BMP

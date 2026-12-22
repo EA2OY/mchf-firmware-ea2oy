@@ -22,6 +22,7 @@
 #include "ftx_qso.h"
 #include "screen_ftx.h"
 #include "sstv.h"
+#include "sstv_tx_screen.h"
 #include "wefax.h"
 #include "digitext.h"
 #include "digitext_view.h"
@@ -183,6 +184,9 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
         return std_mode_for_proto((ftx_proto_t)ScreenFtx_State()->proto);
     }
     if (cs == &SstvWefax_Screen) {
+        return STD_MODE_SSTV;
+    }
+    if (cs == &SstvTx_Screen) {
         return STD_MODE_SSTV;
     }
     if (cs == &WsprBeacon_Screen) {
@@ -1737,7 +1741,7 @@ typedef struct {
 
 static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "FT8 / FT4",    "QSO Digital",    "Decodificador y secuenciador FT8/FT4/FT2" },
-    { "SSTV / WEFAX", "Imagen HF",      "Receptor SSTV VIS y Weather Fax" },
+    { "SSTV / WEFAX", "Imagen HF",      "SSTV RX + TX (mantener F1: TX)" },
     { "NAVTEX / CW",  "Texto Digi",     "Decodificador NAVTEX, CW2 y PSK" },
     { "WSPR / BALIZA","Baliza TX",      "Transmisor WSPR-2 y baliza CW/QRSS" },
     { "ANALIZ. ROE",  "Curva + T1",     "Barrido 1W de ROE y acoplador T1" },
@@ -1752,6 +1756,20 @@ static struct {
     bool dirty;
     int  selected;
 } s_apps;
+
+/* SSTV TX screen (APPS tile 1 held): enters SSTV digital mode at the standard
+ * band frequency when not already there, then switches. The screen itself never
+ * keys the radio (explicit Send only). */
+static void open_sstv_tx_app(void)
+{
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    if (!(snap.dmod_mode == UIV2_DEMOD_DIGI && snap.digital_mode == UIV2_DIGI_SSTV)) {
+        uint32_t f = std_freq_for_band(STD_MODE_SSTV, snap.freq_hz);
+        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_SSTV, f);
+    }
+    Screen_Switch(&SstvTx_Screen);
+}
 
 static void apps_launch(int idx)
 {
@@ -1885,10 +1903,10 @@ static void apps_update(void) { if (s_apps.active && s_apps.dirty) { apps_draw_f
 
 static bool apps_on_key(uint8_t key, bool hold)
 {
-    (void)hold;
     switch (key) {
     case BUTTON_F1_PRESSED:
-        apps_launch(s_apps.selected);
+        if (hold && s_apps.selected == 1) { open_sstv_tx_app(); }  /* SSTV TX */
+        else                              { apps_launch(s_apps.selected); }
         return true;
     case BUTTON_F2_PRESSED:
         s_apps.selected = (s_apps.selected + APP_COUNT - 1) % APP_COUNT;
@@ -2793,6 +2811,7 @@ void UiV2_Init(void)
     Screen_SetTouchHandler(&QuickMenu_Screen, QuickMenu_OnTouch);
     Screen_SetTouchHandler(&AppsLauncher_Screen, apps_on_touch);
     Screen_SetTouchHandler(&SstvWefax_Screen, img_on_touch);
+    SstvTx_RegisterTouch();
     Screen_SetTouchHandler(&WsprBeacon_Screen, wb_on_touch);
     Screen_SetTouchHandler(&TimesyncWizard_Screen, wiz_on_touch);
     Screen_SetTouchHandler(&LogUsb_Screen, logui_on_touch);

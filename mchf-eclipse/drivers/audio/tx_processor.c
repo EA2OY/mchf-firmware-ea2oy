@@ -33,6 +33,7 @@
 #include "ftx.h"
 #include "wspr.h"
 #include "beacon.h"
+#include "sstv_tx_feed.h"
 #ifdef bool
 #undef bool
 #endif
@@ -1015,6 +1016,12 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Beacon_IsrTxSample48k, false);
             iq_gain_comp = SSB_GAIN_COMP;
             break;
+        case DigitalMode_SSTV:
+            /* SSTV TX: samples come from the armed sstv_tx feed (silence when
+             * not armed, so SSTV RX / idle stays inert). */
+            signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Sstv_TxIsrSample48k, false);
+            iq_gain_comp = SSB_GAIN_COMP;
+            break;
         }
     }
     else if (Ftx_TxActive())
@@ -1030,6 +1037,14 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     else if (Beacon_Active())
     {
         signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Beacon_IsrTxSample48k, false);
+        iq_gain_comp = SSB_GAIN_COMP;
+    }
+    else if (Sstv_TxFeedActive())
+    {
+        /* SSTV TX (UI v2 path: dvmode is false, like Ftx/Wspr/Beacon above).
+         * Sstv_TxIsrSample48k outputs silence unless the feed is armed by an
+         * explicit Send, so this branch is inert outside SSTV TX. */
+        signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Sstv_TxIsrSample48k, false);
         iq_gain_comp = SSB_GAIN_COMP;
     }
     else if(dmod_mode == DEMOD_CW || ts.cw_text_entry)
