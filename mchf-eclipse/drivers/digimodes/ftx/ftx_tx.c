@@ -212,6 +212,16 @@ void Ftx_TxAbort(void)
     }
 }
 
+void Ftx_TxKill(void)
+{
+    ftx_ctx_t* c = g_ftx;
+    if (c)
+    {
+        c->tx_state = TX_NONE;
+        c->tx_abort = 0;
+    }
+}
+
 int16_t Ftx_IsrTxSample48k(void)
 {
     ftx_ctx_t* c = g_ftx;

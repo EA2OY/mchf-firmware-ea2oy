@@ -116,8 +116,7 @@ static void fmt_report(int snr, char out[5])
 
 static uint8_t slot_parity_for(ftx_proto_t proto, uint32_t utc_s)
 {
-    uint32_t div_s = (proto == FTX_FT2) ? 3u : (proto == FTX_FT4) ? 7u : 15u;
-    return (uint8_t)((utc_s / div_s) & 1u);
+    return Ftx_SlotParity(proto, utc_s);
 }
 
 static uint16_t clamp_audio_hz(uint16_t hz)

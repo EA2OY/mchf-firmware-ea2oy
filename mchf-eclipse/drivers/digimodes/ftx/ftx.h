@@ -39,6 +39,14 @@ int16_t Ftx_IsrTxSample48k(void);               /* ISR, TX audio at 48 kHz */
 #define FTX_SLOT_MS_FT8   15000u
 #define FTX_SLOT_MS_FT4   7500u
 #define FTX_SLOT_MS_FT2   3750u   /* FT2: 3.75 s T/R cycle (signal ~2.47 s) */
+/* Parity (0 even, 1 odd) of the slot that starts at utc_s, the slot start truncated to whole seconds.
+ * FT4 (7.5 s) and FT2 (3.75 s) slots do not start on whole seconds: rounding up to the next slot
+ * boundary gives back the exact slot number. Single definition for the TX scheduler and the sequencer. */
+static inline uint8_t Ftx_SlotParity(ftx_proto_t p, uint32_t utc_s)
+{
+    const uint32_t slot_ms = (p == FTX_FT2) ? FTX_SLOT_MS_FT2 : (p == FTX_FT4) ? FTX_SLOT_MS_FT4 : FTX_SLOT_MS_FT8;
+    return (uint8_t)((((uint64_t)utc_s * 1000u + 999u) / slot_ms) & 1u);
+}
 #define FTX_TX_DELAY_MS   500u  /* signal starts this long after the slot boundary */
 
 typedef enum {
@@ -94,13 +102,14 @@ uint8_t Ftx_Progress(void);                              /* 0..100 within the cu
 
 /* ---- TX ---- */
 /* Ftx_QueueTx packs the message and arms a transmission of the given parity (0: even slots, 1: odd slots,
- * parity = (slot_utc_s / slot_len) & 1). Ftx_TxDue() becomes true when Ftx_SlotStart() reported a slot of that
+ * parity = Ftx_SlotParity()). Ftx_TxDue() becomes true when Ftx_SlotStart() reported a slot of that
  * parity: the integration then keys the transmitter and calls Ftx_TxStart(ms elapsed since slot start); from
  * then on Ftx_IsrTxSample48k() delivers silence until slot+0.5 s, then the GFSK signal, then zeros. */
 bool    Ftx_TxDue(void);
 bool    Ftx_TxStart(uint32_t ms_since_slot_start);
 bool    Ftx_TxActive(void);                              /* true from Ftx_TxStart until the last sample */
 void    Ftx_TxAbort(void);                               /* ISR safe, ramps down in 5 ms */
+void    Ftx_TxKill(void);                                /* drop at once: only if the radio is not keyed (no TX ISR) */
 void    Ftx_TxCancel(void);                              /* disarm a queued transmission */
 void    Ftx_SetTxLevel(int16_t peak);                    /* peak amplitude of the int16 output, default 16000 */
 uint16_t Ftx_TxFreq(void);                               /* audio frequency actually used (clamped 200..2500) */

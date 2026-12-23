@@ -15,3 +15,10 @@ cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -O2 -DTIME
   "$(cygpath -w "$TS/timesync_store.c")" "$(cygpath -w "$TS/timesync_wizard.c")" "$(cygpath -w "$TS/tsig_detect.c")" \
   -Fe:test_p4.exe
 ./test_p4.exe
+
+# TX slot parity of FT8/FT4/FT2 (header-only helper of ftx.h against the exact slot index)
+FT="$ROOT/mchf-eclipse/drivers/digimodes/ftx"
+cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -O2 \
+  -I"$(cygpath -w "$TS")" -I"$(cygpath -w "$FT")" "$(cygpath -w "$HERE/test_slot_parity.c")" \
+  "$(cygpath -w "$TS/timesync_util.c")" -Fe:test_slot_parity.exe
+./test_slot_parity.exe

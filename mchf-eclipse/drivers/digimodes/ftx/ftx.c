@@ -306,7 +306,7 @@ void Ftx_SlotStart(uint32_t slot_utc_s)
     c->pend_pos = c->isr_total;
     c->pend_flag = 1;
     /* TX parity: a slot of the armed parity starts now */
-    if (c->tx_state == 1 && (uint8_t)((slot_utc_s / (c->slot_ms / 1000u)) & 1u) == c->tx_parity)
+    if (c->tx_state == 1 && Ftx_SlotParity(c->proto, slot_utc_s) == c->tx_parity)
     {
         c->tx_state = 2;
     }
