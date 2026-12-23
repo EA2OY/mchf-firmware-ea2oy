@@ -2444,6 +2444,31 @@ void UiDriver_InitBandSet()
       		band_enabled[i] = true;
   		}
 	}
+
+    // EA2OY/FÉNIX: the standard mcHF v0.6 RF covers HF only. Its RX BPF/LPF limits RX above
+    // ~32 MHz and the SI5351 bottom is 1.8 MHz, so 2200m/630m and the VHF/UHF bands
+    // (6m/4m/2m/70cm/23cm) are not usable. Fix the band list to HF (160m..10m) + CB (which
+    // rides GEN) so neither the oscillator range nor the DF8OE "enable all" can offer bands
+    // this radio cannot reach. Applied last so the hardware limit always wins.
+    if (ts.rf_board == FOUND_RF_BOARD_MCHF) {
+        band_enabled[BAND_MODE_2200] = false;
+        band_enabled[BAND_MODE_630]  = false;
+        band_enabled[BAND_MODE_160]  = true;
+        band_enabled[BAND_MODE_80]   = true;
+        band_enabled[BAND_MODE_60]   = true;
+        band_enabled[BAND_MODE_40]   = true;
+        band_enabled[BAND_MODE_30]   = true;
+        band_enabled[BAND_MODE_20]   = true;
+        band_enabled[BAND_MODE_17]   = true;
+        band_enabled[BAND_MODE_15]   = true;
+        band_enabled[BAND_MODE_12]   = true;
+        band_enabled[BAND_MODE_10]   = true;
+        band_enabled[BAND_MODE_6]    = false;
+        band_enabled[BAND_MODE_4]    = false;
+        band_enabled[BAND_MODE_2]    = false;
+        band_enabled[BAND_MODE_70]   = false;
+        band_enabled[BAND_MODE_23]   = false;
+    }
 }
 
 //*----------------------------------------------------------------------------

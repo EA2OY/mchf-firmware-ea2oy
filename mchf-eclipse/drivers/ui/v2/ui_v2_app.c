@@ -3084,15 +3084,25 @@ static bool UiV2_BandStep(bool up)
     /* current cycle position: CB stop while in CB; -1 for GEN-outside-CB (like native from GEN) */
     int curr = in_cb ? (int)BAND_MODE_GEN
                      : ((ts.band && ts.band->band_mode < MAX_BANDS) ? (int)ts.band->band_mode : -1);
+    /* Cycle the bands in FREQUENCY order (the same order the band grid uses), not BAND_MODE
+     * enum order. The enum order puts 2200m/630m/160m at the end, which made BAND± jump around
+     * (e.g. 160 -> 80 -> 20). CB (GEN) sits at its frequency position (after 12m) and is always
+     * reachable; bands disabled in band_enabled[] are skipped. */
+    static const uint8_t band_freq_order[] = {
+        BAND_MODE_2200, BAND_MODE_630, BAND_MODE_160, BAND_MODE_80, BAND_MODE_60,
+        BAND_MODE_40, BAND_MODE_30, BAND_MODE_20, BAND_MODE_17, BAND_MODE_15,
+        BAND_MODE_12, BAND_MODE_GEN, BAND_MODE_10, BAND_MODE_6, BAND_MODE_4,
+        BAND_MODE_2, BAND_MODE_70, BAND_MODE_23
+    };
     int stops[MAX_BANDS + 1];
     int n = 0;
-    for (int i = 0; i < MAX_BANDS; i++) {
-        bool en = true;
+    for (unsigned k = 0; k < sizeof(band_freq_order) / sizeof(band_freq_order[0]); k++) {
+        int b = band_freq_order[k];
+        if (b == (int)BAND_MODE_GEN) { stops[n++] = b; continue; }   /* CB stop, always reachable */
 #ifndef USE_MEMORY_MODE
-        en = band_enabled[i] != false;
+        if (band_enabled[b] == false) { continue; }
 #endif
-        if (en) { stops[n++] = i; }
-        if (i == BAND_MODE_12) { stops[n++] = (int)BAND_MODE_GEN; }   /* CB stop at its frequency position (always reachable) */
+        stops[n++] = b;
     }
     if (n == 0) { return true; }
     int pos = -1;
