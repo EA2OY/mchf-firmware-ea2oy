@@ -3116,7 +3116,7 @@ static bool UiV2_BandStep(bool up)
     if (in_cb) {
         vfo[vfo_sel].band[BAND_MODE_GEN].dial_value = df.tune_new;
         if (ts.cat_band_index != 255) { ts.cat_band_index = 255; }
-    } else if (curr < MAX_BANDS && ts.cat_band_index == 255) {
+    } else if (curr >= 0 && curr < MAX_BANDS && ts.cat_band_index == 255) {   /* EA2OY: in general coverage outside CB, curr=-1; band[-1] would be out of bounds */
         vfo[vfo_sel].band[curr].dial_value = df.tune_old;
         vfo[vfo_sel].band[curr].decod_mode = ts.dmod_mode;
         vfo[vfo_sel].band[curr].digital_mode = ts.digital_mode;
