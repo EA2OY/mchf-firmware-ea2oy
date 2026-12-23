@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.7.8: [Releases → FÉNIX Beta 2.7.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8) (`fw-mchf.bin`, MD5 `6a5428bea38d73005dcaae521aca9985`). Flasheo manual. Incluye **SSTV TX** (6 modos, explorador USB y envío explícito), **FT2 RX+TX**, los **arreglos de campo G1–G4**, la **banda CB 27 MHz** (display de canal que sigue al VFO + región EU/US) y **TX «warn-only»** en segmentos restringidos (avisa, no bloquea).
+Binario compilado Beta 2.7.9: [Releases → FÉNIX Beta 2.7.9](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9) (`fw-mchf.bin`, MD5 `8cfaf852af5314d6c688514a7df85819`). Flasheo manual. **Release de correcciones** (auditoría del código compartido con UHSDR 2.12.2): 6 bugs arreglados — ciclo de bandas BAND± en orden de frecuencia con límite HF+CB, TX de SSTV que se caía a los ~30 ms, clamp de potencia CB en split, factor de potencia PA rancio al cruzar banda en la UI v2, volcado de HardFault y anchura del waterfall. Acumula las funciones de la 2.7.8 (SSTV TX, FT2, G1–G4, banda CB, TX «warn-only»).
 
 ### Historial de betas
 
@@ -34,6 +34,7 @@ Binario compilado Beta 2.7.8: [Releases → FÉNIX Beta 2.7.8](https://github.co
 - **2.7.5–2.7.6**: diagnóstico del T1 (niveles DATA/TUNE, último pulso), resistencias configurables, registro de flancos, comandos debug `t1`.
 - **2.7.7**: opción **«TUNE por transistor»** para el adaptador con MOSFET (`ADAPTADOR-T1.md`).
 - **2.7.8**: SSTV TX (6 modos, explorador USB, envío explícito), FT2 RX+TX, arreglos de campo G1–G4, banda CB 27 MHz (40 canales, región EU/US, canal que sigue al VFO) y TX «warn-only» (los segmentos restringidos avisan pero no bloquean).
+- **2.7.9**: release de correcciones — auditoría del código compartido con UHSDR 2.12.2; 6 bugs arreglados (ciclo de bandas BAND± en orden de frecuencia + límite HF+CB, TX de SSTV que se caía a los ~30 ms, clamp de potencia CB en split, factor de potencia PA rancio al cruzar banda en la UI v2, volcado de HardFault, anchura del waterfall).
 
 ### Funciones añadidas
 
@@ -108,7 +109,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.7.8 compiled binary: [Releases → FÉNIX Beta 2.7.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8) (`fw-mchf.bin`, MD5 `6a5428bea38d73005dcaae521aca9985`). Manual flashing. Includes **SSTV TX** (6 modes, USB explorer, explicit send), **FT2 RX+TX**, the **G1–G4 field-gap fixes**, the **CB 27 MHz band** (VFO-following channel display + EU/US region) and **warn-only TX** on restricted segments (warns, doesn't block).
+Beta 2.7.9 compiled binary: [Releases → FÉNIX Beta 2.7.9](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9) (`fw-mchf.bin`, MD5 `8cfaf852af5314d6c688514a7df85819`). Manual flashing. **Bug-fix release** (audit of the code shared with UHSDR 2.12.2): 6 bugs fixed — BAND± band cycling in frequency order with an HF+CB limit, SSTV TX dropping ~30 ms after SEND, CB power clamp in split, stale PA power factor on v2 band changes, HardFault dump and waterfall width. Accumulates the 2.7.8 features (SSTV TX, FT2, G1–G4, CB band, warn-only TX).
 
 ### Beta history
 
@@ -128,6 +129,7 @@ Beta 2.7.8 compiled binary: [Releases → FÉNIX Beta 2.7.8](https://github.com/
 - **2.7.5–2.7.6**: T1 diagnostics (DATA/TUNE levels, last pulse), configurable resistors, edge log, `t1` debug commands.
 - **2.7.7**: **«TUNE por transistor»** option for the MOSFET adapter (`ADAPTADOR-T1.md`).
 - **2.7.8**: SSTV TX (6 modes, USB explorer, explicit send), FT2 RX+TX, G1–G4 field-gap fixes, CB 27 MHz band (40 channels, EU/US region, VFO-following channel display) and warn-only TX (restricted segments warn but don't block).
+- **2.7.9**: bug-fix release — audit of the code shared with UHSDR 2.12.2; 6 bugs fixed (BAND± band cycling in frequency order + HF+CB limit, SSTV TX dropping ~30 ms, CB power clamp in split, stale PA power factor on v2 band changes, HardFault dump, waterfall width).
 
 ### Added features
 
