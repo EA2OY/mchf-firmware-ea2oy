@@ -98,7 +98,26 @@ static int16_t ring_pop(void)
     return s_cur;                   /* hold last sample on underrun */
 }
 
-/* pre-fill so the ISR has data before the first main-loop pump, then arm */
+/* render until the ring is full or the frame ends */
+static void feed_fill(void)
+{
+    uint32_t total = Sstv_TxFrameSamples();
+    for (;;) {
+        uint32_t pos   = Sstv_TxPos();
+        uint32_t space = RING_N - (s_wr - s_rd);
+        if (space < 64u || pos >= total) { return; }
+        uint32_t rem = total - pos;
+        int n = (int)(rem < 64u ? rem : 64u);
+        float tmp[64];
+        Sstv_TxGen(tmp, n);
+        for (int i = 0; i < n; i++) {
+            s_ring[s_wr & RING_MASK] = clamp16(tmp[i] * SSTV_TX_LEVEL);
+            s_wr++;                /* published after the sample is stored */
+        }
+    }
+}
+
+/* fill the whole ring before the radio is keyed (it starts with margin), then arm */
 static void feed_arm(void)
 {
     s_wr = s_rd = 0u;
@@ -106,10 +125,7 @@ static void feed_arm(void)
     s_underruns = 0u;
     s_pair = false;
     s_active = false;
-    float tmp[128];
-    Sstv_TxGen(tmp, 128);
-    for (int i = 0; i < 128; i++) { s_ring[i] = clamp16(tmp[i] * SSTV_TX_LEVEL); }
-    s_wr = 128u;
+    feed_fill();
     s_cur = ring_pop();
     s_nxt = ring_pop();
     s_pair = true;
@@ -137,14 +153,7 @@ void Sstv_TxFeedPump(void)
         if (s_wr == s_rd) { s_active = false; }
         return;
     }
-    uint32_t space = RING_N - (s_wr - s_rd);
-    if (space < 64u) { return; }
-    uint32_t rem = total - pos;
-    int n = (int)(space < rem ? space : rem);
-    if (n > 256) { n = 256; }
-    float tmp[256];
-    Sstv_TxGen(tmp, n);
-    for (int i = 0; i < n; i++) { s_ring[s_wr & RING_MASK] = clamp16(tmp[i] * SSTV_TX_LEVEL); s_wr++; }
+    feed_fill();
 }
 
 int16_t Sstv_TxIsrSample48k(void)
@@ -189,7 +198,7 @@ static bool ext_is_bmp(const char* name)
     return (c1=='B'||c1=='b') && (c2=='M'||c2=='m') && (c3=='P'||c3=='p');
 }
 
-int SstvTx_ListDir(const char* rel, SstvTx_DirEntry* out, int max)
+int SstvTx_ListDir(const char* rel, int skip, SstvTx_DirEntry* out, int max)
 {
     char path[40];
     if (!SstvTx_FsReady() || !out || max <= 0) { return -1; }
@@ -203,7 +212,9 @@ int SstvTx_ListDir(const char* rel, SstvTx_DirEntry* out, int max)
         if (fi.fname[0] == '\0') { break; }              /* end of directory */
         if (fi.fname[0] == '.' && (fi.fname[1] == '\0' ||
             (fi.fname[1] == '.' && fi.fname[2] == '\0'))) { continue; }  /* . .. */
+        if (fi.fattrib & (AM_HID | AM_SYS)) { continue; }   /* "System Volume Information" and the like */
         if ((fi.fattrib & AM_DIR) == 0 && !ext_is_bmp(fi.fname)) { continue; }
+        if (skip > 0) { skip--; continue; }
         strncpy(out[cnt].name, fi.fname, sizeof(out[cnt].name) - 1u);
         out[cnt].name[sizeof(out[cnt].name) - 1u] = '\0';
         out[cnt].is_dir = (uint8_t)((fi.fattrib & AM_DIR) ? 1u : 0u);
@@ -242,7 +253,7 @@ static bool bmp_parse_hdr(const uint8_t* hdr, uint32_t* offbits,
 bool SstvTx_BmpInfo(const char* rel, uint16_t* w, uint16_t* rows)
 {
     char path[40];
-    if (!SstvTx_FsReady() || !mkpath(path, sizeof(path), rel)) { return false; }
+    if (s_fil_open || !SstvTx_FsReady() || !mkpath(path, sizeof(path), rel)) { return false; }   /* s_fil is being streamed */
     if (f_open(&s_fil, path, FA_READ) != FR_OK) { return false; }
     uint8_t hdr[54];
     UINT br = 0;
@@ -271,8 +282,14 @@ static const uint16_t* feed_row(void* ctx, uint16_t y)
     UINT br = 0;
     if (f_lseek(&s_fil, s_offbits + frow * BMP_LINE_BYTES) != FR_OK ||
         f_read(&s_fil, line, sizeof(line), &br) != FR_OK || br != sizeof(line)) {
+        /* remember the row as black: retrying for each of its pixels would stall the main loop */
         s_io_errs++;
-        return s_black_row;
+        i = s_cache_next;
+        s_cache_next ^= 1u;
+        memset(s_cache_px[i], 0, sizeof(s_cache_px[i]));
+        s_cache_y[i] = y;
+        s_cache_ok[i] = true;
+        return s_cache_px[i];
     }
     i = s_cache_next;
     s_cache_next ^= 1u;
@@ -329,7 +346,7 @@ bool Sstv_TxFeedStartStream(int mode, const char* rel_bmp, uint16_t rows)
 #else  /* !USE_USBDRIVE (host / no-USB builds): inert stubs */
 uint32_t Sstv_TxFeedIoErrs(void) { return 0u; }
 bool SstvTx_FsReady(void) { return false; }
-int  SstvTx_ListDir(const char* rel, SstvTx_DirEntry* out, int max) { (void)rel;(void)out;(void)max; return -1; }
+int  SstvTx_ListDir(const char* rel, int skip, SstvTx_DirEntry* out, int max) { (void)rel;(void)skip;(void)out;(void)max; return -1; }
 bool SstvTx_BmpInfo(const char* rel, uint16_t* w, uint16_t* rows) { (void)rel;(void)w;(void)rows; return false; }
 bool Sstv_TxFeedStartStream(int mode, const char* rel_bmp, uint16_t rows) { (void)mode;(void)rel_bmp;(void)rows; return false; }
 #endif

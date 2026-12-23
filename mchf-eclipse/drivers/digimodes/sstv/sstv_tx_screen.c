@@ -6,6 +6,7 @@
  *   F2 MODO   cycle the 6 TX-capable modes (Martin M1/M2, Scottie S1/S2, PD 90/120)
  *   F3 ENVIAR explicit Send (becomes PARAR while transmitting)
  *   F5 SALIR  leave (restores the pre-digital-mode radio state)
+ * In the explorer: M2/M3 or the tuning knob move the cursor, touch opens an entry.
  *
  * TX SAFETY (project rule: PROHIBIDO TRANSMITIR sin antena):
  *   - entering the screen NEVER keys the radio and NEVER arms the feed;
@@ -59,8 +60,10 @@ static struct {
     /* file explorer */
     bool    explorer;
     char    rel[TXS_REL_MAX];      /* current directory, relative ("": root) */
-    SstvTx_DirEntry ent[TXS_ENTRIES];
-    int     nent;
+    SstvTx_DirEntry ent[TXS_ENTRIES + 1]; /* one more than shown: tells if there is a next page */
+    int     nent;                  /* rows shown */
+    int     first;                 /* list index of the first row (".." is index 0 in a subdirectory) */
+    bool    more;                  /* there are entries below the last row */
     int     cursor;
     /* selected image */
     bool    sel_ok;
@@ -69,6 +72,8 @@ static struct {
     /* TX state */
     bool    sending;
     bool    was_keyed;             /* we keyed the radio and must unkey it */
+    bool    seen_tx;               /* the radio did go to TX */
+    uint32_t start_ms;
     uint8_t last_pct;
     char    msg[24];
 } s_txs;
@@ -82,21 +87,52 @@ static void txs_msg(const char* m)
 static int txs_mode(void) { return k_tx_modes[s_txs.mode_idx % TXS_MODES]; }
 
 /* ---------------------------------------------------------------- explorer */
-static void txs_list(void)
+/* loads the rows from list index s_txs.first on; the cursor is left alone */
+static void txs_load(void)
 {
-    int base = (s_txs.rel[0] != '\0') ? 1 : 0;
+    int updir = (s_txs.rel[0] != '\0') ? 1 : 0;
+    int base  = (updir && s_txs.first == 0) ? 1 : 0;
     if (base) {
         strcpy(s_txs.ent[0].name, "..");
         s_txs.ent[0].is_dir = 1u;
     }
-    int n = SstvTx_ListDir(s_txs.rel, &s_txs.ent[base], TXS_ENTRIES - base);
+    int n = SstvTx_ListDir(s_txs.rel, s_txs.first - (base ? 0 : updir),
+                           &s_txs.ent[base], TXS_ENTRIES + 1 - base);
     if (n < 0) {
         n = 0;
         txs_msg("Error lect. USB");
     }
     s_txs.nent = base + n;
-    s_txs.cursor = base;
-    if (s_txs.cursor >= s_txs.nent) { s_txs.cursor = (s_txs.nent > 0) ? s_txs.nent - 1 : 0; }
+    s_txs.more = (s_txs.nent > TXS_ENTRIES);
+    if (s_txs.more) { s_txs.nent = TXS_ENTRIES; }
+    s_txs.dirty = true;
+}
+
+static void txs_list(void)
+{
+    s_txs.first = 0;
+    txs_load();
+    s_txs.cursor = (s_txs.rel[0] != '\0' && s_txs.nent > 1) ? 1 : 0;
+}
+
+/* cursor movement; past the edges the list scrolls */
+static void txs_move(int delta)
+{
+    int c = s_txs.cursor + delta;
+    if (c < 0) {
+        if (s_txs.first > 0) {
+            s_txs.first = (s_txs.first + c > 0) ? s_txs.first + c : 0;
+            txs_load();
+        }
+        c = 0;
+    } else if (c >= s_txs.nent) {
+        if (s_txs.more) {
+            s_txs.first += 1;
+            txs_load();
+        }
+        c = s_txs.nent - 1;
+    }
+    s_txs.cursor = (c > 0) ? c : 0;
     s_txs.dirty = true;
 }
 
@@ -128,6 +164,10 @@ static void txs_open_entry(void)
     const SstvTx_DirEntry* e;
     if (s_txs.cursor < 0 || s_txs.cursor >= s_txs.nent) { return; }
     e = &s_txs.ent[s_txs.cursor];
+    if (s_txs.cursor == 0 && s_txs.first == 0 && s_txs.rel[0] != '\0') {   /* ".." */
+        txs_up_dir();
+        return;
+    }
     if (!txs_join(tmp, sizeof(tmp), s_txs.rel, e->name)) {
         txs_msg("Ruta demasiado larga");
         return;
@@ -151,6 +191,8 @@ static void txs_open_entry(void)
 }
 
 /* ---------------------------------------------------------------- TX control */
+static void txs_draw_full(void);
+
 static void txs_stop_feed(bool show_msg)
 {
     if (s_txs.sending || Sstv_TxFeedActive()) {
@@ -180,9 +222,7 @@ static void txs_send(void)
     /* EA2OY: restricted band-plan segments (beacon/guard/OOB) warn but do NOT block TX;
      * the main screen banner keeps showing the restriction (was a hard gate).
      * Message must fit s_txs.msg (24 bytes -> max 23 chars). */
-    if (!BandPlan_IsTxAllowed(snap.freq_hz)) {
-        txs_msg("AVISO: seg. restringido");
-    }
+    bool restricted = !BandPlan_IsTxAllowed(snap.freq_hz);
     mode = txs_mode();
     rows = Sstv_ModeHeight(mode);
     if (!Sstv_TxFeedStartStream(mode, s_txs.sel_rel, rows)) {
@@ -192,9 +232,12 @@ static void txs_send(void)
     /* feed armed -> now (and only now) key the radio */
     s_txs.sending = true;
     s_txs.was_keyed = true;
+    s_txs.seen_tx = false;
     s_txs.last_pct = 0u;
+    txs_msg(restricted ? "TX: seg. restringido" : "ENVIANDO...");
+    txs_draw_full();               /* the slow full redraw happens before the ring starts draining */
+    s_txs.start_ms = UiV2Radio_NowMs();
     UiV2Radio_TxStart();
-    txs_msg("ENVIANDO...");
 }
 
 /* ---------------------------------------------------------------- drawing */
@@ -224,6 +267,18 @@ static void txs_draw_header(void)
     Widget_PillState(GFX_SCR_W - pw - 4, 2, 14, st_txt, &Gfx_Font10, st_pill, t->panel);
 }
 
+/* only what changes with the percentage: a full redraw at each step would starve the audio ring */
+static void txs_draw_progress(uint8_t from_pct)
+{
+    const GfxTheme* t = Gfx_Theme();
+    char line[32];
+    uint8_t pct = s_txs.last_pct;
+    int x0 = ((int)from_pct * 288) / 100, x1 = ((int)pct * 288) / 100;
+    if (x1 > x0) { Gfx_Fill(16 + x0, 62, x1 - x0, 12, t->tx); }
+    snprintf(line, sizeof(line), "Progreso: %u%%  (F3 para)", (unsigned)pct);
+    Gfx_TextFixedField(16, 80, 288, line, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+}
+
 static void txs_draw_body_normal(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -243,11 +298,8 @@ static void txs_draw_body_normal(void)
     Gfx_TextFixedField(8, 42, GFX_SCR_W - 16, line, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
 
     if (s_txs.sending) {
-        uint8_t pct = Sstv_TxFeedProgressPct();
         Gfx_Fill(16, 62, 288, 12, t->panel);
-        if (pct > 0u) { Gfx_Fill(16, 62, ((int)pct * 288) / 100, 12, t->tx); }
-        snprintf(line, sizeof(line), "Progreso: %u%%  (F3 para)", (unsigned)pct);
-        Gfx_TextFixedField(16, 80, 288, line, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+        txs_draw_progress(0u);
     }
 
     if (s_txs.msg[0]) {
@@ -283,7 +335,7 @@ static void txs_draw_body_explorer(void)
     if (s_txs.nent == 0) {
         Gfx_TextFixedField(8, 36, GFX_SCR_W - 16, "(vacio)", &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
     }
-    Gfx_TextFixedField(8, 184, GFX_SCR_W - 16, "F1 abrir   F2 subir   F5 cerrar",
+    Gfx_TextFixedField(8, 184, GFX_SCR_W - 16, s_txs.more ? "Mando: mover   F1 abrir   F2 subir   (hay mas)" : "Mando: mover   F1 abrir   F2 subir",
                        &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
 }
 
@@ -340,9 +392,21 @@ static void txs_update(void)
     Sstv_TxFeedPump();              /* MAIN LOOP: modulator -> ring (no-op idle) */
     if (s_txs.sending) {
         uint8_t pct = Sstv_TxFeedProgressPct();
-        if (pct != s_txs.last_pct) { s_txs.last_pct = pct; s_txs.dirty = true; }
-        if (!Sstv_TxFeedActive()) {
-            /* frame fully rendered and played: unkey + report */
+        if (pct != s_txs.last_pct) {
+            uint8_t from = s_txs.last_pct;
+            s_txs.last_pct = pct;
+            if (!s_txs.dirty) { txs_draw_progress(from); }
+        }
+        if (UiV2Radio_IsTx()) { s_txs.seen_tx = true; }
+        else if (Sstv_TxFeedActive() &&
+                 (s_txs.seen_tx || (uint32_t)(UiV2Radio_NowMs() - s_txs.start_ms) > 1000u)) {
+            /* the radio did not key, or something else ended the transmission */
+            txs_stop_feed(false);
+            txs_msg("TX interrumpida");
+        }
+        if (s_txs.sending && !Sstv_TxFeedActive()) {
+            /* frame fully rendered and played: close the file, unkey, report */
+            Sstv_TxFeedStop();
             s_txs.sending = false;
             if (s_txs.was_keyed) {
                 UiV2Radio_TxStop();
@@ -359,6 +423,8 @@ static void txs_update(void)
 static bool txs_on_key(uint8_t key, bool hold)
 {
     (void)hold;
+    /* the file on air stays open and its mode is on the screen: neither may change while sending */
+    if (s_txs.sending && (key == BUTTON_F1_PRESSED || key == BUTTON_F2_PRESSED)) { return true; }
     if (s_txs.explorer) {
         switch (key) {
         case BUTTON_F1_PRESSED: txs_open_entry();  return true;
@@ -407,14 +473,20 @@ static bool txs_on_touch(int x, int y, bool hold)
     int sk = txs_softkey_hit(x, y);
     if (sk >= 0) { return txs_on_key(kmap[sk], hold); }
     if (s_txs.explorer) {
-        int idx = (y - 36) / 13;
-        if (idx >= 0 && idx < s_txs.nent) {
+        int idx = (y - 35) / 13;
+        if (y >= 35 && idx < s_txs.nent) {
             s_txs.cursor = idx;
             txs_open_entry();
             return true;
         }
     }
     return false;
+}
+
+static void txs_on_enc(uint8_t enc, int delta)
+{
+    (void)enc;
+    if (s_txs.explorer && delta != 0) { txs_move(delta > 0 ? 1 : -1); }
 }
 
 const Screen SstvTx_Screen = {
@@ -424,7 +496,7 @@ const Screen SstvTx_Screen = {
     .draw_full = txs_draw_full,
     .update    = txs_update,
     .on_key    = txs_on_key,
-    .on_enc    = NULL
+    .on_enc    = txs_on_enc
 };
 
 void SstvTx_RegisterTouch(void)

@@ -7,7 +7,7 @@ ROOT="C:/Users/Jesus/Documents/mchf-firmware-ea2oy/UHSDR"
 T="$ROOT/tests/p5"
 SS="$ROOT/mchf-eclipse/drivers/digimodes/sstv"
 SH="$T/shim_sstvtx"
-OUT="$T/out"
+OUT="$T/out"; OBJ="$OUT/obj_stream"; mkdir -p "$OBJ"
 mkdir -p "$OUT"
 
 T_W=$(cygpath -w "$T"); SS_W=$(cygpath -w "$SS"); SH_W=$(cygpath -w "$SH"); OUT_W=$(cygpath -w "$OUT")
@@ -20,5 +20,5 @@ SRC_W=$(to_win "$SS/sstv.c" "$SS/sstv_modes.c" "$SS/fm_demod.c" "$SS/sstv_tx.c" 
 "$HOSTCC" -nologo -std:c11 -W3 -O2 -D_CRT_SECURE_NO_WARNINGS -D_USE_MATH_DEFINES -wd4267 -wd4244 -wd4996 -wd4305 -wd4090 -wd4013 -wd4311 -wd4312 \
   -I "$SH_W" -I "$SS_W" \
   "$@" \
-  "$T_W\\sstv_tx_stream_loopback.c" $SRC_W -Fo:"$OUT_W\\" -Fe:"$OUT_W\\sstv_tx_stream_loopback.exe"
+  "$T_W\\sstv_tx_stream_loopback.c" $SRC_W -Fo:"$(cygpath -w "$OBJ")\\" -Fe:"$OUT_W\\sstv_tx_stream_loopback.exe"
 ls -la "$OUT/sstv_tx_stream_loopback.exe"

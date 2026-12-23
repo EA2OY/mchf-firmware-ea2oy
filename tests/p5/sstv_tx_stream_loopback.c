@@ -278,16 +278,18 @@ static int run_case_direct(int mode, const char* tag)
 
 static int run_fs_checks(void)
 {
-    static const char* const names[4] = { "SUB", "TEST.BMP", "NOTES.TXT", "IMG.BMP" };
-    static const uint8_t attrs[4] = { AM_DIR, 0, 0, 0 };
+    static const char* const names[6] = { "SYSTEM~1", "SUB", "TEST.BMP", "NOTES.TXT", "IMG.BMP", "HID.BMP" };
+    static const uint8_t attrs[6] = { AM_DIR | AM_HID | AM_SYS, AM_DIR, 0, 0, 0, AM_HID };
     SstvTx_DirEntry ent[8];
     int n;
     uint16_t w = 0, rows = 0;
 
     printf("--- case: filesystem (ListDir filter + BMP validation) ---\n");
-    shim_ff_set_fakedir(names, attrs, 4);
-    n = SstvTx_ListDir("", ent, 8);
-    CHECK(n == 3);                /* SUB + 2 BMPs; NOTES.TXT filtered */
+    shim_ff_set_fakedir(names, attrs, 6);
+    n = SstvTx_ListDir("", 2, ent, 8);     /* paging: skips SUB and TEST.BMP */
+    CHECK(n == 1 && strcmp(ent[0].name, "IMG.BMP") == 0);
+    n = SstvTx_ListDir("", 0, ent, 8);
+    CHECK(n == 3);                /* SUB + 2 BMPs; NOTES.TXT and hidden/system entries filtered */
     if (n == 3) {
         CHECK(ent[0].is_dir == 1 && strcmp(ent[0].name, "SUB") == 0);
         CHECK(ent[1].is_dir == 0 && strcmp(ent[1].name, "TEST.BMP") == 0);

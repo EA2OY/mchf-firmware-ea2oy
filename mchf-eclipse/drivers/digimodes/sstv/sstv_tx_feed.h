@@ -48,8 +48,8 @@ typedef struct {
 } SstvTx_DirEntry;
 
 bool SstvTx_FsReady(void);                        /* pendrive mounted + no USB job */
-int  SstvTx_ListDir(const char* rel, SstvTx_DirEntry* out, int max);
-                                                 /* "" = root; returns count, -1 err */
+int  SstvTx_ListDir(const char* rel, int skip, SstvTx_DirEntry* out, int max);
+                                                 /* "" = root; skips the first `skip` entries; count, -1 err */
 bool SstvTx_BmpInfo(const char* rel, uint16_t* w, uint16_t* rows);
                                                  /* parse+validate header only */
 

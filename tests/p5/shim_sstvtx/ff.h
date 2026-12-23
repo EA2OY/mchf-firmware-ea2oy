@@ -20,6 +20,8 @@ typedef struct {
     uint8_t fattrib;
 } FILINFO;
 
+#define AM_HID 0x02
+#define AM_SYS 0x04
 #define AM_DIR 0x10
 
 typedef struct {

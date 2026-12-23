@@ -7,15 +7,14 @@
  * Everything else is 1500 Hz (porch/black).
  *
  * VIS block (RX vis detector in sstv.c): leader 1900 (300 ms), break 1200
- * (10 ms), leader 1900 (300 ms), 1200 Hz gap (25 ms, makes leader-2 end
- * detectable and fills the RX mstart window), then 8 bit cells of 30 ms
- * (1100 Hz = 1, 2100 Hz = 0, LSB first, even parity in bit 7), 1500 Hz tail
- * up to the first sync anchor.  Bit-cell start defaults to 350 samples after
- * leader-2 end; the RX bit windows are vt0+360*(k+1.5)+-96 with
- * vt0 ~= leader2_end + demod_lag - 39, so any offset in ~[270,440] decodes.
- * For automatic (VIS-selected) reception the modulator places the first anchor
- * itself at vt0+3600+first_ms*12 (vt0 = leader2 end - 39, the RX placement);
- * an explicit first_anchor overrides it (the loopback harness calibrates it). */
+ * (10 ms), leader 1900 (300 ms), start bit 1200 Hz (30 ms), then 8 bit cells of
+ * 30 ms (1100 Hz = 1, 1300 Hz = 0, LSB first, even parity in bit 7) and the stop
+ * bit 1200 Hz (30 ms).  This is the published standard: do not tune these values
+ * to our own receiver, other stations have to decode them (tests/p8/enc.c is an
+ * independent encoder; tests/p5/sstv_tx_vs_ref.c compares both).
+ * The first line starts right after the stop bit.  Scottie sends one extra 9 ms
+ * sync there, before the first line only.  first_anchor overrides the position of
+ * the first sync anchor (test harness). */
 #include "sstv_tx.h"
 #include "sstv.h"
 #include "sstv_modes.h"
@@ -30,17 +29,15 @@
 #define TX_FSYNC  1200.0f
 #define TX_FLEAD  1900.0f
 #define TX_FBIT1  1100.0f
-#define TX_FBIT0  2100.0f
+#define TX_FBIT0  1300.0f
 
 /* VIS block, samples */
 #define VIS_L1    3600.0f              /* leader 1900, 300 ms (RX wants >=1200) */
 #define VIS_BRK   120.0f               /* break 1200, 10 ms (RX wants 36..400) */
 #define VIS_L2    3600.0f              /* leader 1900, 300 ms */
-#define VIS_GAP   300.0f               /* 1200 gap: leader-2 end detect + mstart window */
 #define VIS_CELL  360.0f               /* 30 ms per bit */
 #define VIS_NBIT  8.0f
-#define VIS_TAIL  360.0f               /* 1500 Hz between last bit and first anchor */
-#define VIS_BITDEF 350.0f              /* default bit-cell start after leader-2 end */
+#define VIS_BITDEF 360.0f              /* bit-cell start after leader-2 end = 30 ms start bit */
 
 #define TX_TAIL    2880.0f             /* 240 ms of 1500 Hz after the last scan */
 #define TX_PREROLL 600.0f              /* 50 ms of 1500 Hz when no VIS */
@@ -56,7 +53,7 @@ typedef struct {
     float    amp;
     /* timeline (samples, frame t=0 is the first generated sample) */
     float pre;        /* pre-roll end */
-    float vis_brk, vis_l2, vis_gap, vis_bits, vis_bitse;
+    float vis_brk, vis_l2, vis_gap, vis_bits, vis_bitse, vis_stop;
     float a0;         /* first sync anchor */
     float T;          /* sync period */
     float lo;         /* period content start offset = min(minoff,0)*12 */
@@ -157,7 +154,12 @@ static float tx_freq(sstv_tx_t* c, float t)
             val = (bit < 7) ? ((code >> bit) & 1) : (ones & 1);   /* even parity */
             return val ? TX_FBIT1 : TX_FBIT0;
         }
-        return TX_F0;                      /* VIS tail up to the first anchor */
+        if (t < c->vis_stop) { return TX_FSYNC; }                 /* stop bit */
+        if (m->first_ms > 0.0f && t < c->vis_stop + TX_MS(m->sync_ms)) {
+            return TX_FSYNC;               /* Scottie: start sync, first line only */
+        }
+        if (t < c->line0) { return TX_F0; }
+        /* else: scans that precede the first anchor (Scottie G/B), below */
     }
     if (t < c->line0)  { return TX_F0; }
     if (t >= c->frame_end) { return (t < c->total) ? TX_F0 : 0.0f; }
@@ -235,17 +237,12 @@ static bool tx_start_impl(void* mem, uint32_t bytes, int mode,
         if (o.first_anchor >= 0.0f) {
             c->a0 = o.first_anchor;
         } else if (o.vis) {
-            /* RX-aligned first anchor: vt0 + 3600 + first_ms, with vt0 =
-             * leader2 end - 39 (the RX vis_update placement).  leader2 ends at
-             * vis_gap; the demod lag cancels because the sync pulse and the RX
-             * expectation shift together in the RX timeline.  (Using vis_l2 —
-             * the break end — instead of vis_gap put the anchor inside the
-             * VIS leader and truncated leader2, so auto-VIS never locked.) */
-            c->a0 = c->vis_gap - 39.0f + 3600.0f + TX_MS(m->first_ms);
+            c->a0 = c->vis_bitse + VIS_CELL + TX_MS(m->first_ms);   /* after the stop bit */
         } else {
             c->a0 = c->pre - c->lo;
         }
         c->line0 = c->a0 + c->lo;
+        c->vis_stop = c->a0 - TX_MS(m->first_ms);
     }
     if (c->line0 < c->pre) { c->line0 = c->pre; }
     c->frame_end = c->a0 + (float)(m->periods - 1) * c->T + TX_MS(m->data_end_ms);
