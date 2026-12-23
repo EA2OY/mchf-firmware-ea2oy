@@ -162,7 +162,7 @@ volatile uint32_t psr __attribute__ ((unused));/* Program status register. */
 volatile uint32_t cfsr __attribute__ ((unused)); /* Program counter. */
 volatile uint32_t bfar __attribute__ ((unused));/* Program status register. */
 
-static void Debug_FaultGetRegistersFromStack( uint32_t *pulFaultStackAddress, uint32_t r5x)
+static void Debug_FaultGetRegistersFromStack( uint32_t *pulFaultStackAddress, uint32_t exc_lr, uint32_t r5_real)
 {
 /* These are volatile to try and prevent the compiler/linker optimising them
 away as the variables never actually get used.  If the debugger won't show the
@@ -180,10 +180,10 @@ of this function. */
     psr = pulFaultStackAddress[ 7 ];
     cfsr = SCB->CFSR;
     bfar = SCB->BFAR;
-    r5 = r5x;
+    r5 = r5_real;   /* EA2OY: the dump's "r5" (id 5) carries the real r5 of the faulted context again */
 
     /* FENIX: keep the fault in the black box (survives the reset, copied to EEPROM at boot) and restart */
-    if (Bb_SaveFault(pulFaultStackAddress, r5x))
+    if (Bb_SaveFault(pulFaultStackAddress, exc_lr))
     {
         Bb_Reboot();
     }
@@ -195,6 +195,7 @@ of this function. */
         Debug_Send_ValueAndId(pc,3);
         Debug_Send_ValueAndId(r0,4);
         Debug_Send_ValueAndId(r5,5);
+        Debug_Send_ValueAndId(exc_lr,6);   /* EA2OY: EXC_RETURN also in the dump, properly labelled (it used to hide in the "r5" line) */
     }
 }
 
@@ -214,7 +215,7 @@ void HardFault_Handler(void)
             " mrseq r0, msp                                             \n"
             " mrsne r0, psp                                             \n"
             " mov r1, lr                                                \n"
-            " ldr r2, [r0, #24]                                         \n"
+            " mov r2, r5                                                \n"   /* EA2OY: pass the real r5 of the faulted context (r2's old [r0,#24] stacked PC was redundant — the function reads frame[6]) */
             " mov r3, %0                                                \n"
             " bx r3                                                     \n"
             : : "l" (Debug_FaultGetRegistersFromStack)
