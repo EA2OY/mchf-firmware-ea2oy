@@ -68,6 +68,8 @@ typedef enum {
     PEND_PROP
 } PendingApp_t;
 static PendingApp_t s_pending_app;
+static uint32_t     s_pend_freq;           /* dial to come back to: the wizard may tune to RWM / WWV */
+static int8_t       s_wb_return_band = -1; /* WSPR band chosen before the wizard */
 
 /* Active standard-frequency mode for Band+/- jumping */
 typedef enum {
@@ -296,9 +298,25 @@ static bool     s_ftx_was_tx = false;
 static bool     s_ftx_open = false;     /* the FT8/FT4/FT2 app runs, even while one of its menus covers the screen */
 static uint32_t s_ftx_tx_slot_utc_s = 0u;
 
+/* Keeps the whole signal below the exclusive beacon segments (IBP): FT2 on 18108 kHz with the usual
+ * 1500 Hz would land on 18109.5 kHz. */
+static uint16_t ftx_keep_off_ibp(uint16_t hz)
+{
+    static const uint32_t ibp_lo[3] = { 14099000u, 18109000u, 21149000u };
+    const uint32_t dial = ScreenFtx_State()->freq_hz;
+    for (int i = 0; i < 3; i++) {
+        if (dial + 400u <= ibp_lo[i] && dial + hz + 200u > ibp_lo[i] && dial + hz < ibp_lo[i] + 2000u) {
+            return (uint16_t)(ibp_lo[i] - 200u - dial);
+        }
+    }
+    return hz;
+}
+
 static bool ftx_hook_queue_tx(const char* msg, uint16_t hz, uint8_t parity, void* ctx)
 {
     (void)ctx;
+    hz = ftx_keep_off_ibp(hz);
+    ScreenFtx_Qso()->cfg.tx_audio_hz = hz;   /* shown on screen and used for the logged frequency */
     return Ftx_QueueTx(msg, hz, parity);
 }
 
@@ -318,6 +336,17 @@ static uint64_t ftx_hook_now_ms(void* ctx) { (void)ctx; return Timesync_NowMs();
 static uint8_t  ftx_hook_time_src(void* ctx) { (void)ctx; return (uint8_t)Timesync_Source(); }
 
 static void launch_ftx_now(ftx_proto_t proto);
+
+/* Sets the clock first, then wiz_finish_check() opens the app on the band the radio is on now. */
+static void sync_then_open(PendingApp_t app)
+{
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    s_pend_freq   = snap.freq_hz;
+    s_pending_app = app;
+    Wizard_Open();
+    Screen_Switch(&TimesyncWizard_Screen);
+}
 
 static void ftx_cb_exit(void)
 {
@@ -341,10 +370,8 @@ static void ftx_cb_menu(bool sync_requested)
         Overlay_Release(OVL_FTX);
         s_ftx_open = false;
         s_ftx_was_tx = false;
-        s_pending_app = (ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 :
-                        (ScreenFtx_State()->proto == FTX_FT2) ? PEND_FT2 : PEND_FT8;
-        Wizard_Open();
-        Screen_Switch(&TimesyncWizard_Screen);
+        sync_then_open((ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 :
+                       (ScreenFtx_State()->proto == FTX_FT2) ? PEND_FT2 : PEND_FT8);
     } else {
         QuickMenu_SetMode(QM_MODE_FTX);
         Screen_Switch(&QuickMenu_Screen);
@@ -426,9 +453,7 @@ static void launch_ftx_now(ftx_proto_t proto)
 static void open_ftx_app(ftx_proto_t proto)
 {
     if (!Timesync_IsSynced()) {
-        s_pending_app = (proto == FTX_FT4) ? PEND_FT4 : (proto == FTX_FT2) ? PEND_FT2 : PEND_FT8;
-        Wizard_Open();
-        Screen_Switch(&TimesyncWizard_Screen);
+        sync_then_open((proto == FTX_FT4) ? PEND_FT4 : (proto == FTX_FT2) ? PEND_FT2 : PEND_FT8);
         return;
     }
     launch_ftx_now(proto);
@@ -887,6 +912,10 @@ static void wb_enter(void)
     for (uint8_t i = 0u; i < 9u; i++) {
         if (k_wspr_freqs[i] == f) { s_wb.band_idx = i; break; }
     }
+    if (s_wb_return_band >= 0) {
+        s_wb.band_idx = (uint8_t)s_wb_return_band;
+        s_wb_return_band = -1;
+    }
     UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_WSPR, k_wspr_freqs[s_wb.band_idx]);
     Wspr_SchedInit(&s_wb.sched, s_my_call, s_my_grid);
     s_wb.dirty = true;
@@ -948,7 +977,7 @@ static void wb_draw_full(void)
     Gfx_Text(16, 164, line, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
 
     Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
-    Gfx_Text(6, 203, "ENC2: Banda  ENC3: Baliza  Mantener F1: salto 9 bandas",
+    Gfx_Text(6, 203, "ENC2: Banda  ENC3: Baliza  F1 larga: 9 bandas",
              &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
 
     const char* sk[WIDGET_SOFTKEY_COUNT] = { "WSPR", "BALIZA", "BANDA+", "PARAR", "SALIR" };
@@ -1006,11 +1035,21 @@ static void wb_update(void)
     }
     s_wb.wspr_was_tx = wtx;
 
+    if (s_wb.beacon_on && s_wb.bcn_was_tx) {
+        if (UiV2Radio_IsTx()) {
+            s_wb.tx_seen = true;
+        } else if (s_wb.tx_seen || (uint32_t)(UiV2Radio_NowMs() - s_wb.tx_start_ms) > 1000u) {
+            wb_stop_all();   /* TX disabled, or ended by something else: nothing is on air */
+            UiV2_Toast("TX INTERRUMPIDA");
+        }
+    }
     if (s_wb.beacon_on) {
         /* Keyed for the whole message: the keying is the envelope of the generated tone. The generator runs
          * in the TX ISR, so going to RX in the first gap stopped it there for good. */
         bool b_on = Beacon_Active();
         if (b_on && !s_wb.bcn_was_tx) {
+            s_wb.tx_seen     = false;
+            s_wb.tx_start_ms = UiV2Radio_NowMs();
             UiV2Radio_TxStart();
         } else if (!b_on && s_wb.bcn_was_tx) {
             UiV2Radio_TxStop();
@@ -1038,9 +1077,8 @@ static bool wb_on_key(uint8_t key, bool hold)
             return true;
         }
         if (!Timesync_IsSynced()) {   /* a WSPR signal out of its even minute cannot be decoded */
-            s_pending_app = PEND_WSPR;
-            Wizard_Open();
-            Screen_Switch(&TimesyncWizard_Screen);
+            s_wb_return_band = (int8_t)s_wb.band_idx;
+            sync_then_open(PEND_WSPR);
             return true;
         }
         wb_stop_all();
@@ -1217,6 +1255,7 @@ static void wiz_finish_check(void)
         PendingApp_t p = s_pending_app;
         s_pending_app = PEND_NONE;
         Wizard_Close();
+        if (p == PEND_FT8 || p == PEND_FT4 || p == PEND_FT2) { UiV2Radio_SetFreqHz(s_pend_freq); }
         if (p == PEND_FT8)      { launch_ftx_now(FTX_FT8); }
         else if (p == PEND_FT4) { launch_ftx_now(FTX_FT4); }
         else if (p == PEND_FT2) { launch_ftx_now(FTX_FT2); }
@@ -1301,6 +1340,7 @@ static bool wiz_on_key(uint8_t key, bool hold)
         return true;
     case BUTTON_F5_PRESSED: /* SALIR */
         s_pending_app = PEND_NONE;
+        s_wb_return_band = -1;
         Wizard_Close();
         UiV2Radio_RestoreSavedMode();
         UiV2_ReturnToMain();
@@ -1888,9 +1928,7 @@ static void apps_launch(int idx)
     }
     case 5:
         if (!Timesync_IsSynced()) {   /* FT8 needs the time to find its 15 s slots */
-            s_pending_app = PEND_PROP;
-            Wizard_Open();
-            Screen_Switch(&TimesyncWizard_Screen);
+            sync_then_open(PEND_PROP);
         } else {
             launch_prop_now();
         }
