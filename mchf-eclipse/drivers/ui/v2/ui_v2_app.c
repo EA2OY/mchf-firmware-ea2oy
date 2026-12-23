@@ -63,7 +63,9 @@ typedef enum {
     PEND_NONE = 0,
     PEND_FT8,
     PEND_FT4,
-    PEND_FT2
+    PEND_FT2,
+    PEND_WSPR,
+    PEND_PROP
 } PendingApp_t;
 static PendingApp_t s_pending_app;
 
@@ -98,22 +100,25 @@ static const uint32_t k_ft8_freqs[] = {
     14074000u, 18100000u, 21074000u, 24915000u, 28074000u
 };
 static const uint32_t k_ft4_freqs[] = {
-    3575500u, 7047500u, 10140000u, 14080000u,
+    3575000u, 7047500u, 10140000u, 14080000u,
     18104000u, 21140000u, 24919000u, 28180000u
 };
-/* FT2 has no fixed global calling freq; it shares the FT8 HF band set (band centres) */
+/* FT2 dial frequencies in common use (published amateur tables). Not the FT8 ones: FT2 on an FT8
+ * channel disturbs every station there and nobody can answer. */
 static const uint32_t k_ft2_freqs[] = {
-    1840000u, 3573000u, 5357000u, 7074000u, 10136000u,
-    14074000u, 18100000u, 21074000u, 24915000u, 28074000u
+    1843000u, 3578000u, 5360000u, 7052000u, 10144000u,
+    14084000u, 18108000u, 21144000u, 24923000u, 28184000u
 };
+/* IARU R1 image centres of activity */
 static const uint32_t k_sstv_freqs[] = {
-    3730000u, 7171000u, 14230000u, 21340000u, 28680000u
+    3735000u, 7165000u, 14230000u, 21340000u, 28680000u
 };
 static const uint32_t k_wspr_freqs[] = {
     1836600u, 3568600u, 7038600u, 10138700u, 14095600u,
     18104600u, 21094600u, 24924600u, 28124600u
 };
-static const uint32_t k_navtex_freqs[] = { 4209500u };
+/* USB dial: channel (4209.5 kHz) minus the 1700 Hz centre the decoder listens at */
+static const uint32_t k_navtex_freqs[] = { 4207800u };
 
 typedef struct {
     const uint32_t* freqs;
@@ -288,6 +293,7 @@ static const char* agc_pill_text(uint8_t mode)
 
 static uint64_t s_ftx_last_slot = UINT64_MAX;
 static bool     s_ftx_was_tx = false;
+static bool     s_ftx_open = false;     /* the FT8/FT4/FT2 app runs, even while one of its menus covers the screen */
 static uint32_t s_ftx_tx_slot_utc_s = 0u;
 
 static bool ftx_hook_queue_tx(const char* msg, uint16_t hz, uint8_t parity, void* ctx)
@@ -319,6 +325,7 @@ static void ftx_cb_exit(void)
     UiV2Radio_TxStop();
     Ftx_Stop();
     Overlay_Release(OVL_FTX);
+    s_ftx_open = false;
     s_ftx_was_tx = false;
     s_ftx_last_slot = UINT64_MAX;
     UiV2Radio_RestoreSavedMode();
@@ -332,6 +339,8 @@ static void ftx_cb_menu(bool sync_requested)
         UiV2Radio_TxStop();
         Ftx_Stop();
         Overlay_Release(OVL_FTX);
+        s_ftx_open = false;
+        s_ftx_was_tx = false;
         s_pending_app = (ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 :
                         (ScreenFtx_State()->proto == FTX_FT2) ? PEND_FT2 : PEND_FT8;
         Wizard_Open();
@@ -361,6 +370,7 @@ static void ftx_cb_mode_changed(ftx_proto_t p)
     ScreenFtx_State()->freq_hz = f;
     ScreenFtx_State()->proto = p;
     s_ftx_last_slot = UINT64_MAX;
+    s_ftx_was_tx = false;   /* the aborted message was not sent: do not report it to the sequencer */
 }
 
 static void launch_ftx_now(ftx_proto_t proto)
@@ -408,6 +418,8 @@ static void launch_ftx_now(ftx_proto_t proto)
         .on_hw_enc         = NULL
     };
     ScreenFtx_SetCallbacks(&ftx_cb);
+    ScreenFtx_Qso()->cfg.cq_parity = ScreenFtx_State()->tx_parity;
+    s_ftx_open = true;
     Screen_Switch(&FtxScreen);
 }
 
@@ -446,7 +458,7 @@ static struct {
     bool         bmp_open;
     char         bmp_name[13];
     Bmp_Stream_t bmp;
-} s_img;
+} s_img = { .forced_sstv_mode = -1 };
 
 static int img_bmp_wr(void* ctx, const void* data, uint32_t n)
 {
@@ -679,7 +691,6 @@ static void img_enter(void)
     if (s_img.wefax_lpm == 0u) {
         s_img.wefax_lpm = 120u;
     }
-    s_img.forced_sstv_mode = -1;
     s_img.status_msg[0] = '\0';
     img_start_decoder();
     s_img.clear_img = true;
@@ -834,6 +845,9 @@ static struct {
     int8_t    dbm;
     bool      wspr_was_tx;
     bool      bcn_was_tx;
+    bool      hopping;      /* WSPR: a different band in each slot */
+    bool      tx_seen;      /* the radio did go to TX in this WSPR transmission */
+    uint32_t  tx_start_ms;
     WsprSched sched;
 } s_wb = {
     .band_idx = 4u, /* 20m */
@@ -854,6 +868,7 @@ static void wb_stop_all(void)
     Wspr_TxAbort();
     Beacon_Stop();
     s_wb.wspr_armed = false;
+    s_wb.hopping = false;
     s_wb.beacon_on = false;
     if (s_wb.wspr_was_tx || s_wb.bcn_was_tx || UiV2Radio_IsTx()) {
         UiV2Radio_TxStop();
@@ -881,7 +896,8 @@ static void wb_exit(void)
 {
     wb_stop_all();
     s_wb.active = false;
-    UiV2Radio_RestoreSavedMode();
+    UiV2Radio_RestoreSavedMode();   /* back in RX here */
+    Wspr_TxKill();
 }
 
 static void wb_draw_full(void)
@@ -894,7 +910,7 @@ static void wb_draw_full(void)
     const char* st_txt = "LISTO";
     uint8_t st_p = WPILL_OFF;
     if (Wspr_TxActive())      { st_txt = "TX WSPR"; st_p = WPILL_ALERT; }
-    else if (s_wb.wspr_armed) { st_txt = "ESPERA PAR"; st_p = WPILL_WARN; }
+    else if (s_wb.wspr_armed) { st_txt = s_wb.hopping ? "SALTO: ESPERA" : "ESPERA PAR"; st_p = WPILL_WARN; }
     else if (Beacon_Active()) { st_txt = "TX BALIZA"; st_p = WPILL_ALERT; }
     int pw = Widget_PillWidth(st_txt, &Gfx_Font10);
     Widget_PillState(GFX_SCR_W - pw - 4, 2, 14, st_txt, &Gfx_Font10, st_p, t->panel);
@@ -932,7 +948,7 @@ static void wb_draw_full(void)
     Gfx_Text(16, 164, line, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
 
     Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
-    Gfx_Text(6, 203, "ENC2: Banda  ENC3: Modo baliza  F5: Salir",
+    Gfx_Text(6, 203, "ENC2: Banda  ENC3: Baliza  Mantener F1: salto 9 bandas",
              &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
 
     const char* sk[WIDGET_SOFTKEY_COUNT] = { "WSPR", "BALIZA", "BANDA+", "PARAR", "SALIR" };
@@ -953,14 +969,22 @@ static void wb_update(void)
         WsprSchedAction act = Wspr_SchedTick(&s_wb.sched, utc_ms, &dial_hz, &audio_hz, &dbm);
         if (act == WSPR_SCHED_TUNE_BAND && dial_hz > 0u) {
             UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_WSPR, dial_hz);
+            for (uint8_t i = 0u; i < 9u; i++) {
+                if (k_wspr_freqs[i] == dial_hz) { s_wb.band_idx = i; break; }
+            }
+            s_wb.dirty = true;
         } else if (act == WSPR_SCHED_START_TX) {
             /* EA2OY: restricted band-plan segments warn (banner / bandplan bar) but do NOT
              * block TX any more - the main screen keeps showing the restriction. */
             if (UiV2Radio_IsTxAllowed(k_wspr_freqs[s_wb.band_idx])) {
+                /* the scheduler has already started the generator: only key the radio */
+                s_wb.tx_seen     = false;
+                s_wb.tx_start_ms = UiV2Radio_NowMs();
                 UiV2Radio_TxStart();
-                Wspr_TxStart(s_my_call, s_my_grid, dbm, audio_hz ? audio_hz : WSPR_DEFAULT_AUDIO_HZ, 0u);
-                s_wb.dirty = true;
+            } else {
+                Wspr_TxKill();
             }
+            s_wb.dirty = true;
         } else if (act == WSPR_SCHED_STOP_TX) {
             Wspr_TxAbort();
             UiV2Radio_TxStop();
@@ -968,6 +992,13 @@ static void wb_update(void)
         }
     }
 
+    if (Wspr_TxActive()) {
+        if (UiV2Radio_IsTx()) {
+            s_wb.tx_seen = true;
+        } else if (s_wb.tx_seen || (uint32_t)(UiV2Radio_NowMs() - s_wb.tx_start_ms) > 1000u) {
+            Wspr_TxKill();   /* back in RX (stopped, or never keyed): the ISR will not finish it */
+        }
+    }
     bool wtx = Wspr_TxActive();
     if (s_wb.wspr_was_tx && !wtx) {
         UiV2Radio_TxStop();
@@ -976,7 +1007,9 @@ static void wb_update(void)
     s_wb.wspr_was_tx = wtx;
 
     if (s_wb.beacon_on) {
-        bool b_on = Beacon_Active() && Beacon_IsCarrierOn();
+        /* Keyed for the whole message: the keying is the envelope of the generated tone. The generator runs
+         * in the TX ISR, so going to RX in the first gap stopped it there for good. */
+        bool b_on = Beacon_Active();
         if (b_on && !s_wb.bcn_was_tx) {
             UiV2Radio_TxStart();
         } else if (!b_on && s_wb.bcn_was_tx) {
@@ -998,13 +1031,25 @@ static void wb_update(void)
 
 static bool wb_on_key(uint8_t key, bool hold)
 {
-    (void)hold;
     switch (key) {
-    case BUTTON_F1_PRESSED: /* WSPR */
+    case BUTTON_F1_PRESSED: /* WSPR; hold = a different band in each 2-minute slot */
+        if (s_wb.wspr_armed) {
+            wb_stop_all();
+            return true;
+        }
+        if (!Timesync_IsSynced()) {   /* a WSPR signal out of its even minute cannot be decoded */
+            s_pending_app = PEND_WSPR;
+            Wizard_Open();
+            Screen_Switch(&TimesyncWizard_Screen);
+            return true;
+        }
         wb_stop_all();
         Wspr_SchedInit(&s_wb.sched, s_my_call, s_my_grid);
         Wspr_SchedClearHops(&s_wb.sched);
-        Wspr_SchedAddHop(&s_wb.sched, k_wspr_freqs[s_wb.band_idx], WSPR_DEFAULT_AUDIO_HZ, s_wb.dbm, 100u);
+        s_wb.hopping = hold;
+        for (uint8_t i = 0u; i < (hold ? 9u : 1u); i++) {
+            Wspr_SchedAddHop(&s_wb.sched, k_wspr_freqs[(s_wb.band_idx + i) % 9u], WSPR_DEFAULT_AUDIO_HZ, s_wb.dbm, 100u);
+        }
         Wspr_SchedEnable(&s_wb.sched, true);
         s_wb.wspr_armed = true;
         s_wb.dirty = true;
@@ -1021,8 +1066,7 @@ static bool wb_on_key(uint8_t key, bool hold)
                 snprintf(cfg.text, sizeof(cfg.text), "VVV DE %s %s", s_my_call, s_my_grid);
                 cfg.mode = (BeaconMode)(s_wb.beacon_mode % 3u);
                 cfg.qrss_dot_ms = 3000u;
-                Beacon_Start(&cfg);
-                s_wb.beacon_on = true;
+                s_wb.beacon_on = Beacon_Start(&cfg);
                 s_wb.dirty = true;
             }
         }
@@ -1163,6 +1207,8 @@ static void wiz_draw_full(void)
     s_wiz_dirty = false;
 }
 
+static void launch_prop_now(void);
+
 static void wiz_finish_check(void)
 {
     wiz_view_t v;
@@ -1174,6 +1220,11 @@ static void wiz_finish_check(void)
         if (p == PEND_FT8)      { launch_ftx_now(FTX_FT8); }
         else if (p == PEND_FT4) { launch_ftx_now(FTX_FT4); }
         else if (p == PEND_FT2) { launch_ftx_now(FTX_FT2); }
+        else if (p == PEND_WSPR || p == PEND_PROP) {
+            UiV2Radio_RestoreSavedMode();
+            if (p == PEND_WSPR) { Screen_Switch(&WsprBeacon_Screen); }
+            else                { launch_prop_now(); }
+        }
         else                    { UiV2Radio_RestoreSavedMode(); UiV2_ReturnToMain(); }
     }
 }
@@ -1226,7 +1277,9 @@ static bool wiz_on_key(uint8_t key, bool hold)
         if (Wizard_State() == WIZ_RADIO_SEL) {
             wiz_view_t v;
             Wizard_GetView(&v);
-            uint32_t f = (v.sel == 0u) ? 9996000u : 10000000u;
+            /* USB dial. RWM is a plain carrier: 1 kHz below it for the 1000 Hz tone the detector expects.
+             * WWV/WWVH carry their 1000/1200 Hz tones as modulation. */
+            uint32_t f = (v.sel == 0u) ? 9995000u : 10000000u;
             UiV2Radio_SaveAndEnterUsbFreq(f);
         }
         Wizard_Ok();
@@ -1776,6 +1829,19 @@ static void open_sstv_tx_app(void)
     Screen_Switch(&SstvTx_Screen);
 }
 
+static void launch_prop_now(void)
+{
+    uint32_t ovl_bytes = 0u, sram_bytes = 0u;
+    void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
+    void* sram = Overlay_GetFtxSram(&sram_bytes);
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_FT8, std_freq_for_band(STD_MODE_FT8, snap.freq_hz));
+    Ftx_StartEx(FTX_FT8, ovl, ovl_bytes, sram, sram_bytes);
+    s_ftx_last_slot = UINT64_MAX;
+    Screen_Switch(&PropScannerScreen);
+}
+
 static void apps_launch(int idx)
 {
     switch (idx) {
@@ -1820,18 +1886,15 @@ static void apps_launch(int idx)
         Screen_Switch(&SwrAnalyzerScreen);
         break;
     }
-    case 5: {
-        uint32_t ovl_bytes = 0u, sram_bytes = 0u;
-        void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
-        void* sram = Overlay_GetFtxSram(&sram_bytes);
-        UiV2Radio_Snapshot snap;
-        UiV2Radio_GetSnapshot(&snap);
-        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_FT8, std_freq_for_band(STD_MODE_FT8, snap.freq_hz));
-        Ftx_StartEx(FTX_FT8, ovl, ovl_bytes, sram, sram_bytes);
-        s_ftx_last_slot = UINT64_MAX;
-        Screen_Switch(&PropScannerScreen);
+    case 5:
+        if (!Timesync_IsSynced()) {   /* FT8 needs the time to find its 15 s slots */
+            s_pending_app = PEND_PROP;
+            Wizard_Open();
+            Screen_Switch(&TimesyncWizard_Screen);
+        } else {
+            launch_prop_now();
+        }
         break;
-    }
     case 6: {
         uint32_t ovl_bytes = 0u;
         (void)Overlay_Acquire(OVL_TOOLS, &ovl_bytes);
@@ -1980,6 +2043,8 @@ const Screen AppsLauncher_Screen = {
 
 /* ================================================================ QuickMenu Backend */
 
+static bool s_psk_afc_hold;   /* AFC frozen from the quick menu */
+
 static QuickMenuMode_t qm_get_mode(void* ctx)
 {
     (void)ctx;
@@ -2094,7 +2159,7 @@ static void qm_get_value(void* ctx, QuickMenuMode_t mode, uint16_t opt_id,
         *clr_out = MENUV2_CLR_ACCENT;
         break;
     case QM_OPT_DIGI_AFC:
-        snprintf(val_out, (size_t)val_cap, "%s", PskAfc_IsLocked() ? "LOCK" : "AUTO");
+        snprintf(val_out, (size_t)val_cap, "%s", s_psk_afc_hold ? "FIJO" : PskAfc_IsLocked() ? "LOCK" : "AUTO");
         *clr_out = MENUV2_CLR_OK;
         break;
     default:
@@ -2121,6 +2186,7 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
         break;
     }
     case QM_OPT_TIME_SYNC:
+        if (s_ftx_open) { ftx_cb_menu(true); break; }   /* stops FT8 cleanly and comes back to it */
         s_pending_app = PEND_NONE;
         Wizard_Open();
         Screen_Switch(&TimesyncWizard_Screen);
@@ -2137,7 +2203,20 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
         break;
     }
     case QM_OPT_FTX_AUTO:    FtxQso_CycleAutoMode(ScreenFtx_Qso()); break;
-    case QM_OPT_FTX_PARITY:  ScreenFtx_State()->tx_parity ^= 1u; break;
+    case QM_OPT_FTX_PARITY:
+        ScreenFtx_State()->tx_parity ^= 1u;
+        ScreenFtx_Qso()->cfg.cq_parity = ScreenFtx_State()->tx_parity;   /* used from the next CQ on */
+        break;
+    case QM_OPT_SSTV_MODE:
+        s_img.forced_sstv_mode = (int8_t)(s_img.forced_sstv_mode + ((delta < 0) ? -1 : 1));
+        if (s_img.forced_sstv_mode >= (int8_t)SSTV_MODE_COUNT) { s_img.forced_sstv_mode = -1; }
+        if (s_img.forced_sstv_mode < -1) { s_img.forced_sstv_mode = (int8_t)SSTV_MODE_COUNT - 1; }
+        (void)Sstv_ForceMode(s_img.forced_sstv_mode);
+        break;
+    case QM_OPT_DIGI_AFC:
+        s_psk_afc_hold = !s_psk_afc_hold;
+        PskAfc_Hold(s_psk_afc_hold);
+        break;
     case QM_OPT_SSTV_SAVE:   img_toggle_save_bmp(); Screen_Switch(&SstvWefax_Screen); break;
     case QM_OPT_DIGI_MODE:   UiV2Radio_AdjustDigiMode(delta); break;
     default: break;
@@ -2766,6 +2845,9 @@ void UiV2_Toast(const char* text)
     Osd_ShowMsg(text, UiV2Radio_NowMs());
 }
 
+static bool     s_ftx_tx_seen;       /* the radio did go to TX in this transmission */
+static uint32_t s_ftx_tx_start_ms;
+
 static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t prop_band,
                                     const UiV2Radio_Snapshot* s, uint64_t utc_ms)
 {
@@ -2788,13 +2870,30 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
             if (UiV2Radio_IsTxAllowed(s->freq_hz)) {
                 uint32_t ms_into_slot = (uint32_t)(utc_ms % slot_len);
                 s_ftx_tx_slot_utc_s = slot_utc_s;
-                UiV2Radio_TxStart();
-                (void)Ftx_TxStart(ms_into_slot);
+                /* key only when the signal really starts: a start refused for being too late in the
+                 * slot would leave the radio transmitting with nothing to end it */
+                if (Ftx_TxStart(ms_into_slot)) {
+                    s_ftx_tx_seen     = false;
+                    s_ftx_tx_start_ms = UiV2Radio_NowMs();
+                    UiV2Radio_TxStart();
+                }
             } else {
                 Ftx_TxCancel();
             }
         }
         bool tx_now = Ftx_TxActive();
+        if (tx_now) {
+            if (s->tx_active) {
+                s_ftx_tx_seen = true;
+            } else if (s_ftx_tx_seen || (uint32_t)(UiV2Radio_NowMs() - s_ftx_tx_start_ms) > 1000u) {
+                /* the radio did not key, or something else ended the transmission: message not sent */
+                Ftx_TxKill();
+                UiV2Radio_TxStop();
+                UiV2_Toast("TX INTERRUMPIDA");
+                s_ftx_was_tx = false;
+                tx_now = false;
+            }
+        }
         if (s_ftx_was_tx && !tx_now) {
             UiV2Radio_TxStop();
             FtxQso_OnTxSent(ScreenFtx_Qso(), s_ftx_tx_slot_utc_s);
@@ -2885,7 +2984,7 @@ bool UiV2_IsActive(void)
 bool UiV2_OwnsFtxStep(void)
 {
     const Screen* cs = Screen_Current();
-    return s_uiv2_active && (cs == &FtxScreen || cs == &PropScannerScreen);
+    return s_uiv2_active && (s_ftx_open || cs == &FtxScreen || cs == &PropScannerScreen);
 }
 
 bool UiV2_OwnsDecoderStep(void)
@@ -2926,7 +3025,8 @@ void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to)
 
 void UiV2_ReturnToMain(void)
 {
-    Screen_Switch(&MainScreen);
+    /* a menu opened from FT8 goes back to FT8: only its own SALIR stops the decoder and restores the radio */
+    Screen_Switch(s_ftx_open ? &FtxScreen : &MainScreen);
 }
 
 void UiV2_SetCallGrid(const char* callsign, const char* grid)
@@ -3039,7 +3139,7 @@ void UiV2_Update(void)
     if (cs == &MainScreen) {
         main_t1_step();
         sync_main_state(&snap, utc_ms);
-    } else if (cs == &FtxScreen) {
+    } else if (cs == &FtxScreen || s_ftx_open) {   /* also under its quick menu: a message on air must end */
         drive_ftx_slot_and_step(true, false, 0u, &snap, utc_ms);
     } else if (cs == &PropScannerScreen) {
         Tools_PropScanStep(utc_ms);
@@ -3089,12 +3189,10 @@ static bool UiV2_BandStep(bool up)
      * enum order. The enum order puts 2200m/630m/160m at the end, which made BAND± jump around
      * (e.g. 160 -> 80 -> 20). CB (GEN) sits at its frequency position (after 12m). */
     /* EA2OY: mcHF v0.6 cycle = HF (160 m..10 m) + CB (GEN), in FREQUENCY order, hard-coded.
-     * The generic band_enabled[] filter proved unreliable on this hardware: at runtime
-     * ts.rf_board comes back OVI40 (the SI5351 answers the SI5351a I2C probe), so the HF+CB
-     * fix-up in UiDriver_InitBandSet is skipped, and the startup config load then rewrites
-     * band_enabled[9..15] from the power-adjust menu items — BAND+- ended up cycling a wrong,
-     * partly unreachable set (e.g. 160-80-20-CB-10-430). The mcHF band set is fixed by
-     * hardware, so a literal list makes BAND+- deterministic. */
+     * History: up to 2.7.9 this used band_enabled[] and cycled 160-80-20-CB-10-430. The cause was
+     * not the array but this file seeing `bool` as 1 byte while the core uses 4 (<stdbool.h> before
+     * the core headers): only entries 0,4,8,12,16 read true. Fixed in 2.7.11 (see uhsdr_types.h).
+     * The literal list stays: the mcHF band set is fixed by its hardware. */
     static const uint8_t band_freq_order[] = {
         BAND_MODE_160, BAND_MODE_80, BAND_MODE_60, BAND_MODE_40, BAND_MODE_30,
         BAND_MODE_20, BAND_MODE_17, BAND_MODE_15, BAND_MODE_12, BAND_MODE_GEN,
@@ -3148,11 +3246,14 @@ bool UiV2_OnKey(uint8_t key, bool hold)
         UiV2Radio_GetSnapshot(&snap);
         StdFreqMode_t sm = active_std_mode(&snap);
         if (sm != STD_MODE_NONE) {
+            if (UiV2Radio_IsTx()) { return true; }   /* never move the LO to another band on air */
             bool up = (key == BUTTON_BNDP_PRESSED);
             if (snap.band_swap) { up = !up; }
             uint32_t nxt = std_freq_step(sm, snap.freq_hz, up ? +1 : -1);
-            UiV2Radio_SetFreqHz(nxt);
+            if (sm == STD_MODE_SSTV) { UiV2Radio_SetSstvFreqHz(nxt); }
+            else                     { UiV2Radio_SetFreqHz(nxt); }
             if (Screen_Current() == &WsprBeacon_Screen) {
+                wb_stop_all();   /* the armed schedule belongs to the previous band */
                 for (uint8_t i = 0u; i < 9u; i++) {
                     if (k_wspr_freqs[i] == nxt) { s_wb.band_idx = i; break; }
                 }

@@ -78,6 +78,9 @@ void     Wspr_TxInit(void);
 bool     Wspr_TxStart(const char* callsign, const char* grid4, int dbm,
                       uint16_t audio_hz, uint32_t delay_ms);
 void     Wspr_TxAbort(void);
+/* Drops the transmission at once, only when the radio is not keyed: the abort ramp runs in the TX ISR, and in RX
+ * it never ends, so Wspr_TxActive would stay true and the PTT line would stay ignored. */
+void     Wspr_TxKill(void);
 bool     Wspr_TxActive(void);
 void     Wspr_TxSetLevel(int16_t peak);
 uint16_t Wspr_TxAudioHz(void);

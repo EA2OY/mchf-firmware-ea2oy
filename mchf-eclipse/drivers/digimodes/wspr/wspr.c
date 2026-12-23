@@ -406,6 +406,13 @@ void Wspr_TxAbort(void)
     }
 }
 
+void Wspr_TxKill(void)
+{
+    tx.state      = WSPR_TX_IDLE;
+    tx.abort_req  = 0u;
+    tx.abort_left = 0u;
+}
+
 bool Wspr_TxActive(void)
 {
     return tx.state != WSPR_TX_IDLE;
