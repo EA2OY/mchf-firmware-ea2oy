@@ -118,8 +118,11 @@ void UiV2Radio_GetWaterfall(const uint8_t** ring_out, uint16_t* w_out, uint16_t*
         head = 0u;
     }
     if (ring_out)   { *ring_out   = sd.waterfall; }
-    if (w_out)      { *w_out      = 256u; }
-    if (stride_out) { *stride_out = 256u; }
+    /* EA2OY audit: report the real waterfall row width (slayout.wfall.w — ui_spectrum.c indexes the
+     * buffer rows by it), not a hard-coded 256, so the v2 renderer stays consistent with the buffer
+     * on any display layout. 256 (the 320x240 mcHF value) is the pre-layout-init fallback. */
+    if (w_out)      { *w_out      = (sd.Slayout != NULL && sd.Slayout->wfall.w > 0) ? sd.Slayout->wfall.w : 256u; }
+    if (stride_out) { *stride_out = (sd.Slayout != NULL && sd.Slayout->wfall.w > 0) ? sd.Slayout->wfall.w : 256u; }
     if (rows_out)   { *rows_out   = rows; }
     if (head_out)   { *head_out   = head; }
     if (seq_out)    { *seq_out    = s_wfall_seq; }
@@ -726,7 +729,12 @@ void UiV2Radio_SetFreqHz(uint32_t freq_hz)
     const BandInfo* b = RadioManagement_GetBand(freq_hz);
     if (b) {
         ts.band = b;
-        ts.band_effective = b;
+        /* EA2OY audit: do NOT pre-set ts.band_effective here. UiDriver_DisplayBandForFreq()
+         * (reached via FrequencyUpdateLOandDisplay) compares the new band against band_effective
+         * to re-validate the PA power factor when the band changes. Pre-setting it made that
+         * comparison false, so HandlePowerLevelChange() was skipped and the power factor stayed
+         * stale after a v2 frequency change crossed a band boundary. (DisplayBand() is a no-op
+         * under v2, so only the power revalidation is affected.) */
     }
     UiDriver_FrequencyUpdateLOandDisplay(true);
 }
