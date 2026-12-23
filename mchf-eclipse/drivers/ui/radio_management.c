@@ -55,6 +55,7 @@
 #include "ftx.h"
 #include "wspr.h"
 #include "beacon.h"
+#include "sstv_tx_feed.h"   /* EA2OY: Sstv_TxFeedActive() for IsDigiTxMode — hold TX during SSTV rendering */
 #include "tools_screens.h"
 #ifdef bool
 #undef bool
@@ -623,6 +624,7 @@ bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
                             || digital_mode == DigitalMode_FT2
                             || digital_mode == DigitalMode_WSPR
                             || digital_mode == DigitalMode_BEACON
+                            || digital_mode == DigitalMode_SSTV
                     )
                 )
              );
@@ -641,12 +643,13 @@ bool RadioManagement_IsDigiTxMode(void)
         case DigitalMode_FT2:
         case DigitalMode_WSPR:
         case DigitalMode_BEACON:
+        case DigitalMode_SSTV:      /* EA2OY: SSTV TX is feed-driven — keep the radio in TX while a frame renders */
             return true;
         default:
             break;
         }
     }
-    if (Ftx_TxActive() || Wspr_TxActive() || Beacon_Active())
+    if (Ftx_TxActive() || Wspr_TxActive() || Beacon_Active() || Sstv_TxFeedActive())
     {
         return true;
     }
