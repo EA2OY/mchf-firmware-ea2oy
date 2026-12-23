@@ -486,9 +486,13 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
     if (power != -1 && band != NULL)
     {
         /* EA2OY CB: inside the 27 MHz citizen band TX is an intended operation (v2 CB band):
-         * no generic-band power clamp there. Outside CB the original limits apply unchanged. */
+         * no generic-band power clamp there. Outside CB the original limits apply unchanged.
+         * EA2OY audit: test the TX dial frequency (split-aware), not the RX dial df.tune_new —
+         * in split the TX can sit outside CB while the dial is inside, which must not skip the
+         * clamp for the frequency actually being transmitted. */
+        const uint32_t tx_freq_cb = RadioManagement_GetTXDialFrequency();
         if (RadioManagement_IsGenericBand(band) &&
-            (df.tune_new < CB_MIN_HZ || df.tune_new > CB_MAX_HZ))
+            (tx_freq_cb < CB_MIN_HZ || tx_freq_cb > CB_MAX_HZ))
         {
             if(ts.flags1 & FLAGS1_TX_OUTSIDE_BANDS)
             {
