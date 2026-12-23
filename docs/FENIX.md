@@ -29,6 +29,9 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.6 | `aeafeb6f` | Compilada (T1: resistencias de DATA/TUNE configurables, registro de flancos, comandos debug `t1`; prueba `AUDITORIA-T1.md`) |
 | Beta 2.7.7 | `137b4a7f` | Compilada (T1: opción "TUNE por transistor" para el adaptador con MOSFET, `ADAPTADOR-T1.md`) |
 | Beta 2.7.8 | `1f66ff36` | Compilada (SSTV TX, arreglos de campo G1–G4, banda CB 27 MHz + TX warn-only) |
+| Beta 2.7.9 | `8d30a7f1` | Compilada (auditoría del código compartido vs UHSDR 2.12.2: 6 arreglos — BAND± orden de frecuencia + límite HF+CB, SSTV TX, clamp CB/split, potencia PA v2, HardFault r5, ancho waterfall) |
+| Beta 2.7.10 | `ea13acf2` | Compilada (fix REAL del ciclo de bandas BAND±: lista fija HF 160-80-60-40-30-20-17-15-12 + CB en orden de frecuencia; la causa real se encontró en la 2.7.11, ver D37) |
+| Beta 2.7.11 | `987b7a14` | Compilada (revisión general: `bool` de 4/1 bytes, turnos FT4/FT2, VIS de SSTV, baliza, WSPR, frecuencias y más; `AUDIT-FENIX-2.7.11.md`) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -62,10 +65,11 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Splash de arranque FÉNIX animado: progreso, panel de problemas, aviso de firmware nuevo; tocar = saltar | B2 | `splash.c`, `docs/brand/` | Probado PC |
 | **Banda CB 27 MHz**: celda en el selector de bandas + parada en BAND±; píldora "CB CHnn EU/US" que sigue al VFO; selector de región EU/US tocando la píldora CB (tabla real FCC 47 CFR 95.963 / CEPT ECC(11)03, 40 canales) | B2.7.8 | `cb_band.{c,h}`, `band_sel.c`, `bandplan_iaru_r1.c`, `screen_main.c` | Sin probar |
 | **TX "warn-only"**: los segmentos restringidos (beacon, guard, fuera de banda) mantienen el banner rojo pero **no bloquean** el TX; FT8/FT4/FT2/WSPR (TX automática) y SSTV (Send) avisan y continúan | B2.7.8 | `bandplan_iaru_r1.c`, `ui_v2_app.c`, `sstv_tx_screen.c`, `radio_management.c` | Sin probar |
-| G1: modo memoria accesible (pulsación larga en la zona de metros + píldora "MEM") | B2.7.8 | `ui_v2_radio.c`, `screen_main.c`, `ui_v2_app.c` | Probado PC (tests/p2) |
-| G2: macros del keyer usables en la pantalla principal (F1–F5 pasan al keyer nativo cuando está activo; etiquetas del keyer en las softkeys) | B2.7.8 | `ui_v2_app.c` | Probado PC (tests/p2) |
-| G3: snap-carrier accesible (F2 largo); corregido el marcador fantasma de coords legacy sobre el espectro v2 (regresión) | B2.7.8 | `ui_v2_radio.c`, `ui_spectrum.c` | Probado PC (tests/p2) |
-| G4: dígitos del VFO coloreados según el estado del LO (blanco/ámbar/naranja/rojo) | B2.7.8 | `ui_v2_radio.c`, `screen_main.c` | Probado PC (tests/p2) |
+| G1: modo memoria accesible (pulsación larga en la zona de metros + píldora "MEM") | B2.7.8 | `ui_v2_radio.c`, `screen_main.c`, `ui_v2_app.c` | Sin probar (solo revisado) |
+| G2: macros del keyer usables en la pantalla principal (F1–F5 pasan al keyer nativo cuando está activo; etiquetas del keyer en las softkeys) | B2.7.8 | `ui_v2_app.c` | Sin probar (solo revisado) |
+| G3: snap-carrier accesible (F2 largo); corregido el marcador fantasma de coords legacy sobre el espectro v2 (regresión) | B2.7.8 | `ui_v2_radio.c`, `ui_spectrum.c` | Sin probar (solo revisado) |
+| G4: dígitos del VFO coloreados según el estado del LO (blanco/ámbar/naranja/rojo) | B2.7.8 | `ui_v2_radio.c`, `screen_main.c` | Sin probar (solo revisado) |
+| **Ciclo de bandas BAND±**: recorre las bandas reales del mcHF — HF 160-80-60-40-30-20-17-15-12 + CB — en orden de frecuencia, con lista fija (independiente de `band_enabled[]`; causa real del fallo en D37); corrige que la 2.7.9 ciclase 160-80-20-CB-10-430 | B2.7.10 | `ui_v2_app.c` (`UiV2_BandStep`), `ui_driver.c` (`UiDriver_InitBandSet`) | Verificado PC (desensamblado); radio pendiente |
 
 ### 1.2 Espectro y cascada
 | Función | Desde | Código | Comprobado |
@@ -142,22 +146,24 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D33 | Protocolo del T1 rehecho según el manual rev B: TUNE de 600 ms, DATA en reposo bajo con petición alta de 50 ms contestada desde la interrupción (tren de bits con interrupciones enmascaradas, unos 22 ms), portadora después del pulso | El código anterior usaba un pulso de 250 ms (es un "toque": modo potencia) y esperaba la petición invertida, así que nunca contestaba | Contestar desde el bucle principal: su latencia no cumple el ±15 % |
 | D34 | Un reinicio por watchdog crea un registro de cuelgue en la caja negra | Si una interrupción de más prioridad que el audio deja sin CPU al detector de cuelgues (como la tormenta USB de la 2.7.1), no quedaba ningún registro | Detector en otra interrupción: no hay ninguna que se libre de una tormenta de prioridad 1 |
 | D35 | El T1 se conecta con un adaptador: MOSFET N en drenador abierto en TUNE; DATA directa | La entrada TUNE del T1 está referida a su pila de 9 V: cualquier carga, aunque sea la mcHF apagada, cuenta como botón pulsado y lo bloquea | Conexión directa (el T1 se bloquea); diodo (no queda abierto del todo) |
+| D36 | BAND± recorre una **lista fija** de bandas del mcHF en `UiV2_BandStep`, no `band_enabled[]` | El conjunto de bandas lo fija el hardware. *La explicación anterior (`rf_board` OVI40 y la configuración reescribiendo el array) era errónea: ver D37* | `band_enabled[]` |
+| D37 | Las cabeceras del núcleo UHSDR se incluyen **antes** que cualquiera que traiga `<stdbool.h>`, y `UHSDR_ASSERT_BOOL_LAYOUT` lo comprueba al compilar | `uhsdr_types.h` define `bool` como `int` (4 bytes) y `<stdbool.h>` como 1 byte: con el orden cambiado, las estructuras compartidas se leen mal. Fue la causa del ciclo 160-80-20-CB-10-430 | Cambiar el tipo `bool` del núcleo (movería la configuración y todas las estructuras) |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
 ## 3. Limitaciones conocidas y pendientes
 
-- **Sin probar en la radio:** todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only). En 96 kHz hay que comprobar:
+- **Sin probar en la radio:** toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
   - carga de CPU y margen heap/pila;
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
   - si los bordes del espectro caen por la parte analógica;
   - TX en dummy load, buscando imágenes a 36–48 kHz.
 - **Funciones sin equivalente en la v2:** VFO/memoria, alternar espectro/cascada, indicador de cambio de filtro.
 - **Medidor de audio en TX:** comprobar si va a saltos.
-- **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: cobertura RX en 4209,5 kHz sin verificar.
+- **FT8:** tasa de decodificación (590/1289) sin comparar con ft8_lib original. NAVTEX: recepción en 4209,5 kHz (dial 4207,8) sin verificar.
 - **Elecraft T1:** probar el adaptador con MOSFET; comprobar si el T1 acepta los 3,3 V de DATA como nivel alto (INFO debe decir B1..B11, no B0) y si un toque de 0,3 s basta para que pida la banda ("Seguir banda").
-- **Cuelgues con MODO+ y NR** vistos antes de la 2.7.2: no se reprodujeron en la auditoría (20 cambios de modo seguidos). Probablemente era el fallo USB; queda confirmarlo con el uso.
+- **Cuelgues con MODO+ y NR** vistos antes de la 2.7.2: no se reprodujeron en la auditoría (20 cambios de modo seguidos). Pudo ser el fallo USB o el de `bool` (D37), que afectaba al NR; ninguno está demostrado.
 - **Ideas (Icom IC-7110), pendientes de decidir:**
   - presets de un toque;
   - audio scope;

@@ -14,7 +14,7 @@ Firmware FÉNIX para la mcHF: interfaz nueva estilo Icom (UI v2), modos digitale
 
 ### Descargas
 
-Binario compilado Beta 2.7.9: [Releases → FÉNIX Beta 2.7.9](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9) (`fw-mchf.bin`, MD5 `8cfaf852af5314d6c688514a7df85819`). Flasheo manual. **Release de correcciones** (auditoría del código compartido con UHSDR 2.12.2): 6 bugs arreglados — ciclo de bandas BAND± en orden de frecuencia con límite HF+CB, TX de SSTV que se caía a los ~30 ms, clamp de potencia CB en split, factor de potencia PA rancio al cruzar banda en la UI v2, volcado de HardFault y anchura del waterfall. Acumula las funciones de la 2.7.8 (SSTV TX, FT2, G1–G4, banda CB, TX «warn-only»).
+Binario compilado Beta 2.7.11: [Releases → FÉNIX Beta 2.7.11](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11) (`fw-mchf.bin`, MD5 `a67dffb5163555ea7b7f75f77019cca5`). Flasheo manual. **Revisión general del firmware**: se ha comparado cada función documentada con lo que hace el código y se han corregido los fallos, entre ellos turnos de FT4/FT2, código VIS de SSTV, baliza CW/QRSS, WSPR, BAND± durante la TX y frecuencias. Lista completa: [`docs/AUDIT-FENIX-2.7.11.md`](docs/AUDIT-FENIX-2.7.11.md). **Verificado en PC; sin probar en la radio.** No transmitas sin antena o dummy load.
 
 ### Historial de betas
 
@@ -35,6 +35,8 @@ Binario compilado Beta 2.7.9: [Releases → FÉNIX Beta 2.7.9](https://github.co
 - **2.7.7**: opción **«TUNE por transistor»** para el adaptador con MOSFET (`ADAPTADOR-T1.md`).
 - **2.7.8**: SSTV TX (6 modos, explorador USB, envío explícito), FT2 RX+TX, arreglos de campo G1–G4, banda CB 27 MHz (40 canales, región EU/US, canal que sigue al VFO) y TX «warn-only» (los segmentos restringidos avisan pero no bloquean).
 - **2.7.9**: release de correcciones — auditoría del código compartido con UHSDR 2.12.2; 6 bugs arreglados (ciclo de bandas BAND± en orden de frecuencia + límite HF+CB, TX de SSTV que se caía a los ~30 ms, clamp de potencia CB en split, factor de potencia PA rancio al cruzar banda en la UI v2, volcado de HardFault, anchura del waterfall).
+- **2.7.10**: BAND± recorre una lista fija de bandas (160 a 10 m + CB).
+- **2.7.11**: revisión general — tamaño de `bool` distinto entre el núcleo y 11 ficheros, turnos de FT4/FT2, VIS estándar en SSTV, baliza CW/QRSS, salto de bandas WSPR (F1 largo) y comprobación de hora, sin cambio de banda en TX, frecuencias FT2/SSTV/NAVTEX, y FT8 sigue activo tras su menú rápido.
 
 ### Funciones añadidas
 
@@ -72,8 +74,8 @@ Binario compilado Beta 2.7.9: [Releases → FÉNIX Beta 2.7.9](https://github.co
 - **SSTV** RX (VIS + 8 modos Robot/Martin/Scottie/PD) y **WEFAX** RX, con guardado BMP en pendrive.
 - **SSTV TX** (B2.7.8): APPS tile 1 con pulsación larga → pantalla propia con explorador del pendrive (BMP 320 px de ancho validados), 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120) y envío **explícito** (F3 ENVIAR; durante la TX pasa a PARAR): la radio nunca se teclea sola.
 - **NAVTEX / SITOR-B**, decodificador **CW mejorado (CW2)**, **PSK con AFC** y vista de texto.
-- Balizas **WSPR-2** (con salto de bandas) y **CW/QRSS**.
-- Al entrar en un modo digital: USB + filtro ancho + NR/notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura todo.
+- Balizas **WSPR-2** (F1 largo = salto por 9 bandas; transmite en todas) y **CW/QRSS**.
+- Al entrar en un modo digital: USB (SSTV: LSB en 80/40 m) + filtro ancho + NR/notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura todo.
 
 **Hora, log y herramientas**
 - Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
@@ -87,6 +89,7 @@ Binario compilado Beta 2.7.9: [Releases → FÉNIX Beta 2.7.9](https://github.co
 ### Documentación
 
 - [`docs/FENIX.md`](docs/FENIX.md) — referencia completa: funciones, registro de decisiones, limitaciones conocidas y mapa de EEPROM.
+- [`docs/AUDIT-FENIX-2.7.11.md`](docs/AUDIT-FENIX-2.7.11.md) — revisión general de la Beta 2.7.11: fallos corregidos, pruebas y pendientes.
 - [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — modo debug por USB: protocolo, comandos, capturas y caja negra (Beta 2.7+).
 - [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — adaptador con MOSFET para la línea TUNE del Elecraft T1.
 - [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — diagnóstico y pruebas del T1 (Beta 2.7.6).
@@ -109,7 +112,7 @@ FÉNIX firmware for the mcHF: a new Icom-style interface (UI v2), integrated dig
 
 ### Downloads
 
-Beta 2.7.9 compiled binary: [Releases → FÉNIX Beta 2.7.9](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9) (`fw-mchf.bin`, MD5 `8cfaf852af5314d6c688514a7df85819`). Manual flashing. **Bug-fix release** (audit of the code shared with UHSDR 2.12.2): 6 bugs fixed — BAND± band cycling in frequency order with an HF+CB limit, SSTV TX dropping ~30 ms after SEND, CB power clamp in split, stale PA power factor on v2 band changes, HardFault dump and waterfall width. Accumulates the 2.7.8 features (SSTV TX, FT2, G1–G4, CB band, warn-only TX).
+Beta 2.7.11 compiled binary: [Releases → FÉNIX Beta 2.7.11](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11) (`fw-mchf.bin`, MD5 `a67dffb5163555ea7b7f75f77019cca5`). Manual flashing. **General firmware review**: every documented function was compared with what the code does and the faults were fixed, among them FT4/FT2 slot parity, the SSTV VIS code, the CW/QRSS beacon, WSPR, BAND± during TX and dial frequencies. Full list: [`docs/AUDIT-FENIX-2.7.11.md`](docs/AUDIT-FENIX-2.7.11.md) *(Spanish)*. **PC-verified; not yet tested on the radio.** Never transmit without an antenna or dummy load.
 
 ### Beta history
 
@@ -130,6 +133,8 @@ Beta 2.7.9 compiled binary: [Releases → FÉNIX Beta 2.7.9](https://github.com/
 - **2.7.7**: **«TUNE por transistor»** option for the MOSFET adapter (`ADAPTADOR-T1.md`).
 - **2.7.8**: SSTV TX (6 modes, USB explorer, explicit send), FT2 RX+TX, G1–G4 field-gap fixes, CB 27 MHz band (40 channels, EU/US region, VFO-following channel display) and warn-only TX (restricted segments warn but don't block).
 - **2.7.9**: bug-fix release — audit of the code shared with UHSDR 2.12.2; 6 bugs fixed (BAND± band cycling in frequency order + HF+CB limit, SSTV TX dropping ~30 ms, CB power clamp in split, stale PA power factor on v2 band changes, HardFault dump, waterfall width).
+- **2.7.10**: BAND± walks a fixed band list (160 to 10 m + CB).
+- **2.7.11**: general review — `bool` size mismatch between the core and 11 files, FT4/FT2 slot parity, standard SSTV VIS, CW/QRSS beacon, WSPR band hopping (F1 long) and time check, no band change during TX, FT2/SSTV/NAVTEX frequencies, FT8 kept behind its quick menu.
 
 ### Added features
 
@@ -167,8 +172,8 @@ Beta 2.7.9 compiled binary: [Releases → FÉNIX Beta 2.7.9](https://github.com/
 - **SSTV** RX (VIS + 8 Robot/Martin/Scottie/PD modes) and **WEFAX** RX, saving BMP to USB stick.
 - **SSTV TX** (B2.7.8): APPS tile 1 long press → own screen with USB stick explorer (320 px-wide BMPs validated), 6 modes (Martin M1/M2, Scottie S1/S2, PD 90/120) and **explicit** send (F3 SEND; becomes PARAR during TX): the radio is never keyed automatically.
 - **NAVTEX / SITOR-B**, improved **CW decoder (CW2)**, **PSK with AFC** and text view.
-- **WSPR-2** beacons (with band hopping) and **CW/QRSS** beacons.
-- Entering a digital mode: USB + wide filter + NR/notch off, Band± jumps to standard frequencies; everything is restored on exit.
+- **WSPR-2** beacons (F1 long = hop over 9 bands; it transmits on all of them) and **CW/QRSS** beacons.
+- Entering a digital mode: USB (SSTV: LSB on 80/40 m) + wide filter + NR/notch off, Band± jumps to standard frequencies; everything is restored on exit.
 
 **Clock, log and tools**
 - Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
@@ -182,6 +187,7 @@ Beta 2.7.9 compiled binary: [Releases → FÉNIX Beta 2.7.9](https://github.com/
 ### Documentation
 
 - [`docs/FENIX.md`](docs/FENIX.md) — full reference: features, decision log, known limitations and EEPROM map. *(Spanish)*
+- [`docs/AUDIT-FENIX-2.7.11.md`](docs/AUDIT-FENIX-2.7.11.md) — Beta 2.7.11 general review: faults fixed, tests and open points. *(Spanish)*
 - [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md) — USB debug mode: protocol, commands, captures and black box (Beta 2.7+). *(Spanish)*
 - [`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md) — MOSFET adapter for the Elecraft T1 TUNE line. *(Spanish)*
 - [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md) — T1 diagnostics and tests (Beta 2.7.6). *(Spanish)*

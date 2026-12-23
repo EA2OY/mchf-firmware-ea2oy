@@ -11,6 +11,31 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
+## [Beta 2.7.11] — 2026-12-23 · commit `987b7a14`
+
+**ES** — Revisión general; detalle en `docs/AUDIT-FENIX-2.7.11.md`. Verificado en PC, **sin probar en la radio**.
+**EN** — General review; details in `docs/AUDIT-FENIX-2.7.11.md`. PC-verified, **not tested on the radio**.
+
+### Corregido / Fixed
+- `bool` de 4 y 1 bytes según el fichero: estructuras compartidas mal leídas / `bool` size mismatch between files.
+- FT4/FT2: turno equivocado la mitad de las veces / wrong TX slot half of the time.
+- FT8/FT4/FT2: radio en TX sin señal, menú rápido que dejaba FT8 a medias, PAR/IMPAR sin efecto / keying without signal, quick menu leaving FT8 half open, slot parity option without effect.
+- SSTV TX: código VIS estándar, arranque sin huecos, banda lateral por banda / standard VIS code, gap-free start, sideband by band.
+- Baliza CW/QRSS parada tras el primer elemento; WSPR en TX con datos no válidos / beacon stopping after one element; WSPR keyed with invalid data.
+- BAND± durante la TX en modos digitales / BAND± during TX in digital modes.
+- Frecuencias FT2, FT4 80 m, SSTV 80/40 m, NAVTEX y RWM / dial frequencies.
+- «Mic boost» pisaba memoria vecina; versión del modo debug / mic boost overwrote memory; debug version string.
+
+### Añadido / Added
+- WSPR: F1 largo salta por 9 bandas (**transmite en todas**) / F1 long hops over 9 bands (**transmits on all of them**).
+- WSPR y propagación piden sincronizar la hora / WSPR and the propagation scanner ask for time sync.
+
+## [Beta 2.7.10] — 2026-12-23 · commit `ea13acf2`
+- BAND± con lista fija de bandas / BAND± walks a fixed band list. *(La causa publicada entonces era errónea; la real está en la 2.7.11 / the cause given then was wrong; see 2.7.11.)*
+
+## [Beta 2.7.9] — 2026-12-23 · commit `8d30a7f1`
+- 6 arreglos en el código compartido con UHSDR 2.12.2 / 6 fixes in the code shared with UHSDR 2.12.2 (`docs/AUDIT-UHSDR-2.7.9.md`).
+
 ## [Beta 2.7.8] — 2026-12-22 · commit `1f66ff36`
 
 ### Añadido / Added
@@ -90,3 +115,6 @@ Resumen (el detalle por versión está en `FENIX.md`): / Summary (per-version de
 | ≤2.6.x | — | UI v2 estilo Icom, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV eliminado por RAM / Icom-style UI v2, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV removed for RAM |
 
 [Beta 2.7.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8
+[Beta 2.7.9]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9
+[Beta 2.7.10]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.10
+[Beta 2.7.11]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11

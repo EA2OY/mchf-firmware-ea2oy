@@ -4,13 +4,12 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D35 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D37 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** release numerada **Beta 2.7.7** (`137b4a7f`) + commits posteriores en la rama
-`ea2oy` (HEAD `1f66ff36`): FT2 RX+TX, SSTV TX (6 modos), banda CB 27 MHz, arreglos G1–G4 y
-TX warn-only. Todo verificado en PC; prueba en radio pendiente para lo posterior a la
+**Estado:** **Beta 2.7.11** (`987b7a14`, rama `ea2oy`): revisión general, ver
+[`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
 
@@ -126,7 +125,7 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
   Feed **streaming** BMP fila-a-fila desde FatFs (~1,9 kB cache; imagen completa 160–310 kB
   no cabe en 192 kB) → modulator → ring → ISR 48k TX. Loopback PC (RX intacto recupera la
   imagen, 0 failures; err medio 0.35–1.27/255) y stream loopback PASSED; RAM ~6,5 kB .bss.
-- **WEFAX** RX (LPM 60/90/120), **NAVTEX/SITOR-B** (4209,5 kHz; cobertura RX sin verificar),
+- **WEFAX** RX (LPM 60/90/120), **NAVTEX/SITOR-B** (4209,5 kHz, dial 4207,8; cobertura RX sin verificar),
   **CW2** (decodificador CW mejorado), **WSPR-2** (TX 4-FSK + scheduler multibanda) y
   **baliza CW/QRSS/FSKCW** (`beacon.c`), **PSK con AFC** y vista de texto común
   (`common/`). RTTY/PSK/CW nativos intactos + franja de texto 14 px bajo la cascada.
@@ -277,14 +276,15 @@ sh tools/build-arm.sh [-j N] [clean]
   (`-DDEBUG -DUSE_FULL_ASSERT -DTRACE`). Out-of-tree: `make -f <ruta>/Makefile ROOTLOC=<ruta> all`.
 - **Nota LTO:** el build usa `-flto` (COMPILEFLAGS y LDFLAGS_BASE). En Windows,
   `lto-wrapper` supera el límite de 32 KB de CreateProcess → `tools/build-arm.sh` fuerza
-  `TEMP=C:/t TMP=C:/t`. Además, el enlace LTO **falla en el shell MSYS del agente**
-  (`g++: CreateProcess`) — no es del código; **el entorno normal del usuario sí enlaza**
-  (neurona 10_ftx). Enlace LTO del firmware = entorno del usuario.
+  `TEMP=C:/t TMP=C:/t`. `sh tools/build-arm.sh [clean]` ya lo hace, y enlaza también
+  desde Git Bash.
+- **`bool`:** en el núcleo UHSDR es `int` (4 bytes). Incluye las cabeceras del núcleo antes que
+  nada que traiga `<stdbool.h>`; `UHSDR_ASSERT_BOOL_LAYOUT` detiene la compilación si no (D37).
 - RAM real tras cualquier cambio: `arm-none-eabi-size build-f4/fw-mchf.elf` +
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
-- Verificar **MD5 del binario antes de cada release** (golden rule; p. ej. MD5 Beta 2.7.7
-  = `16202b247c15552153b29298b9dbeed0`, neurona 17).
+- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.7.11
+  = `a67dffb5163555ea7b7f75f77019cca5`).
 
 ---
 
@@ -300,8 +300,8 @@ sh tools/build-arm.sh [-j N] [clean]
 - Release: repo GitHub `EA2OY/mchf-firmware-ea2oy` rama `ea2oy`; tag `fenix-betaX.Y.Z` +
   assets `fw-mchf.bin` (+docs); **verificar MD5 antes de subir**; no enlazar tags
   inexistentes; token vía git-credential-manager (nunca en el repo). Procedimiento:
-  skill `mchf-fenix-release` / neurona 17_build_release. Releases publicados: 2.7.4,
-  2.7.5, 2.7.7.
+  skill `mchf-fenix-release` / neurona 17_build_release. Releases publicados: de la 2.7.4
+  a la 2.7.11.
 
 ---
 
@@ -353,7 +353,7 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 
 ---
 
-## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D35)
+## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D37)
 
 Registro autoritativo: **`FENIX.md` §2** (tabla completa #/decisión/por qué/alternativas).
 Las más relevantes para entender el firmware actual:
@@ -436,7 +436,7 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 - **Sin probar en la radio todo lo posterior a la Beta 2:** geometría del espectro,
   touch-tune, banda del filtro, centrado, pico central, splash, 96 kHz, FT2, SSTV TX, CB,
-  G1–G4, warn-only. En 96 kHz comprobar: carga CPU y margen heap/pila; dBm sin antena
+  G1–G4, warn-only y toda la 2.7.11. En 96 kHz comprobar: carga CPU y margen heap/pila; dBm sin antena
   (bins de 375 Hz); bordes del espectro; **TX en dummy load** buscando imágenes a
   36–48 kHz. En FT2: timing del slot 3,75 s en el F407 real; en SSTV TX: tasa en
   tiempo real + RAM (~6,5 kB .bss) al enlazar.
@@ -444,15 +444,14 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
   de filtro (G6), marcadores de modo (G8). *VFO/memoria ya arreglado (G1).*
 - **Medidor de audio en TX:** comprobar si va a saltos.
 - **FT8:** tasa 590/1289 sin comparar en radio con ft8_lib original (en PC: §6.1).
-  **NAVTEX:** cobertura RX en 4209,5 kHz sin verificar. **PSK AFC:** sin comprobar en radio.
+  **NAVTEX:** cobertura RX sin verificar. **PSK AFC:** sin comprobar en radio.
 - **Elecraft T1:** probar el adaptador con MOSFET; niveles DATA 3,3 V; toque 0,3 s para
   «Seguir banda» (`PRUEBA-T1.md`, `AUDITORIA-T1.md`).
 - **Cuelgues con MODO+ y NR** vistos antes de la 2.7.2: no se reprodujeron en la auditoría
   (20 cambios de modo seguidos); probablemente era el fallo USB (D32); queda confirmarlo
   con el uso.
 - **Backlog (no implementado):** JS8Call RX (**no cabe**, RAM), memorias con nombre,
-  indicativos sobre la cascada, Robot 36/72 en SSTV TX, integración TSU del slot FT2
-  (paridad usa slot entero 3 s), presets/audio scope/captura BMP/controles CW/grabación
+  indicativos sobre la cascada, Robot 36/72 en SSTV TX, presets/audio scope/captura BMP/controles CW/grabación
   WAV/numeración de concurso/espectro fijo/att de retroiluminación (ideas IC-7110,
   pendientes de decidir).
 - **Contratos que no pueden cambiar** (cerebro §5): protocolo debug USB + `fenix_dbg.py`,
@@ -465,7 +464,7 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 | Documento | Para qué |
 |---|---|
-| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D35 §2, limitaciones §3, mapa EEPROM §4 |
+| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D37 §2, limitaciones §3, mapa EEPROM §4 |
 | [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md) | Manual del operador (campo) |
 | [`FENIX-DEBUG.md`](FENIX-DEBUG.md) | Protocolo y catálogo completo del modo debug USB |
 | [`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |

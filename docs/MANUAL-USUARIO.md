@@ -6,10 +6,8 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** release numerada **Beta 2.7.7** (`137b4a7f`) más los commits
-posteriores ya integrados en la rama `ea2oy` (HEAD `1f66ff36`): FT2 RX+TX, SSTV TX
-(6 modos), banda CB 27 MHz, arreglos de campo G1–G4 y TX «warn-only» en segmentos
-restringidos. Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
+**Estado del firmware:** **Beta 2.7.11** (`987b7a14`, rama `ea2oy`). Es una revisión general
+del firmware; la lista de fallos corregidos está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
 
 ---
@@ -212,7 +210,7 @@ son del UHSDR nativo (íntegros, D1).
 ### 6.2 Modos digitales
 
 Al **entrar** en un modo digital (FT8/FT4/FT2/SSTV/WEFAX/NAVTEX/WSPR/baliza): se guarda el
-estado anterior, se fuerza **USB + filtro ancho + NR/notch apagados**, **BAND± salta a las
+estado anterior, se fuerza **USB + filtro ancho + NR/notch apagados** (SSTV: LSB en 80 y 40 m), **BAND± salta a las
 frecuencias estándar** del modo, y **al salir se restaura todo** (`FENIX.md` §1.3,
 `ui_v2_app.c`). Los decodificadores nativos **RTTY, PSK (BPSK31 con AFC) y CW (CW2 mejorado)**
 escriben su texto en la franja bajo la cascada.
@@ -243,8 +241,9 @@ directamente **SSTV TX**.
 
 **Entrar:** APPS tile 0. **Protocolo:** la píldora de protocolo (barra de estado) cicla
 **FT8 → FT4 → FT2** (también en el menú rápido, opción FTX_PROTO). FT2 = FT4 a doble
-velocidad de símbolo (slot de 3,75 s); no tiene frecuencia global fija: comparte el juego
-de frecuencias HF del FT8.
+velocidad de símbolo (slot de 3,75 s), con sus propias frecuencias. Si la hora no está
+sincronizada, se abre antes el asistente de hora. El menú rápido vuelve a esta pantalla al cerrarlo.
+Si la TX se corta a medias, aparece «TX INTERRUMPIDA».
 
 **Pantalla** (`screen_ftx.c`): lista de decodificados (indicativo, informe, locator,
 **prefijo DXCC** con `cty.dat`, **distancia y rumbo**), estado del QSO y barra AUTO.
@@ -260,9 +259,13 @@ de frecuencias HF del FT8.
 | F5 | **SALIR** (aborta y restaura el estado anterior) |
 
 **Frecuencias estándar (BAND± salta entre ellas):**
-FT8: 1840/3573/5357/7074/10136/**14074**/18100/21074/24915/28074 kHz (defecto 14074).
-FT4: 3575.5/7047.5/10140/**14080**/18104/21140/24919/28180 kHz (defecto 14080).
-FT2: mismo juego HF que FT8.
+
+- **FT8:** 1840 / 3573 / 5357 / 7074 / 10136 / **14074** / 18100 / 21074 / 24915 / 28074 kHz (defecto 14074).
+- **FT4:** 3575 / 7047.5 / 10140 / **14080** / 18104 / 21140 / 24919 / 28180 kHz (defecto 14080).
+- **FT2:** 1843 / 3578 / 5360 / 7052 / 10144 / **14084** / 18108 / 21144 / 24923 / 28184 kHz (tablas de radioaficionados, no
+una norma). En 17 m el audio baja solo a 800 Hz para no pisar las balizas IBP.
+
+Durante la transmisión, BAND± no hace nada.
 
 **QSO y log:** el secuenciador tiene **dup-check** (128 entradas), comprobación de
 «worked», y log **seguro** (solo escribe en RX, D7). El QSO se anota con la hora UTC del
@@ -317,7 +320,7 @@ permite). Pendiente de confirmar en radio: tasa en tiempo real y RAM (~6,5 kB .b
 
 **Entrar:** APPS tile 2. Vista de texto común (`DigiTextView`):
 
-- **NAVTEX / SITOR-B**: frecuencia estándar 4209,5 kHz. *Cobertura RX sin verificar en
+- **NAVTEX / SITOR-B**: canal de 4209,5 kHz; **el dial marca 4207,8 kHz** (la señal se oye a 1700 Hz). *Cobertura RX sin verificar en
   radio (`FENIX.md` §3).*
 - **CW2**: decodificador CW mejorado (sustituye al nativo).
 - **PSK**: BPSK31 con **AFC**.
@@ -331,11 +334,14 @@ Si estás en CW, la vista inicia en modo CW; en PSK, en PSK31. F5 = SALIR.
 **Entrar:** APPS tile 3. Pantalla «WSPR / BALIZA» (`ui_v2_app.c`, `drivers/digimodes/wspr/`):
 
 - **WSPR-2 TX** con **scheduler de salto de bandas** (9 frecuencias estándar:
-  1836.6/3568.6/7038.6/10138.7/14095.6/18104.6/21094.6/24924.6/28124.6 kHz), indicativo y
+  1836.6 / 3568.6 / 7038.6 / 10138.7 / 14095.6 / 18104.6 / 21094.6 / 24924.6 / 28124.6 kHz), indicativo y
   grid de EA2OY Settings, snapshot de dBm, hora UTC + estado de sync, barra de progreso TX.
-  «**ESPERA PAR**» = esperando el límite de minuto para transmitir.
+  «**ESPERA PAR**» = esperando el minuto par para transmitir.
+  Necesita la hora sincronizada: si no lo está, F1 abre el asistente.
 - **Baliza**: modos **CW 12 WPM**, **QRSS3** (punto 3 s) y **FSKCW** (5 Hz).
 - **ENC2** = banda; **ENC3** = modo de baliza. Softkeys: WSPR / BALIZA / BANDA+ / PARAR / SALIR.
+- **F1 corto** = WSPR en la banda elegida (otra pulsación la para). **F1 largo = salto por las 9 bandas:
+  transmite en una banda distinta en cada turno de 2 minutos.** Úsalo solo con una antena válida en todas.
 - TX en segmentos restringidos: **warn-only** (avisa, permite).
 
 ---
@@ -566,8 +572,8 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
 7. **Operación de noche**: tema Noct. Rojo; retroiluminación con PWR; splash se salta con
    un toque.
 8. **Guardar configuración** tras cada cambio importante (toque largo en el reloj).
-9. **NAVTEX 4209,5 kHz**: cobertura sin verificar en radio; trátalo como experimental.
-10. **Todo lo posterior a la Beta 2.7.7** (FT2, SSTV TX, CB, G1–G4, warn-only) está
+9. **NAVTEX 4209,5 kHz** (dial 4207,8): cobertura sin verificar en radio; trátalo como experimental.
+10. **Todo lo posterior a la Beta 2.7.7** (FT2, SSTV TX, CB, G1–G4, warn-only y la 2.7.11) está
     verificado en PC pero **pendiente de prueba en air**: sé conservador la primera vez.
 
 ---
