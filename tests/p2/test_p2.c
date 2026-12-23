@@ -106,7 +106,7 @@ static void test_screen_manager(void)
 
 static void test_bandplan(void)
 {
-    CHECK(BandPlan_BandCount() == 10);
+    CHECK(BandPlan_BandCount() == 11);   /* 10 HF bands + CB */
     int nseg = BandPlan_SegmentCount();
     CHECK(nseg > 30);
 
@@ -314,9 +314,9 @@ static void test_main_screen_behavior(void)
     CHECK(Screen_OnKey(TEST_F5, true)  && cb_softkey_idx == 4 && cb_softkey_hold == true);
 
     /* Encoder bar touch */
-    CHECK(Screen_OnTouch(50, 210, false)  && cb_enc_idx == 0 && st->enc_active == 0);
-    CHECK(Screen_OnTouch(160, 210, false) && cb_enc_idx == 1 && st->enc_active == 1);
-    CHECK(Screen_OnTouch(270, 210, false) && cb_enc_idx == 2 && st->enc_active == 2);
+    CHECK(Screen_OnTouch(50, 210, false)  && cb_enc_idx == 0);
+    CHECK(Screen_OnTouch(160, 210, false) && cb_enc_idx == 1);
+    CHECK(Screen_OnTouch(270, 210, false) && cb_enc_idx == 2);
 
     /* Status bar pills & clock touch */
     cb_pill_idx = -1;
@@ -325,7 +325,7 @@ static void test_main_screen_behavior(void)
     CHECK(Screen_OnTouch(240, 8, false) && cb_clock_cnt == 1);
 
     /* VFO, meter, spectrum touch */
-    CHECK(Screen_OnTouch(100, 50, false) && cb_vfo_cnt == 1);
+    CHECK(Screen_OnTouch(15, 25, false) && cb_vfo_cnt == 1);
     CHECK(Screen_OnTouch(260, 50, false) && cb_meter_cnt == 1);
     CHECK(Screen_OnTouch(2 + MAINSCR_SPEC_W / 2, 110, false) && cb_spec_cnt == 1);
     CHECK(cb_spec_freq == st->spec_center_hz);
@@ -357,7 +357,7 @@ static void render_gallery(void)
     st->wfall_rows          = MAINSCR_WFALL_H;
     st->wfall_head          = 0u;
     st->waterfall_seq       = 10u;
-    st->pills[3].state      = WPILL_OK; /* NR active */
+    st->pill_state[3]      = WPILL_OK; /* NR active */
     st->s_val               = 58u;
     st->s_peak              = 72u;
     snprintf(st->s_text, sizeof st->s_text, "S9+8  -65dBm");
@@ -379,11 +379,11 @@ static void render_gallery(void)
     st->spec_span_hz        = 48000u;
     st->rx_filter_lo_hz     = -2700;
     st->rx_filter_hi_hz     = -300;
-    st->pills[0]            = (WPill){ "LSB",  WPILL_ACCENT };
-    st->pills[1]            = (WPill){ "2.4k", WPILL_ON };
-    st->pills[2]            = (WPill){ "AGC-F",WPILL_ON };
-    st->pills[3]            = (WPill){ "NR",   WPILL_OK };
-    st->pills[4]            = (WPill){ "PRE",  WPILL_ON };
+    MainScreen_SetPill(0, MAINSCR_PILL_MODE, "LSB", WPILL_ACCENT);
+    MainScreen_SetPill(1, MAINSCR_PILL_FILTER, "2.4k", WPILL_ON);
+    MainScreen_SetPill(2, MAINSCR_PILL_AGC, "AGC-F", WPILL_ON);
+    MainScreen_SetPill(3, MAINSCR_PILL_NR, "NR", WPILL_OK);
+    MainScreen_SetPill(4, MAINSCR_PILL_NB, "PRE", WPILL_ON);
     st->softkey_active_mask = 1u << 1; /* SPLIT highlighted */
     st->spectrum_bins       = sim_spec;
     st->spectrum_seq        = 20u;
@@ -408,10 +408,10 @@ static void render_gallery(void)
     st->spec_span_hz        = 24000u;
     st->rx_filter_lo_hz     = -250;
     st->rx_filter_hi_hz     = 250;
-    st->pills[0]            = (WPill){ "CW",   WPILL_ACCENT };
-    st->pills[1]            = (WPill){ "500Hz",WPILL_ON };
-    st->pills[2]            = (WPill){ "AGC-S",WPILL_ON };
-    st->pills[3]            = (WPill){ "NB",   WPILL_OFF };
+    MainScreen_SetPill(0, MAINSCR_PILL_MODE, "CW", WPILL_ACCENT);
+    MainScreen_SetPill(1, MAINSCR_PILL_FILTER, "500Hz", WPILL_ON);
+    MainScreen_SetPill(2, MAINSCR_PILL_AGC, "AGC-S", WPILL_ON);
+    MainScreen_SetPill(3, MAINSCR_PILL_NR, "NB", WPILL_OFF);
     st->npills              = 4;
     st->spectrum_bins       = sim_spec;
     st->spectrum_seq        = 30u;
@@ -459,7 +459,7 @@ static void render_gallery(void)
     st->freq_hz             = 7210000u;
     st->spec_center_hz      = 7200000u;
     st->spec_span_hz        = 48000u;
-    st->pills[0]            = (WPill){ "LSB",  WPILL_ACCENT };
+    MainScreen_SetPill(0, MAINSCR_PILL_MODE, "LSB", WPILL_ACCENT);
     st->spectrum_bins       = sim_spec;
     st->spectrum_seq        = 50u;
     st->waterfall_ring      = sim_wfall;

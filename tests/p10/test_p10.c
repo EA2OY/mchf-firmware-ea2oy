@@ -225,93 +225,59 @@ static void test_beacon(void)
 
 /* ---------------------------------------------------------------- 3. Elecraft T1 + 1W Limiter */
 
-typedef struct {
-    uint32_t t_us;
-    bool     dir_out;
-    bool     out_level;
-    bool     ext_pull_low;
-    bool     tune_active;
-} T1Edge;
+/* Manual rev B protocol: DATA idles low, the T1 raises it 50 ms (request); 10 ms after the end the rig sends
+ * 4 bits MSB first (high 4 ms = 1 / 1.5 ms = 0, then 1.5 ms low). The driver answers inside the edge ISR and
+ * busy-waits on the cycle counter, so every read of the mock counter moves the time on by 1 us. */
+typedef struct { uint32_t t_us; bool drive, level; } T1Edge;
 
 static struct {
     uint32_t now_us;
-    bool     dir_out;
-    bool     out_level;
-    bool     ext_pull_low;
-    bool     tune_active;
+    bool     drive, level, ext_high, tune;
     T1Edge   edges[64];
     int      nedges;
 } mock_t1;
 
-static void record_t1_edge(void)
+static void t1_edge(void)
 {
     if (mock_t1.nedges < 64) {
-        mock_t1.edges[mock_t1.nedges++] = (T1Edge){
-            mock_t1.now_us, mock_t1.dir_out, mock_t1.out_level,
-            mock_t1.ext_pull_low, mock_t1.tune_active
-        };
+        mock_t1.edges[mock_t1.nedges++] = (T1Edge){ mock_t1.now_us, mock_t1.drive, mock_t1.level };
     }
 }
+static void mh_data_drive(bool d) { if (mock_t1.drive != d) { mock_t1.drive = d; t1_edge(); } }
+static void mh_data_write(bool h) { if (mock_t1.level != h) { mock_t1.level = h; t1_edge(); } }
+static bool mh_data_read(void)    { return mock_t1.drive ? mock_t1.level : mock_t1.ext_high; }
+static void mh_tune_write(bool a) { mock_t1.tune = a; }
+static uint32_t mh_cycles(void)   { return mock_t1.now_us++; }
 
-static void mh_data_dir(bool out)
-{
-    if (mock_t1.dir_out != out) { mock_t1.dir_out = out; record_t1_edge(); }
-}
-static void mh_data_write(bool high)
-{
-    if (mock_t1.out_level != high) { mock_t1.out_level = high; record_t1_edge(); }
-}
-static bool mh_data_read(void)
-{
-    if (mock_t1.dir_out) { return mock_t1.out_level && !mock_t1.ext_pull_low; }
-    return !mock_t1.ext_pull_low;
-}
-static void mh_tune_write(bool act)
-{
-    if (mock_t1.tune_active != act) { mock_t1.tune_active = act; record_t1_edge(); }
-}
-static uint32_t mh_now_us(void) { return mock_t1.now_us; }
+static bool near15(uint32_t v, uint32_t nom) { return v * 100u >= nom * 85u && v * 100u <= nom * 115u; }
 
-static bool decode_t1_edges(uint8_t* out_band, uint32_t* out_turnaround_us)
+/* The T1 sends a high pulse of width_us; returns what the driver's edge handler returned at its end. */
+static bool t1_request(T1_Ctrl* t1, uint32_t width_us)
 {
-    /* Find turnaround start (dir_out=true, out_level=false), then 4 HIGH+LOW bit pairs. */
+    mock_t1.ext_high = true;
+    CHECK(!T1_DataEdgeIsr(t1));
+    mock_t1.now_us += width_us;
+    mock_t1.ext_high = false;
+    mock_t1.nedges = 0;
+    return T1_DataEdgeIsr(t1);
+}
+
+static bool decode_t1_edges(uint32_t req_end_us, uint8_t* band)
+{
     int i = 0;
-    while (i < mock_t1.nedges && !(mock_t1.edges[i].dir_out && !mock_t1.edges[i].out_level)) {
-        i++;
+    while (i < mock_t1.nedges && !(mock_t1.edges[i].drive && mock_t1.edges[i].level)) { i++; }
+    if (i >= mock_t1.nedges || !near15(mock_t1.edges[i].t_us - req_end_us, 10000u)) { return false; }
+    uint8_t v = 0u;
+    for (int bit = 3; bit >= 0; bit--, i += 2) {
+        if (i + 2 >= mock_t1.nedges) { return false; }
+        const uint32_t hi = mock_t1.edges[i + 1].t_us - mock_t1.edges[i].t_us;
+        const uint32_t lo = mock_t1.edges[i + 2].t_us - mock_t1.edges[i + 1].t_us;
+        if (!mock_t1.edges[i].level || mock_t1.edges[i + 1].level) { return false; }
+        if (near15(hi, 4000u))       { v |= (uint8_t)(1u << bit); }
+        else if (!near15(hi, 1500u)) { return false; }
+        if (bit > 0 ? !near15(lo, 1500u) : lo < 1275u) { return false; }   /* the last low may last */
     }
-    if (i >= mock_t1.nedges) { return false; }
-    uint32_t turn_start = mock_t1.edges[i].t_us;
-    i++;
-    while (i < mock_t1.nedges && !mock_t1.edges[i].out_level) { i++; }
-    if (i >= mock_t1.nedges) { return false; }
-    *out_turnaround_us = mock_t1.edges[i].t_us - turn_start;
-
-    uint8_t val = 0u;
-    for (int bit = 3; bit >= 0; bit--) {
-        if (i >= mock_t1.nedges || !mock_t1.edges[i].out_level) { return false; }
-        uint32_t t_hi = mock_t1.edges[i].t_us;
-        i++;
-        if (i >= mock_t1.nedges || mock_t1.edges[i].out_level) { return false; }
-        uint32_t t_lo = mock_t1.edges[i].t_us;
-        uint32_t hi_w = t_lo - t_hi;
-        i++;
-        if (i >= mock_t1.nedges) { return false; }
-        uint32_t t_end = mock_t1.edges[i].t_us;
-        uint32_t lo_w = t_end - t_lo;
-
-        /* Check +/-15% tolerance on 1.5 ms LOW and 4.0 / 1.5 ms HIGH. */
-        if (lo_w < 1275u || lo_w > 1725u) { return false; }
-        if (hi_w >= 3400u && hi_w <= 4600u) {
-            val |= (uint8_t)(1u << bit);
-        } else if (hi_w >= 1275u && hi_w <= 1725u) {
-            /* 0 bit */
-        } else {
-            return false;
-        }
-        /* Advance past dir_out release at end of bit 0 if needed. */
-        while (i < mock_t1.nedges && bit > 0 && !mock_t1.edges[i].out_level) { i++; }
-    }
-    *out_band = val;
+    *band = v;
     return true;
 }
 
@@ -321,61 +287,44 @@ static void test_elecraft_t1(void)
     CHECK(T1_BandFromFreqHz(7074000u)  == T1_BAND_40M);
     CHECK(T1_BandFromFreqHz(14074000u) == T1_BAND_20M);
     CHECK(T1_BandFromFreqHz(50313000u) == T1_BAND_6M);
-    CHECK(T1_BandFromFreqHz(144174000u)== T1_BAND_BYPASS);
+    CHECK(T1_BandFromFreqHz(144174000u)== T1_BAND_NONE);
 
-    T1_Hal hal = { mh_data_dir, mh_data_write, mh_data_read, mh_tune_write, mh_now_us };
+    const T1_Hal hal = { .data_drive = mh_data_drive, .data_write = mh_data_write, .data_read = mh_data_read,
+                         .tune_write = mh_tune_write, .cycles = mh_cycles, .cyc_per_us = 1u };
     T1_Ctrl t1;
 
-    /* Test 1: T1 pulls DATA low for 3 ms -> rig answers with band ID (20m = 6, and 6m = 11). */
-    uint8_t test_bands[3] = { T1_BAND_20M, T1_BAND_6M, T1_BAND_BYPASS };
-    for (int b = 0; b < 3; b++) {
+    /* Test 1: every band ID is answered in time and decodes back. */
+    for (uint8_t band = T1_BAND_NONE; band <= T1_BAND_BYPASS; band++) {
         memset(&mock_t1, 0, sizeof mock_t1);
-        mock_t1.out_level = true;
         T1_Init(&t1, &hal);
-        T1_SetBand(&t1, test_bands[b], false);
-        mock_t1.nedges = 0;
-
-        /* T1 sends 3 ms low request pulse. */
-        mock_t1.ext_pull_low = true;
-        for (int k = 0; k < 60; k++) {
-            T1_Poll(&t1);
-            mock_t1.now_us += 50u;
-        }
-        mock_t1.ext_pull_low = false;
-        for (int k = 0; k < 1000; k++) {
-            T1_Poll(&t1);
-            mock_t1.now_us += 50u;
-            if (t1.frames_sent > 0u && t1.state == T1_PROT_IDLE) { break; }
-        }
-        CHECK(t1.requests_seen == 1u);
-        CHECK(t1.frames_sent == 1u);
-        CHECK(!mock_t1.dir_out);
-
-        uint8_t decoded = 0u;
-        uint32_t turn_us = 0u;
-        CHECK(decode_t1_edges(&decoded, &turn_us));
-        CHECK(decoded == test_bands[b]);
-        CHECK(turn_us >= 8500u && turn_us <= 11500u);
+        T1_SetBand(&t1, band);
+        mock_t1.now_us = 1000u;
+        CHECK(t1_request(&t1, 50000u));
+        const uint32_t req_end = t1.fall_cyc;
+        CHECK(t1.requests_seen == 1u && t1.frames_sent == 1u && t1.last_sent == band);
+        CHECK(!mock_t1.drive);            /* listening again */
+        uint8_t got = 0xFFu;
+        CHECK(decode_t1_edges(req_end, &got));
+        CHECK(got == band);
     }
 
-    /* Test 2: Proactive band push + PE0 TUNE pulse. */
-    memset(&mock_t1, 0, sizeof mock_t1);
-    mock_t1.out_level = true;
-    T1_Init(&t1, &hal);
-    mock_t1.nedges = 0;
-    T1_TriggerTune(&t1, 150u);
-    CHECK(mock_t1.tune_active);
-    T1_SetBand(&t1, T1_BAND_40M, true);
-    for (int k = 0; k < 4000; k++) {
-        T1_Poll(&t1);
-        mock_t1.now_us += 50u;
-    }
-    CHECK(!mock_t1.tune_active);
-    CHECK(t1.frames_sent == 1u);
-    uint8_t decoded = 0u;
-    uint32_t turn_us = 0u;
-    CHECK(decode_t1_edges(&decoded, &turn_us));
-    CHECK(decoded == T1_BAND_40M);
+    /* Test 1b: a one-shot band answers once; pulses of the wrong width are not answered. */
+    T1_SetBand(&t1, T1_BAND_20M);
+    T1_SetOneShotBand(&t1, T1_BAND_BYPASS);
+    CHECK(t1_request(&t1, 50000u) && t1.last_sent == T1_BAND_BYPASS);
+    CHECK(t1_request(&t1, 50000u) && t1.last_sent == T1_BAND_20M);
+    CHECK(!t1_request(&t1, 3000u) && !t1_request(&t1, 200000u));
+    CHECK(t1.bad_pulses == 2u && t1.frames_sent == 3u);
+
+    /* Test 2: TUNE is held for the requested time, then released by the main loop. */
+    T1_TriggerTune(&t1, T1_TUNE_PULSE_MS);
+    CHECK(mock_t1.tune && T1_TuneActive(&t1));
+    mock_t1.now_us += (T1_TUNE_PULSE_MS - 1u) * 1000u;
+    T1_Poll(&t1);
+    CHECK(mock_t1.tune);
+    mock_t1.now_us += 2000u;
+    T1_Poll(&t1);
+    CHECK(!mock_t1.tune && !T1_TuneActive(&t1));
 
     /* Test 3: Closed-loop 1 W auto-limiter with unstable-gain PA & relay SWR transient. */
     T1_LimiterCfg lcfg;

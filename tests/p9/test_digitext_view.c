@@ -8,6 +8,7 @@
 #include "../../mchf-eclipse/drivers/digimodes/cw2/cw2.h"
 #include "../../mchf-eclipse/drivers/digimodes/navtex/navtex.h"
 #include "../../mchf-eclipse/hardware/uhsdr_keypad.h"
+#include "../../mchf-eclipse/drivers/ui/v2/gfx_font.h"
 
 /* ---- Lightweight mock of drivers/ui/v2/gfx.h ---- */
 static char drawn_texts[64][64];
@@ -30,6 +31,9 @@ static bool mock_has_text(const char* needle)
     }
     return false;
 }
+
+const GfxFont Gfx_Font10 = {0}, Gfx_Font12 = {0};
+void Screen_SetTouchHandler(const Screen* s, ScreenTouchFn fn) { (void)s; (void)fn; }
 
 void Gfx_Fill(int x, int y, int w, int h, uint16_t c)
 {
@@ -92,7 +96,7 @@ int main(void)
     DigiTextView_Screen.enter();
     DigiTextView_Screen.draw_full();
     if (!mock_has_text("NAVTEX") || !mock_has_text("100 Bd") ||
-        !mock_has_text("HOLD") || !mock_has_text("CLR") || !mock_has_text("EXIT"))
+        !mock_has_text("HOLD") || !mock_has_text("BORRAR") || !mock_has_text("SALIR"))
     {
         printf("FAIL [1]: missing expected header/softkeys\n");
         fail++;
@@ -201,9 +205,9 @@ int main(void)
         printf("FAIL [7b]: PSK31 metrics draw\n"); fail++;
     }
 
-    /* 8. EXIT key triggers callback and returns false */
+    /* 8. EXIT key triggers the callback once and is consumed */
     bool consumed = DigiTextView_Screen.on_key(BUTTON_F5_PRESSED, false);
-    if (consumed || exit_cb_count != 1)
+    if (!consumed || exit_cb_count != 1)
     {
         printf("FAIL [8]: EXIT key consumed=%d exit_cb_count=%d\n", consumed, exit_cb_count);
         fail++;

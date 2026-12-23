@@ -16,6 +16,7 @@ cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -DGFX_
   "$(cygpath -w "$V2/gfx_fonts_gen.c")" \
   "$(cygpath -w "$V2/screen.c")" \
   "$(cygpath -w "$V2/bandplan_iaru_r1.c")" \
+  "$(cygpath -w "$V2/cb_band.c")" "$(cygpath -w "$V2/osd.c")" "$(cygpath -w "$V2/band_sel.c")" \
   "$(cygpath -w "$V2/screen_main.c")" \
   -Fe:test_p2.exe
 ./test_p2.exe "$(cygpath -w "$HERE/out")"
