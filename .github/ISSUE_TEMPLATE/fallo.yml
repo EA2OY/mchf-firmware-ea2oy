@@ -1,0 +1,33 @@
+name: Algo no funciona / Bug report
+description: Cuéntame qué falla en FÉNIX. In English is fine too.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Versión de FÉNIX / Version
+      placeholder: Beta 2.7.11
+    validations:
+      required: true
+  - type: input
+    id: radio
+    attributes:
+      label: Radio
+      placeholder: mcHF v0.6
+    validations:
+      required: true
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasa y cómo repetirlo / What happens and how to reproduce it
+      placeholder: |
+        1. Modo, banda y frecuencia
+        2. Teclas que pulsas
+        3. Qué esperabas y qué hace
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Fotos o diagnóstico / Photos or diagnostics
+      description: Una foto de la pantalla ayuda mucho. Si se cuelga, sirve la salida del comando `crash` del modo de diagnóstico por USB.

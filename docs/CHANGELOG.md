@@ -115,6 +115,6 @@ Resumen (el detalle por versión está en `FENIX.md`): / Summary (per-version de
 | ≤2.6.x | — | UI v2 estilo Icom, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV eliminado por RAM / Icom-style UI v2, FT8/FT4, SSTV/WEFAX/NAVTEX/CW2/PSK/WSPR, FreeDV removed for RAM |
 
 [Beta 2.7.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8
-[Beta 2.7.9]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.9
+[Beta 2.7.9]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.09
 [Beta 2.7.10]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.10
 [Beta 2.7.11]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11

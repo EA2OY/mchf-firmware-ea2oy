@@ -14,7 +14,7 @@
 [![Estrellas](https://img.shields.io/github/stars/EA2OY/mchf-firmware-ea2oy?label=estrellas&color=ffd35c)](https://github.com/EA2OY/mchf-firmware-ea2oy)
 [![Base: UHSDR 2.12.2](https://img.shields.io/badge/base-UHSDR%202.12.2-2ea44f)](https://github.com/df8oe/UHSDR)
 [![Radio: mcHF v0.6](https://img.shields.io/badge/radio-mcHF%20v0.6%20·%20STM32F407-555)](#-instalar)
-[![Licencia GPL v3](https://img.shields.io/badge/licencia-GPL%20v3-blue)](LICENCE.md)
+[![Licencia GPL v3](https://img.shields.io/badge/licencia-GPL%20v3-blue)](LICENSE)
 
 [Pantallas](#-así-se-ve) · [Qué añade](#-qué-añade) · [Instalar](#-instalar) · [Teclas](#%EF%B8%8F-teclas-en-un-minuto) · [Manuales](#-manuales) · [Apoyar](#-apoyo-voluntario) · [English](#-english)
 
@@ -22,7 +22,7 @@
 
 > [!WARNING]
 > **Es una beta.** La 2.7.11 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
-> Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues): es la mejor ayuda que puedes dar.
+> Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose): es la mejor ayuda que puedes dar.
 
 La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y que muchos nos montamos en casa. **FÉNIX** le da una segunda vida: toma [UHSDR](https://github.com/df8oe/UHSDR), le pone una interfaz nueva y mete dentro los modos digitales que antes pedían un portátil al lado. Tu menú, tu configuración y tu calibración de UHSDR se conservan.
 
@@ -228,7 +228,7 @@ FÉNIX es **libre y gratuito**, hecho en ratos libres por y para radioaficionado
 
 A **Chris M0NKA** y **Clint KA7OEI** por la mcHF, y a **Andreas DF8OE** y la comunidad de **UHSDR** por la base de todo esto. También lleva ft8_lib (MIT), fuentes DejaVu, cty.dat de AD1C y el plan de bandas de la IARU R1.
 
-Licencia **[GPL v3](LICENCE.md)**, sin garantía de ningún tipo. 73 de **EA2OY**.
+Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 ---
 
@@ -237,7 +237,7 @@ Licencia **[GPL v3](LICENCE.md)**, sin garantía de ningún tipo. 73 de **EA2OY*
 **FÉNIX is custom firmware for the M0NKA mcHF v0.6: FT8, SSTV, WSPR and an Icom-style screen, with no computer and no hardware changes.** It builds on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR) and keeps its menu, configuration and calibration.
 
 > [!WARNING]
-> **This is a beta.** 2.7.11 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues).
+> **This is a beta.** 2.7.11 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
 **[⬇️ Download Beta 2.7.11](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
 
@@ -353,4 +353,4 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 
 **Manuals** are in Spanish: [user](docs/MANUAL-USUARIO.pdf) · [technical](docs/MANUAL-Tecnico.pdf) · [reference](docs/FENIX.md) · [USB debug](docs/FENIX-DEBUG.md)
 
-**Credits:** Chris M0NKA and Clint KA7OEI (mcHF), Andreas DF8OE and the UHSDR community, ft8_lib (MIT), DejaVu fonts, cty.dat (AD1C), IARU R1 band plan. **[GPL v3](LICENCE.md)**, no warranty. 73 de EA2OY.
+**Credits:** Chris M0NKA and Clint KA7OEI (mcHF), Andreas DF8OE and the UHSDR community, ft8_lib (MIT), DejaVu fonts, cty.dat (AD1C), IARU R1 band plan. **[GPL v3](LICENSE)**, no warranty. 73 de EA2OY.

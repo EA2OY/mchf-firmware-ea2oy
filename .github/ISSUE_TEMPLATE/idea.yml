@@ -1,0 +1,10 @@
+name: Una idea / Feature request
+description: Algo que te gustaría ver en FÉNIX.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Qué te gustaría y para qué / What you would like and why
+    validations:
+      required: true

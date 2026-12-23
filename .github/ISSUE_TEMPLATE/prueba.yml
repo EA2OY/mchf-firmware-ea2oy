@@ -1,0 +1,19 @@
+name: Lo he probado en la radio / Tested on the radio
+description: Dime qué funciona y qué no. Es lo que más falta hace ahora.
+labels: ["prueba en radio"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Versión de FÉNIX y radio / Version and radio
+      placeholder: Beta 2.7.11, mcHF v0.6
+    validations:
+      required: true
+  - type: textarea
+    id: bien
+    attributes:
+      label: Funciona / Works
+  - type: textarea
+    id: mal
+    attributes:
+      label: No funciona o es raro / Does not work or looks odd
