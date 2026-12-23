@@ -61,13 +61,23 @@ static struct {
 
 static uint8_t s_swr_tx_active = 0u;
 
+/* Microseconds, free running modulo 2^32, so (now - before) is right at any moment. CYCCNT / mhz is not
+ * enough: it restarts at 0 every 25.5 s and a difference across that point comes out as ~4270 s (it left
+ * the FT8 work-unit cost estimate at that value until the decoder was restarted). Main loop only; must be
+ * called at least every 25 s while a measurement is running. */
 uint32_t UiV2Radio_NowUs(void)
 {
+    static uint32_t s_last_cyc, s_us, s_rem;
     uint32_t mhz = SystemCoreClock / 1000000u;
     if (mhz == 0u) {
         mhz = 168u;
     }
-    return DWT->CYCCNT / mhz;
+    const uint32_t cyc = DWT->CYCCNT;
+    const uint64_t acc = (uint64_t)(cyc - s_last_cyc) + s_rem;
+    s_last_cyc = cyc;
+    s_us  += (uint32_t)(acc / mhz);
+    s_rem  = (uint32_t)(acc % mhz);
+    return s_us;
 }
 
 void UiV2Radio_SpectrumNotify(uint8_t what)
@@ -485,13 +495,27 @@ uint8_t UiV2Radio_BandEnabled(int band_mode)
     return (band_mode >= 0 && band_mode < MAX_BAND_NUM && band_enabled[band_mode]) ? 1u : 0u;
 }
 
+/* Stores frequency and mode of the band being left, same rules as UiDriver_ChangeBand (not in CAT mode). */
+static void save_leaving_band(void)
+{
+    vfo_name_t vfo_sel = get_active_vfo();
+    uint8_t curr = ts.band ? (uint8_t)ts.band->band_mode : 0xFFu;
+    if (Cb_InBand(df.tune_new)) {
+        vfo[vfo_sel].band[BAND_MODE_GEN].dial_value = df.tune_new;
+        ts.cat_band_index = 255;
+    } else if (curr < MAX_BANDS && ts.cat_band_index == 255) {
+        vfo[vfo_sel].band[curr].dial_value = df.tune_old;
+        vfo[vfo_sel].band[curr].decod_mode = ts.dmod_mode;
+        vfo[vfo_sel].band[curr].digital_mode = ts.digital_mode;
+    } else {
+        ts.cat_band_index = 255;
+    }
+}
+
 void UiV2Radio_SelectBand(int band_mode)
 {
     if (UiV2Radio_BandEnabled(band_mode) && ts.txrx_mode == TRX_MODE_RX) {
-        /* EA2OY CB: remember the CB frequency when leaving the CB band via the grid */
-        if (Cb_InBand(df.tune_new)) {
-            vfo[get_active_vfo()].band[BAND_MODE_GEN].dial_value = df.tune_new;
-        }
+        save_leaving_band();   /* the grid must remember each band like BAND+- does */
         UiDriver_SelectBandMemory(get_active_vfo(), (uint8_t)band_mode);
     }
 }
@@ -507,14 +531,7 @@ void UiV2Radio_SelectCbBand(void)
         return;
     }
     vfo_name_t vfo_sel = get_active_vfo();
-    uint8_t curr = ts.band ? (uint8_t)ts.band->band_mode : 0u;
-    if (curr < MAX_BANDS && ts.cat_band_index == 255) {
-        vfo[vfo_sel].band[curr].dial_value = df.tune_old;
-        vfo[vfo_sel].band[curr].decod_mode = ts.dmod_mode;
-        vfo[vfo_sel].band[curr].digital_mode = ts.digital_mode;
-    } else {
-        ts.cat_band_index = 255;
-    }
+    save_leaving_band();
     uint32_t f = vfo[vfo_sel].band[BAND_MODE_GEN].dial_value;
     if (!Cb_InBand(f)) {
         f = CB_DEFAULT_FREQ_HZ;   /* first visit / stale memory: channel 19 */
@@ -866,11 +883,29 @@ static void save_current_radio_state(void)
     s_saved.dsp_active   = ts.dsp.active;
 }
 
+/* SSTV sideband by frequency, whatever the LSB/USB auto-select menu says */
+static bool sstv_is_lsb(uint32_t freq_hz)
+{
+    return freq_hz < USB_FREQ_THRESHOLD && !(freq_hz >= 5000000u && freq_hz < 5500000u);   /* 60 m is USB */
+}
+
+/* BAND+- jumped to another SSTV frequency: 40 m <-> 20 m changes the sideband */
+void UiV2Radio_SetSstvFreqHz(uint32_t freq_hz)
+{
+    const bool lsb = sstv_is_lsb(freq_hz);
+    if ((ts.digi_lsb != 0) != lsb) {
+        ts.digi_lsb = lsb;
+        AudioDriver_SetProcessingChain(ts.dmod_mode, false);
+    }
+    UiV2Radio_SetFreqHz(freq_hz);
+}
+
 void UiV2Radio_SaveAndEnterDigiMode(uint8_t digital_mode, uint32_t freq_hz)
 {
     save_current_radio_state();
 
-    ts.digi_lsb     = false;
+    /* SSTV follows the voice sideband (LSB below 10 MHz); the data modes are always USB */
+    ts.digi_lsb     = (digital_mode == DigitalMode_SSTV) && sstv_is_lsb(freq_hz > 0u ? freq_hz : df.tune_new);
     ts.digital_mode = digital_mode;
     RadioManagement_SetDemodMode(DEMOD_DIGI);
 
@@ -1046,6 +1081,7 @@ void UiV2Radio_AdjustDigiMode(int delta)
     }
     idx = (idx + ((delta < 0) ? 2 : 1)) % 3;
     ts.digital_mode = modes[idx];
+    RadioManagement_FixDigiSideband();
     if (ts.dmod_mode != DEMOD_DIGI) {
         RadioManagement_SetDemodMode(DEMOD_DIGI);
     }

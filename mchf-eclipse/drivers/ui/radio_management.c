@@ -1301,6 +1301,7 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
             // this maps to the first available digital mode (if any)
         }
         RadioManagement_ChangeCodec(ts.digital_mode,1);
+        RadioManagement_FixDigiSideband();
     }
     else if (ts.dmod_mode == DEMOD_DIGI)
     {
@@ -1431,6 +1432,27 @@ const BandInfo* RadioManagement_GetBand(uint32_t freq)
     band_scan_old = band_scan; // remember last result
 
     return band_scan;       // return with the band
+}
+
+/* FT8/FT4/FT2, WSPR, beacon, WEFAX and NAVTEX are USB on every band. The automatic selection
+ * (RadioManagement_IsApplicableDemodMode) picks LSB below 10 MHz for any digital mode, and these would then
+ * receive the inverted spectrum and decode nothing. SSTV, RTTY and PSK keep the selected sideband. */
+void RadioManagement_FixDigiSideband(void)
+{
+    switch (ts.digital_mode)
+    {
+    case DigitalMode_FT8:
+    case DigitalMode_FT4:
+    case DigitalMode_FT2:
+    case DigitalMode_WSPR:
+    case DigitalMode_BEACON:
+    case DigitalMode_WEFAX:
+    case DigitalMode_NAVTEX:
+        ts.digi_lsb = false;
+        break;
+    default:
+        break;
+    }
 }
 
 uint32_t RadioManagement_SSB_AutoSideBand(uint32_t freq) {

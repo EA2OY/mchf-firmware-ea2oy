@@ -185,6 +185,7 @@ void    UiV2Radio_SnapCarrier(void);       /* EA2OY G3: native F2 snap (sc.snap 
 uint8_t UiV2Radio_LoStatus(void);          /* EA2OY G4: ts.last_lo_result for the v2 digit colours */
 void    UiV2Radio_NextDemodMode(uint8_t alt);
 void    UiV2Radio_SetFreqHz(uint32_t freq_hz);
+void    UiV2Radio_SetSstvFreqHz(uint32_t freq_hz);      /* also sets the sideband SSTV uses there */
 void    UiV2Radio_ApplyPendingFreq(void);
 uint8_t UiV2Radio_IsTxAllowed(uint32_t freq_hz);
 void    UiV2Radio_TxStart(void);
