@@ -84,7 +84,7 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
   cascada y traza que siguen al VFO.
 - Plan de bandas **IARU R1** sobre el espectro + aviso de TX fuera de banda
   (`bandplan_iaru_r1.c`); segmento **CB** añadido (no es IARU; `cb_band.c`).
-- Mapa de teclas/zonas táctiles: **[`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md)**
+- Mapa de teclas/zonas táctiles: **[`KEYMAP_BETA2.md`](../mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md)**
   (auditoría tecla-a-tecla v2 vs nativo). Revisión de la Beta 2: `REVISION_UI_BETA2.md`.
 
 ### 2.4 Cadena de audio y modo 96 kHz (neurona 13)
@@ -467,9 +467,9 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 | [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D37 §2, limitaciones §3, mapa EEPROM §4 |
 | [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md) | Manual del operador (campo) |
 | [`FENIX-DEBUG.md`](FENIX-DEBUG.md) | Protocolo y catálogo completo del modo debug USB |
-| [`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |
+| [`KEYMAP_BETA2.md`](../mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |
 | [`GAP-ANALYSIS-UHSDR.md`](GAP-ANALYSIS-UHSDR.md) | Fork vs upstream 2.12.2: huecos G1–G10, eliminaciones, regresiones |
-| [`RESULTADOS-FT8-OSR.md`](RESULTADOS-FT8-OSR.md) | Recall FT8 por OSR, RAM y CPU medidos |
+| `RESULTADOS-FT8-OSR.md` | Recall FT8 por OSR, RAM y CPU medidos |
 | `FT8-PLUS-DISENO.md` | Por qué FT8+ 2×1 está bloqueado (contigüidad) |
 | `ADAPTADOR-T1.md`, `PRUEBA-T1.md`, `AUDITORIA-T1.md` | Adaptador MOSFET del T1, prueba y auditoría |
 | `REVISION_UI_BETA2.md` | Diagnóstico y plan de la UI Beta 2 |
