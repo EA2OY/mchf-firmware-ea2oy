@@ -388,8 +388,8 @@ docs:
 
 docs-clean:  
 	# remove docs
-	# as defined in file "Doxyfile" OUTPUT_DIRECTORY
-	$(RM) --recursive --verbose $(call FixPath,$(ROOTLOC)/../docs)
+	# only the Doxygen output (OUTPUT_DIRECTORY/HTML_OUTPUT): docs/ also holds the manuals
+	$(RM) --recursive --verbose $(call FixPath,$(ROOTLOC)/../docs/html)
 
 gcc-version:  
 	# the build will be done using
