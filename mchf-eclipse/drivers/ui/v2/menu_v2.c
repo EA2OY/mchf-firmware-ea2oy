@@ -1,4 +1,7 @@
 /* EA2OY fork - UI v2 full-screen Menu renderer & navigator over UHSDR MenuDescriptor model. GPLv3. */
+#ifndef GFX_SIM
+#include "gfx_lcd.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "menu_v2.h"
 #include "gfx.h"
 #include "gfx_font.h"

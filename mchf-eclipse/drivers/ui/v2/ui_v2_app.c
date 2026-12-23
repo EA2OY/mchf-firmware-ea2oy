@@ -1,9 +1,10 @@
 /* EA2OY fork - UI v2 central coordinator, Apps Launcher, SSTV/WEFAX, WSPR/Beacon, Timesync UI. GPLv3. */
-#include "ui_v2_app.h"
-#include "uhsdr_board.h"   /* HAL_GetTick */
-#include "ui_v2_radio.h"
-#include "radio_management.h"   /* EA2OY CB: ts/df/vfo/band_enabled for the BAND± CB cycle */
+/* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#include "uhsdr_board.h"        /* HAL_GetTick, ts */
+#include "radio_management.h"   /* EA2OY CB: ts/df/vfo for the BAND± CB cycle */
 #include "ui_driver.h"          /* EA2OY CB: UiDriver_SelectBandMemory */
+#include "ui_v2_app.h"
+#include "ui_v2_radio.h"
 #include "cb_band.h"            /* EA2OY CB band */
 #include "gfx.h"
 #include "gfx_theme.h"

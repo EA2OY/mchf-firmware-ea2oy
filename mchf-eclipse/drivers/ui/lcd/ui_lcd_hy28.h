@@ -17,6 +17,8 @@
 
 #include "uhsdr_types.h"
 
+UHSDR_ASSERT_BOOL_LAYOUT;
+
 
 
 #define RGB(red,green,blue)(uint16_t)(((red>>3)<<11)|((green>>2)<<5)|(blue>> 3))

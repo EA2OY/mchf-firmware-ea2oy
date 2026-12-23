@@ -16,6 +16,9 @@
 #define __AUDIO_NR_H
 
 #include "uhsdr_board_config.h"
+#include "uhsdr_types.h"
+
+UHSDR_ASSERT_BOOL_LAYOUT;
 
 #ifdef USE_ALTERNATE_NR
 // this contains our shared buffer structure, since FreeDV and NR are mutually exclusive

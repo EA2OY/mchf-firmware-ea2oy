@@ -1,4 +1,7 @@
 /* EA2OY fork - Icom-style 320x240 main screen for UI v2. GPLv3. */
+#ifndef GFX_SIM
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "screen_main.h"
 #include "bandplan_iaru_r1.h"
 #include "cb_band.h"   /* EA2OY CB channel display + region selector */

@@ -15,6 +15,7 @@
  * latency and underrun behaviour must be confirmed on the real F407 during an
  * on-air test; the ring is sized to give ~170 ms of margin against main-loop
  * jitter (a 960-byte USB row read is typically < 5 ms). */
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
 #include "sstv_tx_feed.h"
 #include "sstv_tx.h"
 #include "sstv.h"

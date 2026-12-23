@@ -3,11 +3,9 @@
 #include "rtty.h"
 #include "psk.h"
 #include "soft_tcxo.h"
-#include "ui_v2_radio.h"
 #include "ui_driver.h"
 #include "ui_spectrum.h"
 #include "radio_management.h"
-#include "cb_band.h"   /* EA2OY CB band */
 #include "audio_management.h"
 #include "audio_driver.h"
 #include "audio_filter.h"
@@ -17,6 +15,8 @@
 #include "ui_configuration.h"
 #include "ui_menu.h"
 #include "ui_menu_internal.h"
+#include "ui_v2_radio.h"   /* <stdbool.h> users go last: bool layout, see uhsdr_types.h */
+#include "cb_band.h"   /* EA2OY CB band */
 #include "elecraft_t1.h"
 #include <stdio.h>
 #include <string.h>

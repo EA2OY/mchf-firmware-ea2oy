@@ -1,4 +1,7 @@
 /* EA2OY fork - FT8/FT4 full-screen UI (320x240, differential redraws + touch). GPLv3. */
+#ifndef GFX_SIM
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "screen_ftx.h"
 #include "ftx_cty.h"
 #include "ftx_geo.h"

@@ -9,6 +9,8 @@
 #define DRIVERS_UI_UI_MENU_INTERNAL_H_
 
 #include "uhsdr_types.h"
+
+UHSDR_ASSERT_BOOL_LAYOUT;
 #define UiMenuDesc(a)
 
 //

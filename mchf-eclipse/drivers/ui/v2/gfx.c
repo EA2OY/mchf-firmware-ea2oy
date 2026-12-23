@@ -3,10 +3,10 @@
  * Everything is drawn against a known flat background colour, so anti-aliasing is done
  * by blending against that colour (no GRAM read-back). Text/icon rows are composed in
  * one small static line buffer and pushed with UiLcdHy28_BulkPixel_PutBuffer. */
+#include "gfx_lcd.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
 #include "gfx.h"
 #include "gfx_font.h"
 #include "gfx_icon.h"
-#include "gfx_lcd.h"
 
 static uint16_t linebuf[GFX_SCR_W];   /* 640 bytes: the only RAM used by this module */
 

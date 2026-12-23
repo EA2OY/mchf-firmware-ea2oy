@@ -1,4 +1,7 @@
 /* EA2OY fork - USB stick export / config backup, resumable. GPLv3. */
+#ifndef QSOLOG_HOST_TEST
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "log_usb.h"
 #include "qso_log.h"
 #include "adif.h"

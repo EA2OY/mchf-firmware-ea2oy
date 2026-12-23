@@ -17,6 +17,8 @@
 
 #include "uhsdr_board.h"
 
+UHSDR_ASSERT_BOOL_LAYOUT;
+
 
 // used by UpdateFrequency* family of functions
 enum UpdateFrequencyMode_t

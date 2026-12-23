@@ -1,4 +1,7 @@
 /* EA2OY fork - Tools screens: SWR Analyzer, FT8 Prop Scanner, Sun & Battery. GPLv3. */
+#ifndef GFX_SIM
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "tools_screens.h"
 #include "gfx.h"
 #include "gfx_theme.h"

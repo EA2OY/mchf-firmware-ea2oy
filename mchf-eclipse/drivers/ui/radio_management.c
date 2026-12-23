@@ -15,7 +15,6 @@
 // Common
 #include <assert.h>
 #include "radio_management.h"
-#include "cb_band.h"   /* EA2OY CB: CB_MIN_HZ / CB_MAX_HZ for the generic-band power exemption */
 #include "profiling.h"
 #include "adc.h"
 
@@ -52,6 +51,8 @@
 #include "uhsdr_digi_buffer.h"
 
 #include "audio_nr.h"
+/* <stdbool.h> users go last: bool layout, see uhsdr_types.h */
+#include "cb_band.h"   /* EA2OY CB: CB_MIN_HZ / CB_MAX_HZ for the generic-band power exemption */
 #include "ftx.h"
 #include "wspr.h"
 #include "beacon.h"

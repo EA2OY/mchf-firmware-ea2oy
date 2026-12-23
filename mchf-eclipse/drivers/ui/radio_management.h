@@ -23,6 +23,8 @@
 
 #include "uhsdr_types.h"
 #include "uhsdr_board.h"
+
+UHSDR_ASSERT_BOOL_LAYOUT;
 // Frequency public structure
 
 #define MAX_DIGITS 11

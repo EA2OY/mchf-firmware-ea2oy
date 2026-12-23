@@ -1,4 +1,7 @@
 /* EA2OY fork - file access shim. GPLv3. */
+#ifndef QSOLOG_HOST_TEST
+#include "uhsdr_board.h"   /* core headers BEFORE any <stdbool.h> user: bool layout, see uhsdr_types.h */
+#endif
 #include "log_fs.h"
 #include <string.h>
 #ifndef QSOLOG_HOST_TEST

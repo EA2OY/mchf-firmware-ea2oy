@@ -13,6 +13,8 @@
 
 #include "uhsdr_types.h"
 
+UHSDR_ASSERT_BOOL_LAYOUT;
+
 typedef enum {
     RTTY_STOP_1 = 0,
     RTTY_STOP_1_5,

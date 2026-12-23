@@ -35,8 +35,18 @@ typedef	unsigned int	uint;
 typedef	unsigned long	ulong;
 #endif
 
+/* FENIX: the UHSDR core uses a 4-byte bool, <stdbool.h> a 1-byte _Bool. A source file that includes
+ * <stdbool.h> (directly or through a FENIX header) BEFORE a core header would see ts, df, ads, nr_params,
+ * band_enabled... with other offsets than the rest of the firmware and silently read and write the wrong
+ * fields. Every core header that declares such data checks it with UHSDR_ASSERT_BOOL_LAYOUT.
+ * If it fires: include the core headers first. */
 #ifndef bool
 typedef	int				bool;
+#endif
+#if defined(__arm__) && !defined(__cplusplus)
+#define UHSDR_ASSERT_BOOL_LAYOUT _Static_assert(sizeof(bool) == sizeof(int), "include the UHSDR core headers before any header that uses <stdbool.h>")
+#else
+#define UHSDR_ASSERT_BOOL_LAYOUT _Static_assert(1, "")
 #endif
 
 #ifndef true

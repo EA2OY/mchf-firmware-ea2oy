@@ -25,6 +25,8 @@
 #include "ui_vkeybrd.h"
 #include "audio_driver.h"
 
+UHSDR_ASSERT_BOOL_LAYOUT;
+
 struct mchf_waterfall
 {
     uint8_t	color_scheme;			// stores waterfall color scheme

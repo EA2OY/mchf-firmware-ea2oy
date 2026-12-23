@@ -22,6 +22,8 @@
 #include "softdds.h"
 #include "audio_filter.h"
 
+UHSDR_ASSERT_BOOL_LAYOUT;
+
 #define IQ_SAMPLE_RATE_F ((float32_t)IQ_SAMPLE_RATE)
 
 #define AUDIO_SAMPLE_RATE_F ((float32_t)AUDIO_SAMPLE_RATE)
