@@ -3086,23 +3086,23 @@ static bool UiV2_BandStep(bool up)
                      : ((ts.band && ts.band->band_mode < MAX_BANDS) ? (int)ts.band->band_mode : -1);
     /* Cycle the bands in FREQUENCY order (the same order the band grid uses), not BAND_MODE
      * enum order. The enum order puts 2200m/630m/160m at the end, which made BAND± jump around
-     * (e.g. 160 -> 80 -> 20). CB (GEN) sits at its frequency position (after 12m) and is always
-     * reachable; bands disabled in band_enabled[] are skipped. */
+     * (e.g. 160 -> 80 -> 20). CB (GEN) sits at its frequency position (after 12m). */
+    /* EA2OY: mcHF v0.6 cycle = HF (160 m..10 m) + CB (GEN), in FREQUENCY order, hard-coded.
+     * The generic band_enabled[] filter proved unreliable on this hardware: at runtime
+     * ts.rf_board comes back OVI40 (the SI5351 answers the SI5351a I2C probe), so the HF+CB
+     * fix-up in UiDriver_InitBandSet is skipped, and the startup config load then rewrites
+     * band_enabled[9..15] from the power-adjust menu items — BAND+- ended up cycling a wrong,
+     * partly unreachable set (e.g. 160-80-20-CB-10-430). The mcHF band set is fixed by
+     * hardware, so a literal list makes BAND+- deterministic. */
     static const uint8_t band_freq_order[] = {
-        BAND_MODE_2200, BAND_MODE_630, BAND_MODE_160, BAND_MODE_80, BAND_MODE_60,
-        BAND_MODE_40, BAND_MODE_30, BAND_MODE_20, BAND_MODE_17, BAND_MODE_15,
-        BAND_MODE_12, BAND_MODE_GEN, BAND_MODE_10, BAND_MODE_6, BAND_MODE_4,
-        BAND_MODE_2, BAND_MODE_70, BAND_MODE_23
+        BAND_MODE_160, BAND_MODE_80, BAND_MODE_60, BAND_MODE_40, BAND_MODE_30,
+        BAND_MODE_20, BAND_MODE_17, BAND_MODE_15, BAND_MODE_12, BAND_MODE_GEN,
+        BAND_MODE_10
     };
     int stops[MAX_BANDS + 1];
     int n = 0;
     for (unsigned k = 0; k < sizeof(band_freq_order) / sizeof(band_freq_order[0]); k++) {
-        int b = band_freq_order[k];
-        if (b == (int)BAND_MODE_GEN) { stops[n++] = b; continue; }   /* CB stop, always reachable */
-#ifndef USE_MEMORY_MODE
-        if (band_enabled[b] == false) { continue; }
-#endif
-        stops[n++] = b;
+        stops[n++] = band_freq_order[k];
     }
     if (n == 0) { return true; }
     int pos = -1;

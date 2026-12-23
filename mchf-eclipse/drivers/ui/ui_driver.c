@@ -2450,7 +2450,8 @@ void UiDriver_InitBandSet()
     // (6m/4m/2m/70cm/23cm) are not usable. Fix the band list to HF (160m..10m) + CB (which
     // rides GEN) so neither the oscillator range nor the DF8OE "enable all" can offer bands
     // this radio cannot reach. Applied last so the hardware limit always wins.
-    if (ts.rf_board == FOUND_RF_BOARD_MCHF) {
+#if defined(RF_BRD_MCHF)
+    {
         band_enabled[BAND_MODE_2200] = false;
         band_enabled[BAND_MODE_630]  = false;
         band_enabled[BAND_MODE_160]  = true;
@@ -2469,6 +2470,7 @@ void UiDriver_InitBandSet()
         band_enabled[BAND_MODE_70]   = false;
         band_enabled[BAND_MODE_23]   = false;
     }
+#endif
 }
 
 //*----------------------------------------------------------------------------
