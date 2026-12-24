@@ -242,7 +242,7 @@ lo soporta sin cambios (el FW no lee los botones de los encoders, solo A/B).
 | 0–442 | Variables de configuración UHSDR (incl. EA2OY 432–442) |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
-| 0x1880 | Indicativo y locator (`EOY1`) |
+| 0x1880 | Indicativo y locator (`EOY1`); vacíos de fábrica desde la 2.7.12, validados con `station_id.c` (D38) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz (D19) |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`, pico central) |
 | 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |

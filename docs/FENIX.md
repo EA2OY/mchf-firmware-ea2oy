@@ -32,6 +32,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.9 | `8d30a7f1` | Compilada (auditoría del código compartido vs UHSDR 2.12.2: 6 arreglos — BAND± orden de frecuencia + límite HF+CB, SSTV TX, clamp CB/split, potencia PA v2, HardFault r5, ancho waterfall) |
 | Beta 2.7.10 | `ea13acf2` | Compilada (fix REAL del ciclo de bandas BAND±: lista fija HF 160-80-60-40-30-20-17-15-12 + CB en orden de frecuencia; la causa real se encontró en la 2.7.11, ver D37) |
 | Beta 2.7.11 | `987b7a14` | Compilada (revisión general: `bool` de 4/1 bytes, turnos FT4/FT2, VIS de SSTV, baliza, WSPR, frecuencias y más; `AUDIT-FENIX-2.7.11.md`) |
+| Beta 2.7.12 | `08c83bff` | Compilada, **sin publicar** (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -148,13 +149,14 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D35 | El T1 se conecta con un adaptador: MOSFET N en drenador abierto en TUNE; DATA directa | La entrada TUNE del T1 está referida a su pila de 9 V: cualquier carga, aunque sea la mcHF apagada, cuenta como botón pulsado y lo bloquea | Conexión directa (el T1 se bloquea); diodo (no queda abierto del todo) |
 | D36 | BAND± recorre una **lista fija** de bandas del mcHF en `UiV2_BandStep`, no `band_enabled[]` | El conjunto de bandas lo fija el hardware. *La explicación anterior (`rf_board` OVI40 y la configuración reescribiendo el array) era errónea: ver D37* | `band_enabled[]` |
 | D37 | Las cabeceras del núcleo UHSDR se incluyen **antes** que cualquiera que traiga `<stdbool.h>`, y `UHSDR_ASSERT_BOOL_LAYOUT` lo comprueba al compilar | `uhsdr_types.h` define `bool` como `int` (4 bytes) y `<stdbool.h>` como 1 byte: con el orden cambiado, las estructuras compartidas se leen mal. Fue la causa del ciclo 160-80-20-CB-10-430 | Cambiar el tipo `bool` del núcleo (movería la configuración y todas las estructuras) |
+| D38 | Indicativo y locator **vacíos de fábrica**; FT8/FT4/FT2, WSPR y baliza no transmiten sin indicativo (WSPR pide también locator) y abren el editor | Con EA2OY/IN83lh por defecto, quien no los cambiara salía al aire con el indicativo del autor. Lo ya guardado en 0x1880 se respeta, también si es «EA2OY»: no se puede saber si es el dueño o un valor sin cambiar | Avisar sin bloquear |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
 ## 3. Limitaciones conocidas y pendientes
 
-- **Sin probar en la radio:** toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
+- **Sin probar en la radio:** la 2.7.12 (indicativo vacío y editor), toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
   - carga de CPU y margen heap/pila;
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
   - si los bordes del espectro caen por la parte analógica;

@@ -339,6 +339,8 @@ Si estás en CW, la vista inicia en modo CW; en PSK, en PSK31. F5 = SALIR.
   «**ESPERA PAR**» = esperando el minuto par para transmitir.
   Necesita la hora sincronizada: si no lo está, F1 abre el asistente.
 - **Baliza**: modos **CW 12 WPM**, **QRSS3** (punto 3 s) y **FSKCW** (5 Hz).
+- **Sin indicativo no transmite**: F1 y F2 abren el editor para ponerlo. WSPR pide también el locator, y no admite
+  indicativos con «/» ni de más de 6 caracteres.
 - **ENC2** = banda; **ENC3** = modo de baliza. Softkeys: WSPR / BALIZA / BANDA+ / PARAR / SALIR.
 - **F1 corto** = WSPR en la banda elegida (otra pulsación la para). **F1 largo = salto por las 9 bandas:
   transmite en una banda distinta en cada turno de 2 minutos.** Úsalo solo con una antena válida en todas.
@@ -521,11 +523,18 @@ Sin RTC de hardware (D6). Fuentes del reloj (`timesync.c`, `TSRC_*`):
 **F1 largo** abre el menú técnico completo UHSDR (mismo modelo `MenuDescriptor`, redibujado
 en v2; D1 conserva todo) más dos grupos nuevos:
 
-**EA2OY Settings:** Indicativo (defecto EA2OY) · Locator (defecto IN83lh) · Modo Jack KEY
+**EA2OY Settings:** Indicativo y Locator (**vacíos de fábrica**, ver abajo) · Modo Jack KEY
 (manipulador CW o Elecraft T1) · Tema UI v2 · Pico central (Off/Auto/Calibrado) ·
 Espectro centrado (Sí/No) · **Ancho espectro** (48/96 kHz, experimental, §22) · Calibrar
 fondo (perfil del ruido propio, sin antena, en RX) · Alarma Batería · Log/USB · Exportar
 ADIF · Copia Config · Restaurar Config.
+
+**Poner tu indicativo (desde la 2.7.12):** en «Indicativo», gira el mando de cambiar valores para abrir el
+editor. **ENC2** mueve el cursor, **ENC3** cambia el carácter, **F1** guarda y **F4** borra. El «Locator» se pone
+igual (4 o 6 caracteres). Sin indicativo, FT8/FT4/FT2, WSPR y la baliza reciben pero **no transmiten**; al pulsar
+CQ, RESPON., WSPR o BALIZA se abre este editor. Si vienes de una versión anterior, comprueba el valor: lo que
+estuviera guardado se conserva, aunque sea EA2OY. El «firmware EA2OY» del arranque es la firma del autor y no se
+transmite.
 
 **Elecraft T1:** ver §15.
 

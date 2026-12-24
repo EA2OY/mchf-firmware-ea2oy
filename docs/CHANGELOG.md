@@ -11,6 +11,18 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
+## [Beta 2.7.12] — sin publicar / unreleased · commit `08c83bff`
+
+Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
+
+### Cambiado / Changed
+- Indicativo y locator vacíos de fábrica: sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza, y se abre el editor / callsign and locator are empty by default: no FT8/FT4/FT2, WSPR or beacon TX until the callsign is set; the editor opens instead.
+- El editor comprueba el formato y F4 borra / the editor checks the format, and F4 clears the field.
+
+### Corregido / Fixed
+- Cambiar el indicativo con FT8 abierto no tenía efecto hasta salir y entrar / changing the callsign with FT8 open had no effect until reopening it.
+- Al mover el cursor, el editor añadía una «A» en las casillas vacías / moving the cursor added an "A" to empty boxes.
+
 ## [Beta 2.7.11] — 2026-12-23 · commit `987b7a14`
 
 **ES** — Revisión general; detalle en `docs/AUDIT-FENIX-2.7.11.md`. Verificado en PC, **sin probar en la radio**.
