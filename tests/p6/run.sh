@@ -5,12 +5,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 V2="$ROOT/mchf-eclipse/drivers/ui/v2"
 FTX="$ROOT/mchf-eclipse/drivers/digimodes/ftx"
+COMMON="$ROOT/mchf-eclipse/drivers/digimodes/common"
 LOG="$ROOT/mchf-eclipse/drivers/log"
 TS="$ROOT/mchf-eclipse/drivers/timesync"
 mkdir -p "$HERE/obj" "$HERE/out"
 cd "$HERE/obj"
 cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -DGFX_SIM -D_CRT_SECURE_NO_WARNINGS \
-  -I"$(cygpath -w "$V2")" -I"$(cygpath -w "$FTX")" -I"$(cygpath -w "$LOG")" -I"$(cygpath -w "$TS")" -I"$(cygpath -w "$ROOT/sim")" \
+  -I"$(cygpath -w "$V2")" -I"$(cygpath -w "$FTX")" -I"$(cygpath -w "$COMMON")" -I"$(cygpath -w "$LOG")" -I"$(cygpath -w "$TS")" -I"$(cygpath -w "$ROOT/sim")" \
   "$(cygpath -w "$HERE/test_p6.c")" \
   "$(cygpath -w "$ROOT/sim/lcd_sim.c")" \
   "$(cygpath -w "$V2/gfx.c")" \
@@ -23,6 +24,7 @@ cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -DGFX_
   "$(cygpath -w "$FTX/ftx_geo.c")" \
   "$(cygpath -w "$FTX/ftx_qso.c")" \
   "$(cygpath -w "$FTX/screen_ftx.c")" \
+  "$(cygpath -w "$COMMON/station_id.c")" \
   -Fe:test_p6.exe
 ./test_p6.exe "$(cygpath -w "$HERE/out")"
 for f in "$HERE"/out/*.ppm; do

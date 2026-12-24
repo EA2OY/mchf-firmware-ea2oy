@@ -511,8 +511,8 @@ const MenuDescriptor hall_of_fameGroup[] =
 
 const MenuDescriptor ea2oyGroup[] =
 {
-    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CALLSIGN, NULL, "Indicativo", UiMenuDesc("Station callsign used in FT8/WSPR/ADIF (default EA2OY)") },
-    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_GRID, NULL, "Locator", UiMenuDesc("Maidenhead grid locator used in FT8/WSPR/Sun (default IN83lh)") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CALLSIGN, NULL, "Indicativo", UiMenuDesc("Station callsign sent in FT8/WSPR/beacon (empty: no TX in those modes)") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_GRID, NULL, "Locator", UiMenuDesc("Maidenhead grid locator used in FT8/WSPR/Sun (empty: no WSPR TX)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Manipulador CW o acoplador Elecraft T1 (tambien en el menu Elecraft T1)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_THEME, NULL, "Tema UI v2", UiMenuDesc("UI v2 color palette: Oscuro, Alto Contr., Noct. Rojo") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CLEAN, NULL, "Pico central", UiMenuDesc("Espectro/cascada: Off, Auto (quita el pico del centro, fuga del oscilador local) o Calibrado (perfil medido sin antena). Solo afecta al dibujo, no al audio") },

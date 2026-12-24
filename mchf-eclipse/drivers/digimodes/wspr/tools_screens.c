@@ -1109,7 +1109,7 @@ const Screen PropScannerScreen = {
 
 static ToolsSunBatCallbacks sb_cb;
 static ToolsSunBatState     sb_st = {
-    .locator     = "IN83",
+    .locator     = "",      /* set by Tools_SetLocator() */
     .utc_ms      = 0ULL,
     .vbat_mv     = 12600u,
     .vbat_min_mv = 12600u,
@@ -1300,7 +1300,7 @@ void Tools_SetLocator(const char* grid)
     sb_ensure_init();
     if (!grid) { return; }
     float lat, lon;
-    if (!Tools_MaidenheadToLatLon(grid, &lat, &lon)) {
+    if (grid[0] != '\0' && !Tools_MaidenheadToLatLon(grid, &lat, &lon)) {
         return;
     }
     memset(sb_st.locator, 0, sizeof sb_st.locator);
@@ -1387,6 +1387,13 @@ static void sb_draw_solar(void)
 {
     const GfxTheme* t = Gfx_Theme();
     Gfx_RRectAA(4, SB_SUN_Y, GFX_SCR_W - 8, SB_SUN_H, 5, t->panel_alt, t->bg);
+
+    if (sb_st.locator[0] == '\0') {
+        Gfx_Text(GFX_SCR_W / 2, SB_SUN_Y + 34, "SIN LOCATOR", &Gfx_Font16, t->warn, t->panel_alt, GFX_ALIGN_CENTER);
+        Gfx_Text(GFX_SCR_W / 2, SB_SUN_Y + 60, "Pulsa GRID (F1) para poner el tuyo", &Gfx_Font12,
+                 t->text_dim, t->panel_alt, GFX_ALIGN_CENTER);
+        return;
+    }
 
     char coord[48];
     unsigned lat10 = (unsigned)(fabsf(sb_st.solar.lat_deg) * 10.0f + 0.5f);

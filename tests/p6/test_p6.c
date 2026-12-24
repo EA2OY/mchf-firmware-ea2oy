@@ -13,6 +13,7 @@
 #include "ftx_cty.h"
 #include "ftx_geo.h"
 #include "ftx_qso.h"
+#include "station_id.h"
 #include "screen_ftx.h"
 
 enum {
@@ -499,6 +500,70 @@ static void populate_sample_decodes(MockRadio* mr, bool include_callers)
     }
 }
 
+static int s_need_call;
+static void on_ui_need_call(void) { s_need_call++; }
+
+/* Factory state: no callsign. Nothing may be queued by any path; the UI must ask for it. */
+static void test_no_callsign_never_transmits(void)
+{
+    MockRadio mr;
+    memset(&mr, 0, sizeof mr);
+    mr.now_ms = 800000000000ULL;
+    mr.time_src = (uint8_t)TSRC_FT8;
+
+    ftx_qso_cfg_t cfg = make_cfg(FTX_AUTO_FULL);
+    cfg.my_call[0] = '\0';
+    cfg.my_grid[0] = '\0';
+    ftx_qso_hooks_t hk = make_mock_hooks(&mr);
+    FtxScreenCallbacks cbs;
+    memset(&cbs, 0, sizeof cbs);
+    cbs.on_need_call = on_ui_need_call;
+    ScreenFtx_Init(&cfg, &hk);
+    ScreenFtx_SetCallbacks(&cbs);
+    Gfx_SetTheme(GFX_THEME_DARK);
+    Screen_Switch(&FtxScreen);
+
+    s_need_call = 0;
+    CHECK(Screen_OnTouch(30, 230, false));                 /* CQ */
+    CHECK(s_need_call == 1 && ScreenFtx_Qso()->state == FTX_QSO_IDLE);
+
+    ftx_decode_t d[2] = {
+        { .slot_utc_s = 0u, .snr = -5, .freq_hz = 1500u, .text = "CQ EA3XYZ JN11" },
+        { .slot_utc_s = 0u, .snr = -7, .freq_hz = 1700u, .text = "K1ABC DL1ABC -05" } };
+    ScreenFtx_FeedDecodes(0u, d, 2);
+    CHECK(!FtxQso_ReplyTo(ScreenFtx_Qso(), &d[0]));
+    FtxQso_StartCq(ScreenFtx_Qso());
+    Screen_Update();
+    save_ppm("p6_ft8_no_call");
+    CHECK(mr.last_tx_msg[0] == '\0' && !ScreenFtx_Qso()->tx_armed);
+
+    /* Callsign set, still no locator: a CQ without grid is a valid message */
+    snprintf(ScreenFtx_Qso()->cfg.my_call, sizeof ScreenFtx_Qso()->cfg.my_call, "DL1ABC");
+    CHECK(Screen_OnTouch(30, 230, false));
+    CHECK(s_need_call == 1 && strcmp(mr.last_tx_msg, "CQ DL1ABC") == 0);
+}
+
+static void test_station_id(void)
+{
+    CHECK(Station_CallValid("EA2OY") && Station_CallValid("K1A") && Station_CallValid("EA8/DL1ABC") && Station_CallValid("EA2OY/P"));
+    CHECK(!Station_CallValid("") && !Station_CallValid(NULL) && !Station_CallValid("EA") && !Station_CallValid("ABCDE"));
+    CHECK(!Station_CallValid("12345") && !Station_CallValid("EA 2OY") && !Station_CallValid("/EA2OY") && !Station_CallValid("EA2OY/"));
+    CHECK(!Station_CallValid("ea2oy") && !Station_CallValid("EA2OYABCDEF"));
+    CHECK(Station_GridValid("IN83") && Station_GridValid("IN83lh") && Station_GridValid("JO31AA"));
+    CHECK(!Station_GridValid("") && !Station_GridValid(NULL) && !Station_GridValid("IN8") && !Station_GridValid("IN83l"));
+    CHECK(!Station_GridValid("SN83") && !Station_GridValid("IN83yz") && !Station_GridValid("IN83lhx"));
+
+    char a[12] = "K1ABC  ";
+    Station_TrimField(a, 10);
+    CHECK(strcmp(a, "K1ABC") == 0);
+    char b[12] = { 'K', '1', 0, 'A', ' ', 0 };             /* a box left empty in the middle is not a short callsign */
+    Station_TrimField(b, 10);
+    CHECK(strcmp(b, "K1 A") == 0 && !Station_CallValid(b));
+    char c[12] = "          ";
+    Station_TrimField(c, 10);
+    CHECK(c[0] == '\0');
+}
+
 static void test_screen_ftx_and_render(void)
 {
     MockRadio mr;
@@ -643,6 +708,8 @@ int main(int argc, char** argv)
     test_qso_manual_flow();
     test_qso_semi_and_auto();
     test_qso_time_guard_and_tx_retry();
+    test_station_id();
+    test_no_callsign_never_transmits();
     test_screen_ftx_and_render();
 
     printf(fails ? "%d FAILED\n" : "ALL PASSED\n", fails);

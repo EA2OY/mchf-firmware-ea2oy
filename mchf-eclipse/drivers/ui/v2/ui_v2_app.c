@@ -43,19 +43,19 @@
 #include "log_fs.h"
 #include "log_usb.h"
 #include "log_storage.h"
+#include "station_id.h"
 
 #include "../../../hardware/uhsdr_keypad.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#define EA2OY_DEFAULT_CALL "EA2OY"
-#define EA2OY_DEFAULT_GRID "IN83lh"
 #define EA2OY_CFG_EEPROM_ADDR 0x1880u
 
 static bool s_uiv2_active;
-static char s_my_call[12] = EA2OY_DEFAULT_CALL;
-static char s_my_grid[8]  = EA2OY_DEFAULT_GRID;
+/* Empty from the factory: each operator sets their own, and FT8/WSPR/beacon do not transmit until then. */
+static char s_my_call[12];
+static char s_my_grid[8];
 static bool s_station_dirty;
 
 /* Pending mode launch after TimesyncWizard completes */
@@ -315,6 +315,7 @@ static uint16_t ftx_keep_off_ibp(uint16_t hz)
 static bool ftx_hook_queue_tx(const char* msg, uint16_t hz, uint8_t parity, void* ctx)
 {
     (void)ctx;
+    if (!Station_CallValid(s_my_call)) { return false; }   /* never on air without a callsign */
     hz = ftx_keep_off_ibp(hz);
     ScreenFtx_Qso()->cfg.tx_audio_hz = hz;   /* shown on screen and used for the logged frequency */
     return Ftx_QueueTx(msg, hz, parity);
@@ -359,6 +360,11 @@ static void ftx_cb_exit(void)
     s_ftx_last_slot = UINT64_MAX;
     UiV2Radio_RestoreSavedMode();
     UiV2_ReturnToMain();
+}
+
+static void ftx_cb_need_call(void)
+{
+    UiV2_OpenCallGridEditor(false, &FtxScreen);
 }
 
 static void ftx_cb_menu(bool sync_requested)
@@ -442,7 +448,8 @@ static void launch_ftx_now(ftx_proto_t proto)
         .on_tx_freq_changed = NULL,
         .on_mode_changed   = ftx_cb_mode_changed,
         .on_hw_key         = NULL,
-        .on_hw_enc         = NULL
+        .on_hw_enc         = NULL,
+        .on_need_call      = ftx_cb_need_call
     };
     ScreenFtx_SetCallbacks(&ftx_cb);
     ScreenFtx_Qso()->cfg.cq_parity = ScreenFtx_State()->tx_parity;
@@ -873,6 +880,7 @@ static struct {
     bool      hopping;      /* WSPR: a different band in each slot */
     bool      tx_seen;      /* the radio did go to TX in this WSPR transmission */
     uint32_t  tx_start_ms;
+    const char* note;       /* why TX was refused; NULL = usual help line */
     WsprSched sched;
 } s_wb = {
     .band_idx = 4u, /* 20m */
@@ -889,6 +897,7 @@ static void wb_tune_band(uint8_t idx)
 
 static void wb_stop_all(void)
 {
+    s_wb.note = NULL;
     Wspr_SchedEnable(&s_wb.sched, false);
     Wspr_TxAbort();
     Beacon_Stop();
@@ -954,7 +963,7 @@ static void wb_draw_full(void)
     Gfx_Text(16, 34, line, &Gfx_Font16, t->accent, t->panel, GFX_ALIGN_LEFT);
 
     snprintf(line, sizeof(line), "Indicativo: %s   Grid: %.4s   %d dBm",
-             s_my_call, s_my_grid, (int)Wspr_SnapDbm(s_wb.dbm));
+             s_my_call[0] ? s_my_call : "--", s_my_grid[0] ? s_my_grid : "--", (int)Wspr_SnapDbm(s_wb.dbm));
     Gfx_Text(16, 62, line, &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
 
     static const char* const bcn_names[3] = { "CW 12 WPM", "QRSS3 (3s)", "FSKCW (5 Hz)" };
@@ -977,8 +986,8 @@ static void wb_draw_full(void)
     Gfx_Text(16, 164, line, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
 
     Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
-    Gfx_Text(6, 203, "ENC2: Banda  ENC3: Baliza  F1 larga: 9 bandas",
-             &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+    Gfx_Text(6, 203, s_wb.note ? s_wb.note : "ENC2: Banda  ENC3: Baliza  F1 larga: 9 bandas",
+             &Gfx_Font10, s_wb.note ? t->warn : t->text_dim, t->bg, GFX_ALIGN_LEFT);
 
     const char* sk[WIDGET_SOFTKEY_COUNT] = { "WSPR", "BALIZA", "BANDA+", "PARAR", "SALIR" };
     uint8_t mask = (s_wb.wspr_armed ? 1u : 0u) | (s_wb.beacon_on ? 2u : 0u);
@@ -1068,6 +1077,24 @@ static void wb_update(void)
     }
 }
 
+/* Station data needed to transmit. Missing: opens its editor, which comes back to this screen and band. */
+static bool wb_station_ready(bool wspr)
+{
+    const bool no_call = !Station_CallValid(s_my_call);
+    if (no_call || (wspr && !Station_GridValid(s_my_grid))) {
+        s_wb_return_band = (int8_t)s_wb.band_idx;
+        UiV2_OpenCallGridEditor(!no_call, &WsprBeacon_Screen);
+        return false;
+    }
+    uint8_t syms[WSPR_SYMBOL_COUNT];
+    if (wspr && !Wspr_Encode(s_my_call, s_my_grid, s_wb.dbm, syms)) {
+        s_wb.note  = "Este indicativo no cabe en WSPR (sin /, max. 6)";
+        s_wb.dirty = true;
+        return false;
+    }
+    return true;
+}
+
 static bool wb_on_key(uint8_t key, bool hold)
 {
     switch (key) {
@@ -1076,6 +1103,7 @@ static bool wb_on_key(uint8_t key, bool hold)
             wb_stop_all();
             return true;
         }
+        if (!wb_station_ready(true)) { return true; }
         if (!Timesync_IsSynced()) {   /* a WSPR signal out of its even minute cannot be decoded */
             s_wb_return_band = (int8_t)s_wb.band_idx;
             sync_then_open(PEND_WSPR);
@@ -1097,11 +1125,12 @@ static bool wb_on_key(uint8_t key, bool hold)
             wb_stop_all();
         } else {
             wb_stop_all();
+            if (!wb_station_ready(false)) { return true; }
             if (UiV2Radio_IsTxAllowed(k_wspr_freqs[s_wb.band_idx])) {
                 UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_BEACON, k_wspr_freqs[s_wb.band_idx]);
                 BeaconCfg cfg;
                 Beacon_InitDefaults(&cfg);
-                snprintf(cfg.text, sizeof(cfg.text), "VVV DE %s %s", s_my_call, s_my_grid);
+                snprintf(cfg.text, sizeof(cfg.text), "VVV DE %s%s%s", s_my_call, s_my_grid[0] ? " " : "", s_my_grid);
                 cfg.mode = (BeaconMode)(s_wb.beacon_mode % 3u);
                 cfg.qrss_dot_ms = 3000u;
                 s_wb.beacon_on = Beacon_Start(&cfg);
@@ -1663,6 +1692,7 @@ static struct {
     bool          edit_grid;
     uint8_t       cursor;
     char          buf[12];
+    bool          invalid;    /* GUARDAR refused: explain the format */
     const Screen* return_to;
 } s_cgedit;
 
@@ -1680,6 +1710,7 @@ static char cg_step_char(bool is_grid, uint8_t pos, char cur, int delta)
     for (int i = 0; i < len; i++) {
         if (alpha[i] == cur) { idx = i; break; }
     }
+    if (cur == '\0' && delta > 0) { idx = -1; }   /* empty box: the first step gives the first character */
     idx = (idx + delta) % len;
     if (idx < 0) { idx += len; }
     return alpha[idx];
@@ -1714,8 +1745,19 @@ static void cg_draw_full(void)
 
     Gfx_Text(160, 134, "ENC2: Mover cursor   ENC3: Cambiar caracter",
              &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_CENTER);
+    if (s_cgedit.invalid) {
+        Gfx_Text(160, 154, s_cgedit.edit_grid ? "No valido: 4 o 6 caracteres (IN83 o IN83lh)"
+                                              : "No valido: letras, numeros y /, sin huecos",
+                 &Gfx_Font10, t->warn, t->panel, GFX_ALIGN_CENTER);
+    } else if (!s_cgedit.edit_grid && s_my_call[0] == '\0') {
+        Gfx_Text(160, 154, "Hace falta para transmitir FT8, WSPR y baliza",
+                 &Gfx_Font10, t->warn, t->panel, GFX_ALIGN_CENTER);
+    } else if (s_cgedit.edit_grid && s_my_grid[0] == '\0') {
+        Gfx_Text(160, 154, "Hace falta para transmitir WSPR",
+                 &Gfx_Font10, t->warn, t->panel, GFX_ALIGN_CENTER);
+    }
 
-    const char* sk[WIDGET_SOFTKEY_COUNT] = { "GUARDAR", "CAR -", "CAR +", "DEFECTO", "SALIR" };
+    const char* sk[WIDGET_SOFTKEY_COUNT] = { "GUARDAR", "CAR -", "CAR +", "BORRAR", "SALIR" };
     Widget_SoftKeys(sk, 0u, &Gfx_Font10);
     s_cgedit.dirty = false;
 }
@@ -1727,13 +1769,14 @@ static void cg_update(void){ if (s_cgedit.active && s_cgedit.dirty) { cg_draw_fu
 static void cg_finish(bool save)
 {
     if (save) {
-        int max_len = s_cgedit.edit_grid ? 6 : 10;
-        s_cgedit.buf[max_len] = '\0';
-        for (int i = max_len - 1; i >= 0; i--) {
-            if (s_cgedit.buf[i] == ' ' || s_cgedit.buf[i] == '\0') { s_cgedit.buf[i] = '\0'; }
-            else { break; }
-        }
-        if (s_cgedit.buf[0]) {
+        Station_TrimField(s_cgedit.buf, s_cgedit.edit_grid ? 6 : 10);
+        if (s_cgedit.buf[0] == '\0') {
+            UiV2_ResetCallGridDefault(!s_cgedit.edit_grid, s_cgedit.edit_grid);
+        } else if (!(s_cgedit.edit_grid ? Station_GridValid(s_cgedit.buf) : Station_CallValid(s_cgedit.buf))) {
+            s_cgedit.invalid = true;
+            s_cgedit.dirty   = true;
+            return;
+        } else {
             if (s_cgedit.edit_grid) { UiV2_SetCallGrid(NULL, s_cgedit.buf); }
             else                    { UiV2_SetCallGrid(s_cgedit.buf, NULL); }
             UiV2_SaveStationConfig();
@@ -1759,8 +1802,7 @@ static bool cg_on_key(uint8_t key, bool hold)
         s_cgedit.dirty = true;
         return true;
     case BUTTON_F4_PRESSED:
-        snprintf(s_cgedit.buf, sizeof(s_cgedit.buf), "%s",
-                 s_cgedit.edit_grid ? EA2OY_DEFAULT_GRID : EA2OY_DEFAULT_CALL);
+        memset(s_cgedit.buf, 0, sizeof(s_cgedit.buf));
         s_cgedit.cursor = 0u;
         s_cgedit.dirty = true;
         return true;
@@ -1779,11 +1821,7 @@ static void cg_on_enc(uint8_t enc, int delta)
     if (enc == UIV2_ENC2 || enc == UIV2_ENCFREQ) {
         int c = ((int)s_cgedit.cursor + delta) % max_len;
         if (c < 0) { c += max_len; }
-        s_cgedit.cursor = (uint8_t)c;
-        if (s_cgedit.buf[s_cgedit.cursor] == '\0') {
-            s_cgedit.buf[s_cgedit.cursor] = s_cgedit.edit_grid
-                ? cg_step_char(true, s_cgedit.cursor, ' ', 0) : 'A';
-        }
+        s_cgedit.cursor = (uint8_t)c;   /* an empty box stays empty: passing over it must not add a letter */
         s_cgedit.dirty = true;
     } else if (enc == UIV2_ENC3) {
         s_cgedit.buf[s_cgedit.cursor] = cg_step_char(s_cgedit.edit_grid, s_cgedit.cursor,
@@ -3055,6 +3093,7 @@ void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to)
 {
     s_cgedit.edit_grid = edit_grid;
     s_cgedit.cursor    = 0u;
+    s_cgedit.invalid   = false;
     s_cgedit.return_to = return_to ? return_to : &MainScreen;
     memset(s_cgedit.buf, 0, sizeof(s_cgedit.buf));
     snprintf(s_cgedit.buf, sizeof(s_cgedit.buf), "%s", edit_grid ? s_my_grid : s_my_call);
@@ -3067,16 +3106,28 @@ void UiV2_ReturnToMain(void)
     Screen_Switch(s_ftx_open ? &FtxScreen : &MainScreen);
 }
 
+/* FT8 may be open behind the editor: it keeps its own copy, and a queued message carries the old data */
+static void station_changed(void)
+{
+    s_station_dirty = true;
+    Tools_SetLocator(s_my_grid);
+    if (s_ftx_open) {
+        ftx_qso_t* q = ScreenFtx_Qso();
+        FtxQso_Abort(q);
+        snprintf(q->cfg.my_call, sizeof(q->cfg.my_call), "%s", s_my_call);
+        snprintf(q->cfg.my_grid, sizeof(q->cfg.my_grid), "%.4s", s_my_grid);
+    }
+}
+
 void UiV2_SetCallGrid(const char* callsign, const char* grid)
 {
     if (callsign && callsign[0]) {
         snprintf(s_my_call, sizeof(s_my_call), "%s", callsign);
-        s_station_dirty = true;
+        station_changed();
     }
     if (grid && grid[0]) {
         snprintf(s_my_grid, sizeof(s_my_grid), "%s", grid);
-        Tools_SetLocator(s_my_grid);
-        s_station_dirty = true;
+        station_changed();
     }
 }
 
@@ -3086,13 +3137,12 @@ const char* UiV2_GetGrid(void)     { return s_my_grid; }
 void UiV2_ResetCallGridDefault(bool reset_call, bool reset_grid)
 {
     if (reset_call) {
-        snprintf(s_my_call, sizeof(s_my_call), "%s", EA2OY_DEFAULT_CALL);
-        s_station_dirty = true;
+        s_my_call[0] = '\0';
+        station_changed();
     }
     if (reset_grid) {
-        snprintf(s_my_grid, sizeof(s_my_grid), "%s", EA2OY_DEFAULT_GRID);
-        Tools_SetLocator(s_my_grid);
-        s_station_dirty = true;
+        s_my_grid[0] = '\0';
+        station_changed();
     }
     UiV2_SaveStationConfig();
 }
@@ -3113,8 +3163,8 @@ void UiV2_LoadStationConfig(void)
             if (c == cfg.crc16) {
                 cfg.call[sizeof(cfg.call) - 1u] = '\0';
                 cfg.grid[sizeof(cfg.grid) - 1u] = '\0';
-                if (cfg.call[0]) { snprintf(s_my_call, sizeof(s_my_call), "%s", cfg.call); }
-                if (cfg.grid[0]) { snprintf(s_my_grid, sizeof(s_my_grid), "%s", cfg.grid); }
+                if (Station_CallValid(cfg.call)) { snprintf(s_my_call, sizeof(s_my_call), "%s", cfg.call); }
+                if (Station_GridValid(cfg.grid)) { snprintf(s_my_grid, sizeof(s_my_grid), "%s", cfg.grid); }
             }
         }
     }

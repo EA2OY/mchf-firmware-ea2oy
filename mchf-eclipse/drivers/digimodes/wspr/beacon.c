@@ -151,7 +151,6 @@ void Beacon_InitDefaults(BeaconCfg* cfg)
     }
     memset(cfg, 0, sizeof *cfg);
     cfg->mode         = BEACON_MODE_CW;
-    strcpy(cfg->text, "VVV DE EA2OY/B");
     cfg->wpm          = 12u;
     cfg->qrss_dot_ms  = 3000u;
     cfg->fsk_shift_hz = 5.0f;

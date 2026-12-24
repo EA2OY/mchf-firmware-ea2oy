@@ -96,6 +96,7 @@ typedef struct {
     bool            manual_ready;
     bool            cq_only;
     bool            log_blocked;
+    bool            no_call;
     char            tx_msg[FTX_MSG_LEN];
 } txbar_snap_t;
 
@@ -255,6 +256,7 @@ static txbar_snap_t make_txbar_snap(void)
     s.manual_ready = qso.manual_ready;
     s.cq_only = qso.cfg.cq_only;
     s.log_blocked = qso.last_log_blocked_time;
+    s.no_call = (qso.cfg.my_call[0] == '\0');
     snprintf(s.tx_msg, sizeof(s.tx_msg), "%s", qso.tx_msg);
     return s;
 }
@@ -489,13 +491,16 @@ static void draw_tx_bar(const txbar_snap_t* s)
     char msg_line[48];
     if (s->tx_msg[0]) {
         snprintf(msg_line, sizeof(msg_line), "TX > %s", s->tx_msg);
+    } else if (s->no_call) {
+        snprintf(msg_line, sizeof(msg_line), "SIN INDICATIVO: pulsa CQ para ponerlo");
     } else {
         snprintf(msg_line, sizeof(msg_line), "TX > (sin mensaje)");
     }
     char hz_buf[12];
     snprintf(hz_buf, sizeof(hz_buf), "%uHz", (unsigned)s->tx_audio_hz);
 
-    uint16_t msg_col = s->tx_active ? t->tx
+    uint16_t msg_col = (s->no_call && !s->tx_msg[0]) ? t->warn
+                       : s->tx_active ? t->tx
                        : (s->tx_armed ? t->text : t->text_dim);
     Gfx_TextFixedField(4, Y_TXBAR + 1, 252, msg_line, &Gfx_Font10, msg_col, t->panel, GFX_ALIGN_LEFT);
     Gfx_TextFixedField(258, Y_TXBAR + 1, 58, hz_buf, &Gfx_Font10, t->accent, t->panel, GFX_ALIGN_RIGHT);
@@ -556,6 +561,18 @@ static void draw_softkeys(uint8_t mask)
 
 /* ---------------------------------------------------------------- actions */
 
+/* Nothing can be sent without a callsign: ask for it instead of ignoring the key */
+static bool call_missing(void)
+{
+    if (qso.cfg.my_call[0] != '\0') {
+        return false;
+    }
+    if (callbacks.on_need_call) {
+        callbacks.on_need_call();
+    }
+    return true;
+}
+
 static void trigger_softkey(int idx, bool hold)
 {
     switch (idx) {
@@ -567,7 +584,7 @@ static void trigger_softkey(int idx, bool hold)
         } else {
             if (qso.state == FTX_QSO_CQ) {
                 FtxQso_Abort(&qso);
-            } else {
+            } else if (!call_missing()) {
                 FtxQso_StartCq(&qso);
             }
         }
@@ -576,7 +593,7 @@ static void trigger_softkey(int idx, bool hold)
     case 1: /* F2: RESPON. */
         if (qso.manual_ready) {
             (void)FtxQso_SendNext(&qso);
-        } else if (list_selected >= 0 && list_selected < vis_count) {
+        } else if (list_selected >= 0 && list_selected < vis_count && !call_missing()) {
             int raw_i = vis_idx[list_selected];
             (void)FtxQso_ReplyTo(&qso, &all_decs[raw_i].raw);
         }
@@ -657,7 +674,7 @@ static bool ftx_on_touch(int x, int y, bool hold)
         if (idx >= 0 && idx < vis_count) {
             bool was_selected = (idx == list_selected);
             list_selected = idx;
-            if (was_selected || hold) {
+            if ((was_selected || hold) && !call_missing()) {
                 int raw_i = vis_idx[idx];
                 (void)FtxQso_ReplyTo(&qso, &all_decs[raw_i].raw);
             }

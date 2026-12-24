@@ -507,8 +507,18 @@ static void test_screens_and_renders(void)
     Tools_PropScanPause();
 
     /* ---- 3. Sun & Battery ---- */
+    uint8_t sym_empty[WSPR_SYMBOL_COUNT];
     ToolsSunBatCallbacks sbcb = { NULL, sim_on_exit };
     Tools_SunBatSetCallbacks(&sbcb);
+    Tools_SetUtcMs(make_utc_ms(2026, 12, 14, 16, 36, 0));
+    CHECK(Tools_SunBatState()->locator[0] == '\0');        /* no locator from the factory */
+    Screen_Switch(&SunBatteryScreen);
+    Screen_Update();
+    save_ppm("sun_no_locator");
+    Tools_SetLocator("IN83lh");
+    Tools_SetLocator("");
+    CHECK(Tools_SunBatState()->locator[0] == '\0');        /* and it can be cleared */
+    CHECK(!Wspr_Encode("EA2OY", "", 23, sym_empty) && !Wspr_Encode("", "IN83", 23, sym_empty));
     Tools_SetLocator("IN83lh");
     Tools_SetUtcMs(make_utc_ms(2026, 12, 14, 16, 36, 0)); /* gray-line in Bilbao */
     Tools_BatterySetAlarmMv(11000u);

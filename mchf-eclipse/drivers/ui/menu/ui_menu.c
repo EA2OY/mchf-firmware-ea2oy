@@ -4427,7 +4427,7 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             {
                 UiV2_OpenCallGridEditor(0, &MenuV2_Screen);
             }
-            snprintf(options, 32, "%s", UiV2_GetCallsign());
+            snprintf(options, 32, "%s", UiV2_GetCallsign()[0] ? UiV2_GetCallsign() : "(sin poner)");
             break;
 
         case MENU_EA2OY_GRID:
@@ -4440,7 +4440,7 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             {
                 UiV2_OpenCallGridEditor(1, &MenuV2_Screen);
             }
-            snprintf(options, 32, "%s", UiV2_GetGrid());
+            snprintf(options, 32, "%s", UiV2_GetGrid()[0] ? UiV2_GetGrid() : "(sin poner)");
             break;
 
         case MENU_EA2OY_KEY_JACK:
