@@ -1,12 +1,12 @@
 <div align="center">
 
-<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
+<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
 
 # FÉNIX · firmware para la M0NKA mcHF
 
 **FT8, SSTV, WSPR y una pantalla estilo Icom en tu mcHF. Sin ordenador y sin cambiar una sola pieza.**
 
-[![Descargar la Beta 2.7.11](https://img.shields.io/badge/Beta%202.7.11-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11)
+[![Descargar la Beta 2.7.12](https://img.shields.io/badge/Beta%202.7.12-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12)
 [![Manual de usuario](https://img.shields.io/badge/Manual-PDF-12b8d0?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/MANUAL-USUARIO.pdf)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Invítame%20a%20un%20café-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/ea2oy)
 
@@ -21,7 +21,7 @@
 </div>
 
 > [!WARNING]
-> **Es una beta.** La 2.7.11 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
+> **Es una beta.** La 2.7.12 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
 > Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose): es la mejor ayuda que puedes dar.
 
 La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y que muchos nos montamos en casa. **FÉNIX** le da una segunda vida: toma [UHSDR](https://github.com/df8oe/UHSDR), le pone una interfaz nueva y mete dentro los modos digitales que antes pedían un portátil al lado. Tu menú, tu configuración y tu calibración de UHSDR se conservan.
@@ -135,7 +135,13 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 </details>
 
-## 🆕 Lo nuevo de la 2.7.11
+## 🆕 Lo nuevo de la 2.7.12
+
+- **Pon tu indicativo.** FÉNIX ya no trae ninguno de fábrica: recibes sin él, pero FT8/FT4/FT2, WSPR y la baliza no transmiten hasta que lo pongas. Al pulsar CQ, WSPR o BALIZA se abre el editor.
+- **¿Vienes de una versión anterior?** Mira qué hay en **EA2OY Settings → Indicativo**. Lo guardado se conserva, y **si pone EA2OY y no eres tú, cámbialo**.
+- **El editor** comprueba el formato, y el cambio vale al momento aunque tengas FT8 abierto.
+
+### Y de la 2.7.11
 
 Una revisión a fondo: se ha comparado cada función documentada con lo que hace el código.
 
@@ -171,6 +177,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 - **2.7.9**: release de correcciones — auditoría del código compartido con UHSDR 2.12.2; 6 bugs arreglados (ciclo de bandas BAND± en orden de frecuencia + límite HF+CB, TX de SSTV que se caía a los ~30 ms, clamp de potencia CB en split, factor de potencia PA rancio al cruzar banda en la UI v2, volcado de HardFault, anchura del waterfall).
 - **2.7.10**: BAND± recorre una lista fija de bandas (160 a 10 m + CB).
 - **2.7.11**: revisión general — tamaño de `bool` distinto entre el núcleo y 11 ficheros, turnos de FT4/FT2, VIS estándar en SSTV, baliza CW/QRSS, salto de bandas WSPR (F1 largo) y comprobación de hora, sin cambio de banda en TX, frecuencias FT2/SSTV/NAVTEX, y FT8 sigue activo tras su menú rápido.
+- **2.7.12**: indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza.
 
 </details>
 
@@ -178,14 +185,14 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 
 Hecho para la **mcHF v0.6** (STM32F407). En otras versiones de la radio no está probado.
 
-1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.11/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
+1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.12/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
 2. Con la radio **apagada**, pon el pendrive en el USB Host.
 3. Mantén **BAND−** y pulsa **POWER**. El bootloader graba el firmware.
 4. El primer arranque se queda 10 segundos en «Firmware change detected». Es normal; un toque lo salta.
 
 **¿Quieres volver atrás?** El bootloader guarda tu firmware anterior en el pendrive como `fw-mchf.old`. En la release también hay un `.dfu`, por si prefieres grabarlo por DFU.
 
-<sub>MD5 de <code>fw-mchf.bin</code>: <code>a67dffb5163555ea7b7f75f77019cca5</code></sub>
+<sub>MD5 de <code>fw-mchf.bin</code>: <code>f937ff30755140a68a200e7ab4b2911a</code></sub>
 
 ## ⌨️ Teclas en un minuto
 
@@ -237,9 +244,9 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 **FÉNIX is custom firmware for the M0NKA mcHF v0.6: FT8, SSTV, WSPR and an Icom-style screen, with no computer and no hardware changes.** It builds on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR) and keeps its menu, configuration and calibration.
 
 > [!WARNING]
-> **This is a beta.** 2.7.11 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+> **This is a beta.** 2.7.12 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
-**[⬇️ Download Beta 2.7.11](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
+**[⬇️ Download Beta 2.7.12](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
 
 <table>
 <tr>
@@ -264,10 +271,12 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 **Install**
 
-1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.11/fw-mchf.bin)** to the root of a FAT32 USB stick.
+1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.12/fw-mchf.bin)** to the root of a FAT32 USB stick.
 2. With the radio **off**, plug the stick into the USB Host port.
 3. Hold **BAND−** and press **POWER**.
 4. The first boot waits 10 seconds on "Firmware change detected". That is normal; tap to skip.
+
+**Set your callsign:** hold **F1** → **EA2OY Settings** → **Indicativo**. FT8/FT4/FT2, WSPR and the beacon will not transmit without it. If you are updating, check it: a saved **EA2OY** is kept, so change it unless that is you.
 
 To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 
@@ -348,6 +357,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **2.7.9**: bug-fix release — audit of the code shared with UHSDR 2.12.2; 6 bugs fixed (BAND± band cycling in frequency order + HF+CB limit, SSTV TX dropping ~30 ms, CB power clamp in split, stale PA power factor on v2 band changes, HardFault dump, waterfall width).
 - **2.7.10**: BAND± walks a fixed band list (160 to 10 m + CB).
 - **2.7.11**: general review — `bool` size mismatch between the core and 11 files, FT4/FT2 slot parity, standard SSTV VIS, CW/QRSS beacon, WSPR band hopping (F1 long) and time check, no band change during TX, FT2/SSTV/NAVTEX frequencies, FT8 kept behind its quick menu.
+- **2.7.12**: callsign and locator are empty by default; no FT8/FT4/FT2, WSPR or beacon TX until the callsign is set.
 
 </details>
 

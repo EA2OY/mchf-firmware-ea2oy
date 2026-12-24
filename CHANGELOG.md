@@ -11,7 +11,7 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
-## [Beta 2.7.12] — sin publicar / unreleased · commit `08c83bff`
+## [Beta 2.7.12] — 2026-12-24 · commit `08c83bff`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
 
@@ -129,4 +129,5 @@ Resumen (el detalle por versión está en `FENIX.md`): / Summary (per-version de
 [Beta 2.7.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8
 [Beta 2.7.9]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.09
 [Beta 2.7.10]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.10
+[Beta 2.7.12]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12
 [Beta 2.7.11]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11

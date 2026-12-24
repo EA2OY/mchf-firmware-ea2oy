@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Versión de FÉNIX y radio / Version and radio
-      placeholder: Beta 2.7.11, mcHF v0.6
+      placeholder: Beta 2.7.12, mcHF v0.6
     validations:
       required: true
   - type: textarea

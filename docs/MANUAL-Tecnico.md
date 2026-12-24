@@ -4,11 +4,11 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D37 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D38 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** **Beta 2.7.11** (`987b7a14`, rama `ea2oy`): revisión general, ver
+**Estado:** **Beta 2.7.12** (`08c83bff`, rama `ea2oy`): indicativo y locator vacíos de fábrica (D38). Revisión general de la 2.7.11:
 [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
@@ -283,8 +283,8 @@ sh tools/build-arm.sh [-j N] [clean]
 - RAM real tras cualquier cambio: `arm-none-eabi-size build-f4/fw-mchf.elf` +
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
-- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.7.11
-  = `a67dffb5163555ea7b7f75f77019cca5`).
+- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.7.12
+  = `f937ff30755140a68a200e7ab4b2911a`).
 
 ---
 
@@ -301,7 +301,7 @@ sh tools/build-arm.sh [-j N] [clean]
   assets `fw-mchf.bin` (+docs); **verificar MD5 antes de subir**; no enlazar tags
   inexistentes; token vía git-credential-manager (nunca en el repo). Procedimiento:
   skill `mchf-fenix-release` / neurona 17_build_release. Releases publicados: de la 2.7.4
-  a la 2.7.11.
+  a la 2.7.12.
 
 ---
 
@@ -353,7 +353,7 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 
 ---
 
-## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D37)
+## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D38)
 
 Registro autoritativo: **`FENIX.md` §2** (tabla completa #/decisión/por qué/alternativas).
 Las más relevantes para entender el firmware actual:
@@ -436,7 +436,7 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 - **Sin probar en la radio todo lo posterior a la Beta 2:** geometría del espectro,
   touch-tune, banda del filtro, centrado, pico central, splash, 96 kHz, FT2, SSTV TX, CB,
-  G1–G4, warn-only y toda la 2.7.11. En 96 kHz comprobar: carga CPU y margen heap/pila; dBm sin antena
+  G1–G4, warn-only y toda la 2.7.11 y la 2.7.12. En 96 kHz comprobar: carga CPU y margen heap/pila; dBm sin antena
   (bins de 375 Hz); bordes del espectro; **TX en dummy load** buscando imágenes a
   36–48 kHz. En FT2: timing del slot 3,75 s en el F407 real; en SSTV TX: tasa en
   tiempo real + RAM (~6,5 kB .bss) al enlazar.
@@ -464,7 +464,7 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 | Documento | Para qué |
 |---|---|
-| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D37 §2, limitaciones §3, mapa EEPROM §4 |
+| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D38 §2, limitaciones §3, mapa EEPROM §4 |
 | [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md) | Manual del operador (campo) |
 | [`FENIX-DEBUG.md`](FENIX-DEBUG.md) | Protocolo y catálogo completo del modo debug USB |
 | [`KEYMAP_BETA2.md`](../mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |

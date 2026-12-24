@@ -6,8 +6,8 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.7.11** (`987b7a14`, rama `ea2oy`). Es una revisión general
-del firmware; la lista de fallos corregidos está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
+**Estado del firmware:** **Beta 2.7.12** (`08c83bff`, rama `ea2oy`): indicativo y locator vacíos
+de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
 
 ---
@@ -582,7 +582,7 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
    un toque.
 8. **Guardar configuración** tras cada cambio importante (toque largo en el reloj).
 9. **NAVTEX 4209,5 kHz** (dial 4207,8): cobertura sin verificar en radio; trátalo como experimental.
-10. **Todo lo posterior a la Beta 2.7.7** (FT2, SSTV TX, CB, G1–G4, warn-only y la 2.7.11) está
+10. **Todo lo posterior a la Beta 2.7.7** (FT2, SSTV TX, CB, G1–G4, warn-only, la 2.7.11 y la 2.7.12) está
     verificado en PC pero **pendiente de prueba en air**: sé conservador la primera vez.
 
 ---
