@@ -16,11 +16,16 @@
 #include "menu_v2.h"
 #include "screen_ftx.h"
 #include "screen_jtty.h"
+#include "screen_contest.h"
+#include "screen_voice.h"
+#include "sstv_tx_screen.h"
 #include "station_id.h"
 #include "text_edit.h"
 #include "text_tx.h"
+#include "tools_screens.h"
 #include "ui_v2_app.h"
 #include "ui_v2_radio.h"
+#include "uhsdr_digi_buffer.h"
 #include "uhsdr_keypad.h"
 #include "voice_tx.h"
 #include <string.h>
@@ -102,6 +107,26 @@ static void main_text(const usbkbd_key_t* k)
     s_line[n + 1u] = '\0';
 }
 
+/* These screens key the radio themselves and their key SALIR ends it in the right order */
+static bool keys_itself(const Screen* cs)
+{
+    return cs == &FtxScreen || cs == &Jtty_Screen || cs == &Contest_Screen || cs == &Voice_Screen || cs == &SstvTx_Screen
+        || cs == &WsprBeacon_Screen || cs == &SwrAnalyzerScreen || cs == &PropScannerScreen;
+}
+
+/* Esc. False if nothing was being sent, or if the screen has to end it with its own key */
+static bool stop_tx(const Screen* cs)
+{
+    if (VoiceTx_Busy()) { VoiceTx_Stop(); return true; }
+    if (keys_itself(cs)) { return false; }
+    if (UiV2_StopOwnTx()) { return true; }
+    if (ts.tune) { UiV2Radio_ToggleTune(); return true; }
+    if (!UiV2Radio_IsTx()) { return false; }
+    DigiModes_TxBufferReset();                /* takes away the mark that ends the text too: the stop has to be explicit */
+    UiV2Radio_TxStop();
+    return true;
+}
+
 void UiV2Kbd_OnKey(const usbkbd_key_t* k)
 {
     static const uint8_t fkeys[5] = { BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED };
@@ -117,11 +142,11 @@ void UiV2Kbd_OnKey(const usbkbd_key_t* k)
     }
     if (k->usage == UK_ESC) {
         if (k->repeat) { return; }
+        if (stop_tx(cs)) { return; }
         if (UiV2_OnUsbKeyEditor(k) || TextEdit_OnUsbKey(k)) { return; }
-        if (!on_main && JttyScreen_OnUsbKey(k->usage, '\0')) { return; }
-        if (UiV2_StopTx()) { return; }
-        if (s_line[0]) { s_line[0] = '\0'; }
-        else if (!on_main) { UiDriver_InjectKey(BUTTON_F5_PRESSED, 0u); }
+        if (cs == &Jtty_Screen && JttyScreen_OnUsbKey(k->usage, '\0')) { return; }
+        if (on_main) { s_line[0] = '\0'; }
+        else { UiDriver_InjectKey(BUTTON_F5_PRESSED, 0u); }
         return;
     }
     if (k->usage >= UK_F1 && k->usage <= UK_F5) {

@@ -30,6 +30,8 @@
 #include "screen_ftx.h"
 #include "ui_v2_kbd.h"
 #include "text_tx.h"
+#include "tools_screens.h"
+#include "sstv_tx_screen.h"
 #include "audio_driver.h"
 #include "codec.h"
 #include "log_fs.h"
@@ -98,7 +100,11 @@ static char toast[60];
 void     UiV2_Toast(const char* t) { snprintf(toast, sizeof toast, "%s", t); }
 bool     UiV2_IsActive(void) { return true; }
 bool     UiV2_OnMainScreen(void) { return Screen_Current() == &Main; }
-bool     UiV2_StopTx(void) { if (VoiceTx_Busy()) { VoiceTx_Stop(); return true; } if (on_air && Screen_Current() == &Main) { DigiModes_TxBufferReset(); on_air = 0; return true; } return false; }
+static bool own_tx; static int n_tune;
+bool     UiV2_StopOwnTx(void) { const bool r = own_tx; if (r) { own_tx = false; on_air = 0; } return r; }
+void     UiV2Radio_ToggleTune(void) { n_tune++; ts.tune = !ts.tune; on_air = ts.tune; }
+static const Screen Menu = { .name = "menu" };
+const Screen SwrAnalyzerScreen = { .name = "roe" }, PropScannerScreen = { .name = "prop" }, WsprBeacon_Screen = { .name = "wspr" }, SstvTx_Screen = { .name = "sstv tx" };
 bool     UiV2_OnUsbKeyEditor(const usbkbd_key_t* k) { (void)k; return false; }
 const Screen FtxScreen = { .name = "ftx" };
 static int inj_key, inj_hold, n_inj;
@@ -556,7 +562,30 @@ static void test_kbd(void)
     (void)Screen_OnKey(BUTTON_F4_PRESSED, true); utype("123456789"); ukey(UK_BACKSPACE, 0, 0); ukey(UK_BACKSPACE, 0, 0); ukey(UK_ENTER, 0, 0); CHECK(!strcmp(Contest_Get()->text, "123456"));
     /* JTTY takes it all, but a key held down neither sends nor presses F1 twice */
     Screen_Switch(&Jtty_Screen); tick(2); txa = false; a = n_tx_on; utype("hi"); ukey(UK_ENTER, 0, 4); CHECK(!on_air && n_tx_on == a); ukey(UK_ENTER, 0, 0); CHECK(on_air && !strcmp(sent, "HI"));
-    ukey(UK_ESC, 0, 0); tick(3); CHECK(!on_air && Screen_Current() == &Jtty_Screen); n = n_inj; ukey(UK_ESC, 0, 0); (void)n; Screen_Switch(&Main); on_air = 0;
+    n = n_inj; ukey(UK_ESC, 0, 0); tick(3); CHECK(!on_air && Screen_Current() == &Jtty_Screen && n_inj == n); utype("x"); ukey(UK_ESC, 0, 0); CHECK(n_inj == n);
+    ukey(UK_ESC, 0, 0); CHECK(n_inj == n + 1 && inj_key == BUTTON_F5_PRESSED); Screen_Switch(&Main); on_air = 0;
+
+    /* Esc never leaves the radio on air: RTTY, PSK and CW text with a menu open, tuning, T1 and FT8 under a menu */
+    static const int md[3][2] = { { DEMOD_DIGI, UIV2_DIGI_RTTY }, { DEMOD_DIGI, UIV2_DIGI_BPSK }, { DEMOD_CW, 0 } };
+    for (int i = 0; i < 3; i++) for (int m = 0; m < 2; m++) {
+        ts.dmod_mode = (uint8_t)md[i][0]; ts.digital_mode = (uint8_t)md[i][1]; Screen_Switch(&Main);
+        utype("cq"); ukey(UK_ENTER, 0, 0); CHECK(on_air); utype("left"); if (m) { Screen_Switch(&Menu); }
+        n = n_inj; int off = n_tx_off; ukey(UK_ESC, 0, 0); CHECK(!on_air && n_tx_off == off + 1 && !digi[0] && n_inj == n && Screen_Current() == (m ? &Menu : &Main));
+        ukey(UK_ESC, 0, 0); CHECK(n_inj == n + m && (m || !UiV2Kbd_Line()));
+    }
+    Screen_Switch(&Menu); ts.tune = true; on_air = 1; ukey(UK_ESC, 0, 0); CHECK(!ts.tune && !on_air && n_tune == 1);
+    own_tx = true; on_air = 1; ukey(UK_ESC, 0, 0); CHECK(!own_tx && !on_air && n_tune == 1);
+    /* the screens that key the radio get their own key SALIR and nothing else, also with a line left on the main screen */
+    const Screen* const self[] = { &SwrAnalyzerScreen, &PropScannerScreen, &WsprBeacon_Screen, &SstvTx_Screen, &FtxScreen, &Contest_Screen };
+    ts.dmod_mode = DEMOD_CW;
+    for (int i = 0; i < 6; i++) {
+        Screen_Switch(&Main); on_air = 0; ts.tune = false; utype("left"); CHECK(UiV2Kbd_Line());
+        Screen_Switch(self[i]); on_air = 1; ts.tune = i == 0; n = n_inj; ukey(UK_ESC, 0, 0);
+        CHECK(n_inj == n + 1 && inj_key == BUTTON_F5_PRESSED && !inj_hold && n_tune == 1 && ts.tune == (i == 0));
+        if (self[i] == &Contest_Screen) { (void)Screen_OnKey(BUTTON_F5_PRESSED, false); CHECK(!on_air && Screen_Current() == &Contest_Screen); }
+        ts.tune = false; on_air = 0;
+    }
+    Screen_Switch(&Main); ukey(UK_ESC, 0, 0); on_air = 0;
 }
 
 int main(int argc, char** argv)

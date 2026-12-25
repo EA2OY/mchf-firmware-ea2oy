@@ -13,7 +13,7 @@ static struct {
     usbkbd_key_t q[QUEUE];
     uint8_t      wr, rd;
     usbkbd_key_t held;           /* last key pressed; usage 0 = none */
-    uint32_t     next_ms;
+    uint32_t next_ms, tick_ms;
 } K;
 
 void UsbKbd_SetLayout(uint8_t layout) { K.layout = layout; }
@@ -84,6 +84,7 @@ void UsbKbd_Report(const uint8_t r[8], uint32_t now_ms)
         push(&k);
         K.held = k;
         K.next_ms = now_ms + REPEAT_1ST;
+        K.tick_ms = now_ms;
         held = true;
     }
     if (!held) { K.held.usage = 0u; }
@@ -92,6 +93,9 @@ void UsbKbd_Report(const uint8_t r[8], uint32_t now_ms)
 
 void UsbKbd_Tick(uint32_t now_ms)
 {
+    const uint32_t gap = now_ms - K.tick_ms;
+    K.tick_ms = now_ms;
+    if (gap > 100u) { K.next_ms += gap; return; }       /* the radio was busy: the key may have been released meanwhile */
     if (!K.held.usage || (int32_t)(now_ms - K.next_ms) < 0) { return; }
     K.next_ms = now_ms + REPEAT_NEXT;
     if (K.rd != K.wr) { return; }                       /* the radio is busy: do not pile them up */

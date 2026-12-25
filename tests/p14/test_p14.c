@@ -11,8 +11,10 @@
 static int fails, checks, quiet;
 #define CHECK(c) do { checks++; if (!(c) && !quiet) { printf("FAIL line %d (t=%u): %s\n", __LINE__, now_us / 1000u, #c); fails++; } } while (0)
 
-static uint32_t now_us;
-uint32_t HAL_GetTick(void) { return now_us / 1000u; }
+static uint32_t now_us;                          /* wraps after 71 minutes: compare with DUE */
+#define DUE(t) ((int32_t)(now_us - (t)) >= 0)
+static uint32_t now_ms, us_rest;
+uint32_t HAL_GetTick(void) { return now_ms; }
 static USBH_HandleTypeDef host;
 static int  irq_off, blocks;
 static void run_isr(void);
@@ -83,7 +85,7 @@ static dev_t_* find(uint8_t addr)
 
 static uint16_t hub_status(dev_t_* h, int i)
 {
-    if (h->p[i].reset && now_us >= h->p[i].reset_end) { h->p[i].reset = false; h->p[i].en = h->p[i].d != NULL; h->p[i].chg |= 16; dev_reset(h->p[i].d); }
+    if (h->p[i].reset && DUE(h->p[i].reset_end)) { h->p[i].reset = false; h->p[i].en = h->p[i].d != NULL; h->p[i].chg |= 16; dev_reset(h->p[i].d); }
     if (!h->p[i].power) { return 0; }
     return (uint16_t)(0x100 | (h->p[i].d ? 1 : 0) | (h->p[i].en ? 2 : 0) | (h->p[i].reset ? 16 : 0) | (h->p[i].d && h->p[i].d->low ? 0x200 : 0));
 }
@@ -156,9 +158,8 @@ uint8_t USBH_LL_GetToggle(USBH_HandleTypeDef* h, uint8_t p) { (void)h; return P[
 
 static void step_us(uint32_t us)
 {
-    const uint32_t a = now_us / 1000u;
-    now_us += us;
-    for (uint32_t k = a; k < now_us / 1000u; k++) { USBH_LL_IncTimer(&host); }
+    now_us += us; us_rest += us;
+    for (; us_rest >= 1000u; us_rest -= 1000u) { now_ms++; USBH_LL_IncTimer(&host); }
     run_isr();
 }
 void USBH_Delay(uint32_t ms) { while (ms--) { step_us(1000); } }
@@ -216,7 +217,7 @@ USBH_URBStateTypeDef USBH_LL_GetURBState(USBH_HandleTypeDef* h, uint8_t p)
 {
     (void)h;
     step_us(20);
-    if (P[p].busy && now_us >= P[p].at) {
+    if (P[p].busy && DUE(P[p].at)) {
         P[p].st = P[p].next;
         if (P[p].st == USBH_URB_ERROR) {         /* the channel repeats by itself: NOTREADY, ERROR, NOTREADY... */
             P[p].next = USBH_URB_NOTREADY; P[p].at = now_us + 100u;
@@ -237,12 +238,17 @@ static void user(USBH_HandleTypeDef* h, uint8_t id)
 }
 static void run_isr(void)
 {
-    if (!lose_at || irq_off || now_us < lose_at) { return; }
+    if (!lose_at || irq_off || !DUE(lose_at)) { return; }
     lose_at = 0;
     if (root) { root->present = root->enabled = false; root = NULL; }
     USBH_LL_Disconnect(&host);
 }
-static void loop(int ms) { const uint32_t e = now_us + (uint32_t)ms * 1000u; while ((int32_t)(now_us - e) < 0) { UsbHub_Poll(&host); USBH_Process(&host); step_us(500); } }
+static uint32_t pass_us = 500;                   /* the radio needs up to some 60 ms for a pass while it draws or decodes */
+static void loop(int ms)
+{
+    const uint32_t e = now_us + (uint32_t)ms * (pass_us > 500u ? pass_us / 500u : 1u) * 1000u;
+    while ((int32_t)(now_us - e) < 0) { UsbHub_Poll(&host); USBH_Process(&host); step_us(pass_us); }
+}
 static void boot(void)
 {
     memset(P, 0, sizeof P); memset(&host, 0, sizeof host); lose_at = 0; root = NULL; app = A_IDLE; err_pct = 0; blocks = 0;
@@ -251,14 +257,15 @@ static void boot(void)
     USBH_Start(&host); loop(10);
 }
 static void insert(dev_t_* d) { root = d; d->present = true; d->enabled = false; USBH_LL_Connect(&host); }
-static void pull(int in_us) { lose_at = now_us + (uint32_t)in_us + 1u; }
+static void pull(int in_us) { lose_at = (now_us + (uint32_t)in_us) | 1u; }
 static int  pipes(void) { int n = 0; for (int i = 0; i < 11; i++) { n += (host.Pipes[i] & 0x8000u) != 0; } return n; }
 static void key(dev_t_* d, uint8_t mod, uint8_t u) { memset(d->rep, 0, 8); d->rep[0] = mod; d->rep[2] = u; d->rep_new = true; }
 static bool typed(dev_t_* d, uint8_t mod, uint8_t u, char want)
 {
-    usbkbd_key_t k; key(d, mod, u); loop(60);
+    const int hold = pass_us > 500u ? 3 : 60;                                /* always less than the 500 ms of the repetition */
+    usbkbd_key_t k; key(d, mod, u); loop(hold);
     const bool ok = UsbKbd_Get(&k) && k.usage == u && k.ch == want && !UsbKbd_Get(&k);
-    key(d, 0, 0); loop(60);
+    key(d, 0, 0); loop(hold * 2);
     return ok;
 }
 static bool io_ok(void)
@@ -332,7 +339,7 @@ static void t_pull(void)
         CHECK(pipes() == 0 && blocks == 0 && host.gState == HOST_IDLE);
         insert(&hub); loop(4000);
         const bool ok = app == A_READY && UsbHub_HasKeyboard() && io_ok() && typed(&kbd, 0, 8, 'e');
-        CHECK(ok); if (!ok) { printf("  pulled at step %d\n", i); break; }
+        CHECK(ok); if (!ok) { printf("  pulled at step %d: app %d kbd %d state %d\n", i, app, UsbHub_HasKeyboard(), host.gState); break; }
     }
 }
 
@@ -389,6 +396,8 @@ static void t_keys(void)
     CHECK(n >= 16 && n <= 18);
     for (uint32_t t = 2500; t < 9000; t++) { UsbKbd_Tick(t); }
     CHECK(UsbKbd_Get(&k) && !UsbKbd_Get(&k));
+    memset(r, 0, 8); UsbKbd_Report(r, 9000); r[2] = 4; UsbKbd_Report(r, 9000); CHECK(UsbKbd_Get(&k));
+    UsbKbd_Tick(9008); UsbKbd_Tick(9900); CHECK(!UsbKbd_Get(&k));                                       /* a pause of the radio is not a key held down */
     memset(r, 0, 8); UsbKbd_Report(r, 9000); for (uint32_t t = 9000; t < 11000; t++) { UsbKbd_Tick(t); } CHECK(!UsbKbd_Get(&k));
     for (int i = 0; i < 40; i++) { (void)0; memset(r, 0, 8); UsbKbd_Report(r, 0); r[2] = (uint8_t)(4 + i % 20); UsbKbd_Report(r, 0); }
     for (n = 0; UsbKbd_Get(&k); n++) { } CHECK(n == 16);
@@ -398,6 +407,7 @@ static void t_keys(void)
 int main(void)
 {
     t_keys(); t_direct(); t_hub(); t_pull(); t_odd();
+    for (pass_us = 30000; pass_us <= 60000; pass_us += 30000) { t_direct(); t_hub(); t_pull(); printf("passes of %u ms: %d failures\n", pass_us / 1000u, fails); }
     printf("p14: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -34,8 +34,8 @@
 #include "screen_memories.h"
 #include "text_edit.h"
 #include "voice_tx.h"
+#include "voice_rec.h"
 #include "ui_v2_kbd.h"
-#include "uhsdr_digi_buffer.h"
 #include "wefax.h"
 #include "digitext.h"
 #include "digitext_view.h"
@@ -3210,17 +3210,16 @@ bool UiV2_OnUsbKeyEditor(const usbkbd_key_t* k)
 
 bool UiV2_OnMainScreen(void) { return Screen_Current() == &MainScreen; }
 
-bool UiV2_StopTx(void)
+bool UiV2_StopOwnTx(void)
 {
-    const bool on = VoiceTx_Busy() || UiV2Radio_IsTx() || ts.tune || s_main_t1.active;
-    if (!on) { return false; }
-    if (VoiceTx_Busy()) { VoiceTx_Stop(); }
-    DigiModes_TxBufferReset();
-    if (s_main_t1.active) { main_t1_stop(); }
-    else if (ts.tune) { UiV2Radio_ToggleTune(); }
-    else if (Screen_Current() != &MainScreen) { return false; }      /* the key SALIR of that screen knows how to end its TX */
-    else if (UiV2Radio_IsTx()) { UiV2Radio_TxStop(); }
-    return true;
+    if (s_main_t1.active) { main_t1_stop(); return true; }
+    if (s_ftx_open && (Ftx_TxActive() || UiV2Radio_IsTx())) {   /* FT8 under one of its menus: this message and the ones that would follow */
+        FtxQso_Abort(ScreenFtx_Qso());
+        Ftx_TxAbort();
+        UiV2Radio_TxStop();
+        return true;
+    }
+    return false;
 }
 
 void UiV2_ReturnToMain(void)
@@ -3458,6 +3457,7 @@ bool UiV2_OnKey(uint8_t key, bool hold)
         UiV2_Toast("REPETICION PARADA");
         return true;
     }
+    if (VoiceRec_Active() && (key == BUTTON_BNDP_PRESSED || key == BUTTON_BNDM_PRESSED)) { return true; }
 
     /* Band+/- standard frequency stepping when in a standard digital mode */
     if (!hold && (key == BUTTON_BNDP_PRESSED || key == BUTTON_BNDM_PRESSED)) {

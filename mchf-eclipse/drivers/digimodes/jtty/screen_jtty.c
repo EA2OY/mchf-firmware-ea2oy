@@ -556,6 +556,7 @@ bool JttyScreen_OnUsbKey(uint8_t keycode, char ascii)
     }
     if (keycode == 0x29u) {                               /* Esc */
         if (S.keyed) { Jtty_TxAbort(); }
+        else if (!n) { return false; }                    /* nothing to stop or to discard: leaves the screen */
         S.typed[0] = '\0';
     } else if (keycode == 0x2Au) {                        /* Backspace */
         if (n) { S.typed[n - 1] = '\0'; }

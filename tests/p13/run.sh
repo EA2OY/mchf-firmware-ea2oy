@@ -8,7 +8,7 @@ mkdir -p "$HERE/out"
 cd "$HERE/out"
 w() { cygpath -w "$1"; }
 cmd //c "$(w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -wd4244 -wd4305 -DGFX_SIM -DQSOLOG_HOST_TEST -D_CRT_SECURE_NO_WARNINGS \
-  -I"$(w "$HERE/stub")" -I"$(w "$D/usb/host/fenix")" -I"$(w "$D/digimodes/ftx")" -I"$(w "$D/contest")" -I"$(w "$D/memories")" -I"$(w "$D/log")" -I"$(w "$D/ui/v2")" -I"$(w "$D/timesync")" \
+  -I"$(w "$HERE/stub")" -I"$(w "$D/usb/host/fenix")" -I"$(w "$D/digimodes/ftx")" -I"$(w "$D/digimodes/sstv")" -I"$(w "$D/digimodes/wspr")" -I"$(w "$D/contest")" -I"$(w "$D/memories")" -I"$(w "$D/log")" -I"$(w "$D/ui/v2")" -I"$(w "$D/timesync")" \
   -I"$(w "$D/digimodes/jtty")" -I"$(w "$D/digimodes/common")" -I"$(w "$ROOT/sim")" -I"$(w "$ROOT/mchf-eclipse/hardware")" \
   "$(w "$HERE/test_p13.c")" "$(w "$ROOT/sim/lcd_sim.c")" \
   "$(w "$D/ui/v2/gfx.c")" "$(w "$D/ui/v2/gfx_theme.c")" "$(w "$D/ui/v2/widgets.c")" "$(w "$D/ui/v2/gfx_fonts_gen.c")" "$(w "$D/ui/v2/screen.c")" "$(w "$D/ui/v2/text_edit.c")" \

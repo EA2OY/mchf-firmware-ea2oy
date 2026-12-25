@@ -89,6 +89,7 @@ static struct {
     uint8_t  cfg, itf, ep, pipe, errors, tries;
     uint16_t mps;
     uint32_t interval, t;
+    bool     rest;                           /* its channel was stopped after an error */
 } B = { .pipe = NO_PIPE };
 
 static _Alignas(4) uint8_t s_desc[18];
@@ -268,6 +269,7 @@ static void kbd_step(USBH_HandleTypeDef* h, uint32_t now)
         memset(s_rep, 0, sizeof(s_rep));
         (void)USBH_InterruptReceiveData(h, s_rep, (uint8_t)B.mps, B.pipe);
         B.t = now;
+        B.rest = false;
         B.st = B_RUN;
         return;
     }
@@ -275,15 +277,24 @@ static void kbd_step(USBH_HandleTypeDef* h, uint32_t now)
     UsbKbd_Tick(now);
     if ((uint32_t)(now - B.t) < B.interval) { return; }
     B.t = now;
+    if (B.rest) {                              /* the channel that failed is at rest by now: ask again */
+        B.rest = false;
+        (void)USBH_InterruptReceiveData(h, s_rep, (uint8_t)B.mps, B.pipe);
+        return;
+    }
     const USBH_URBStateTypeDef u = USBH_LL_GetURBState(h, B.pipe);
     if (u == USBH_URB_DONE) {
         B.errors = B.tries = 0u;
         if (USBH_LL_GetLastXferSize(h, B.pipe) >= 8u) { UsbKbd_Report(s_rep, now); }
-    } else if (u == USBH_URB_STALL || (u == USBH_URB_ERROR && ++B.errors > KBD_ERRORS)) {
+    } else if (u == USBH_URB_STALL || ((u == USBH_URB_ERROR || u == USBH_URB_NOTREADY) && ++B.errors > KBD_ERRORS)) {
         /* set it up again from the start; if it does not answer it stays dead until it is plugged in again */
         kbd_detach(h);
         B.st = ++B.tries < TRIES ? B_CONFIG : B_DEAD;
         B.errors = 0u;
+        return;
+    } else if (u == USBH_URB_ERROR || u == USBH_URB_NOTREADY) {
+        (void)USBH_ClosePipe(h, B.pipe);       /* after an error the channel repeats by itself: stop it before using it again */
+        B.rest = true;
         return;
     }
     if (u == USBH_URB_IDLE) { B.errors = 0u; }
