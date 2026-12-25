@@ -87,7 +87,7 @@ static int fmt_rst(char* out, int8_t v, uint8_t mode)
 {
     int k = 0;
     int a = v < 0 ? -(int)v : (int)v;
-    if (mode == QM_FT8 || mode == QM_FT4 || mode == QM_FT2 || mode == QM_WSPR)
+    if (mode == QM_FT8 || mode == QM_FT4 || mode == QM_FT2 || mode == QM_WSPR || mode == QM_JTTY)
     {
         out[k++] = v < 0 ? '-' : '+';
         k += u_to_dec(out + k, (uint32_t)a, 2);
@@ -132,6 +132,7 @@ int Adif_FormatRecord(const QsoRec* r, char* buf, int cap)
     {
     case QM_FT4:    w_fieldz(&w, "MODE", "MFSK"); w_fieldz(&w, "SUBMODE", "FT4"); break;
     case QM_FT2:    w_fieldz(&w, "MODE", "MFSK"); w_fieldz(&w, "SUBMODE", "FT2"); break;
+    case QM_JTTY:   w_fieldz(&w, "MODE", "MFSK"); w_fieldz(&w, "SUBMODE", "JTTY"); break;
     case QM_FREEDV: w_fieldz(&w, "MODE", "DIGITALVOICE"); w_fieldz(&w, "SUBMODE", "FREEDV"); break;
     case QM_FT8: case QM_SSB: case QM_CW: case QM_RTTY: case QM_PSK: case QM_SSTV:
     case QM_WSPR: case QM_AM: case QM_FM:

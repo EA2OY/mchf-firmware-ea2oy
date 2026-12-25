@@ -37,7 +37,7 @@ const char* Log_BandName(uint8_t band)
 const char* Log_ModeName(uint8_t mode)
 {
     static const char* const names[QM_COUNT] = {
-        "FT8", "FT4", "SSB", "CW", "RTTY", "PSK", "SSTV", "WSPR", "AM", "FM", "FREEDV", "FT2"
+        "FT8", "FT4", "SSB", "CW", "RTTY", "PSK", "SSTV", "WSPR", "AM", "FM", "FREEDV", "FT2", "JTTY"
     };
     return mode < QM_COUNT ? names[mode] : "?";
 }

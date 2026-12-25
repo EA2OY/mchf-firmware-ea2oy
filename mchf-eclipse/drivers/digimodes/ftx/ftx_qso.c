@@ -853,46 +853,50 @@ bool FtxQso_ParseMsg(const char* text, const char* my_call, ftx_parsed_msg_t* ou
     return true;
 }
 
-bool FtxQso_IsDuplicate(const ftx_qso_t* q, const char* call, uint8_t band, uint8_t proto)
+/* 32-bit FNV-1a of the normalised call, the band and the mode; 0 = not a callsign */
+static uint32_t dup_hash(const char* call, uint8_t band, uint8_t proto)
 {
-    if (!q || !call || !call[0]) {
-        return false;
-    }
     char norm[12];
-    if (!Log_CallNormalize(call, norm)) {
-        return false;
+    if (!call || !call[0] || !Log_CallNormalize(call, norm)) {
+        return 0u;
     }
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 12; i++) {
+        h = (h ^ (uint8_t)norm[i]) * 16777619u;
+    }
+    h = (h ^ band) * 16777619u;
+    h = (h ^ proto) * 16777619u;
+    return h ? h : 1u;
+}
+
+static bool dup_find(const ftx_qso_t* q, uint32_t h)
+{
     for (uint16_t i = 0; i < q->dup_count; i++) {
-        if (q->dups[i].band == band && q->dups[i].proto == proto &&
-            memcmp(q->dups[i].call, norm, 12u) == 0) {
+        if (q->dups[i] == h) {
             return true;
         }
     }
     return false;
 }
 
+bool FtxQso_IsDuplicate(const ftx_qso_t* q, const char* call, uint8_t band, uint8_t proto)
+{
+    const uint32_t h = q ? dup_hash(call, band, proto) : 0u;
+    return h != 0u && dup_find(q, h);
+}
+
 void FtxQso_MarkWorked(ftx_qso_t* q, const char* call, uint8_t band, uint8_t proto)
 {
-    if (!q || !call || !call[0]) {
+    const uint32_t h = q ? dup_hash(call, band, proto) : 0u;
+    if (h == 0u || dup_find(q, h)) {
         return;
     }
-    char norm[12];
-    if (!Log_CallNormalize(call, norm)) {
-        return;
-    }
-    if (FtxQso_IsDuplicate(q, call, band, proto)) {
-        return;
-    }
-    uint16_t idx;
     if (q->dup_count < FTX_QSO_DUP_MAX) {
-        idx = q->dup_count++;
+        q->dups[q->dup_count++] = h;
     } else {
-        idx = q->dup_head;
+        q->dups[q->dup_head] = h;
         q->dup_head = (uint16_t)((q->dup_head + 1u) % FTX_QSO_DUP_MAX);
     }
-    memcpy(q->dups[idx].call, norm, 12u);
-    q->dups[idx].band = band;
-    q->dups[idx].proto = proto;
 }
 
 void FtxQso_ClearDuplicates(ftx_qso_t* q)

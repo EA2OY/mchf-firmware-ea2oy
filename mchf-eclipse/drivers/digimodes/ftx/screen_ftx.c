@@ -225,6 +225,12 @@ static void refresh_dup_flags(void)
     }
 }
 
+void ScreenFtx_RefreshWorked(void)
+{
+    refresh_dup_flags();
+    list_gen++;
+}
+
 static uint8_t current_softkey_mask(void)
 {
     uint8_t mask = 0u;

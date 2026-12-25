@@ -338,6 +338,31 @@ static uint8_t  ftx_hook_time_src(void* ctx) { (void)ctx; return (uint8_t)Timesy
 
 static void launch_ftx_now(ftx_proto_t proto);
 
+/* Stations already worked: read from the QSO log a few records at a time (each one is an I2C read shared
+ * with the codec), so the list survives leaving the screen and switching the radio off. */
+static uint16_t s_worked_next, s_worked_end;
+
+static void ftx_worked_begin(void)
+{
+    s_worked_end  = Log_Count();
+    s_worked_next = 0u;
+}
+
+static void ftx_worked_step(void)
+{
+    if (s_worked_next >= s_worked_end || Log_Busy()) { return; }
+    for (int n = 0; n < 2 && s_worked_next < s_worked_end; n++) {
+        QsoRec r;
+        if (Log_Get(s_worked_next++, &r) && (r.mode == QM_FT8 || r.mode == QM_FT4 || r.mode == QM_FT2)) {
+            char call[13];
+            memcpy(call, r.call, 12u);
+            call[12] = '\0';
+            FtxQso_MarkWorked(ScreenFtx_Qso(), call, r.band, r.mode);
+        }
+    }
+    if (s_worked_next >= s_worked_end) { ScreenFtx_RefreshWorked(); }
+}
+
 /* Sets the clock first, then wiz_finish_check() opens the app on the band the radio is on now. */
 static void sync_then_open(PendingApp_t app)
 {
@@ -441,6 +466,7 @@ static void launch_ftx_now(ftx_proto_t proto)
         .ctx       = NULL
     };
     ScreenFtx_Init(&qcfg, &hooks);
+    ftx_worked_begin();
 
     static const FtxScreenCallbacks ftx_cb = {
         .on_exit           = ftx_cb_exit,
@@ -2975,6 +3001,7 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
             FtxQso_OnTxSent(ScreenFtx_Qso(), s_ftx_tx_slot_utc_s);
         }
         s_ftx_was_tx = tx_now;
+        if (!tx_now) { ftx_worked_step(); }
     }
 
     if (Ftx_Step(2500u)) {

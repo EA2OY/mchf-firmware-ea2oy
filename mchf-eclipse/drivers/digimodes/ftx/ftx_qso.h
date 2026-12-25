@@ -8,7 +8,7 @@
 #include "qso_log.h"
 #include "timesync.h"
 
-#define FTX_QSO_DUP_MAX       128
+#define FTX_QSO_DUP_MAX       768   /* worked stations remembered (4 bytes each): filled from the QSO log */
 #define FTX_QSO_MAX_CALLERS   8
 #define FTX_QSO_DEFAULT_RETRY 5u
 
@@ -82,12 +82,6 @@ typedef struct {
 } ftx_qso_hooks_t;
 
 typedef struct {
-    char    call[12];
-    uint8_t band;
-    uint8_t proto;
-} ftx_dup_entry_t;
-
-typedef struct {
     char   call[16];
     char   grid[8];
     int8_t snr;
@@ -112,8 +106,8 @@ typedef struct {
     bool            qso_logged;
     char            tx_msg[FTX_MSG_LEN];
 
-    /* Duplicate ring */
-    ftx_dup_entry_t dups[FTX_QSO_DUP_MAX];
+    /* Worked stations: ring of call + band + mode hashes */
+    uint32_t        dups[FTX_QSO_DUP_MAX];
     uint16_t        dup_count;
     uint16_t        dup_head;
 

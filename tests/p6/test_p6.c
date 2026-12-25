@@ -369,6 +369,26 @@ static void test_qso_semi_and_auto(void)
     CHECK(mr.cancel_calls >= 1);
     CHECK(mr.log_count == 1);
     CHECK(FtxQso_IsDuplicate(&q, "DL1ABC", QB_20M, QM_FT8));
+    CHECK(!FtxQso_IsDuplicate(&q, "DL1ABC", QB_40M, QM_FT8));
+    CHECK(!FtxQso_IsDuplicate(&q, "DL1ABC", QB_20M, QM_FT4));
+
+    /* the list filled from the log: the newest FTX_QSO_DUP_MAX survive, the oldest are forgotten */
+    {
+        ftx_qso_t w;
+        FtxQso_Init(&w, &cfg, &hk);
+        char c[12];
+        for (int i = 0; i < FTX_QSO_DUP_MAX + 10; i++) {
+            snprintf(c, sizeof(c), "K%dA%c%c", i % 10, 'A' + (i / 10) % 26, 'A' + (i / 260));
+            FtxQso_MarkWorked(&w, c, QB_20M, QM_FT8);
+            FtxQso_MarkWorked(&w, c, QB_20M, QM_FT8);
+        }
+        CHECK(w.dup_count == FTX_QSO_DUP_MAX);
+        CHECK(FtxQso_IsDuplicate(&w, c, QB_20M, QM_FT8));
+        CHECK(!FtxQso_IsDuplicate(&w, "K0AAA", QB_20M, QM_FT8));
+        CHECK(FtxQso_IsDuplicate(&w, "K0ABA", QB_20M, QM_FT8));
+        FtxQso_MarkWorked(&w, "", QB_20M, QM_FT8);
+        CHECK(!FtxQso_IsDuplicate(&w, "", QB_20M, QM_FT8));
+    }
 
     /* 2. AUTO mode: CQ -> 2 callers -> completes 1st -> immediately works 2nd -> resumes CQ */
     mr.log_count = 0;

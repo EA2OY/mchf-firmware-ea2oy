@@ -44,6 +44,7 @@ ftx_qso_t*      ScreenFtx_Qso(void);
 void            ScreenFtx_SetCallbacks(const FtxScreenCallbacks* cb);
 void            ScreenFtx_FeedDecodes(uint32_t slot_utc_s, const ftx_decode_t* decs, int n_decs);
 void            ScreenFtx_ClearDecodes(void);
+void            ScreenFtx_RefreshWorked(void);     /* the worked list changed: grey out again */
 void            ScreenFtx_Invalidate(void);
 
 #endif
