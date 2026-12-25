@@ -87,7 +87,7 @@ static int fmt_rst(char* out, int8_t v, uint8_t mode)
 {
     int k = 0;
     int a = v < 0 ? -(int)v : (int)v;
-    if (mode == QM_FT8 || mode == QM_FT4 || mode == QM_FT2 || mode == QM_WSPR || mode == QM_JTTY)
+    if (mode == QM_FT8 || mode == QM_FT4 || mode == QM_FT2 || mode == QM_WSPR)
     {
         out[k++] = v < 0 ? '-' : '+';
         k += u_to_dec(out + k, (uint32_t)a, 2);
@@ -96,7 +96,7 @@ static int fmt_rst(char* out, int8_t v, uint8_t mode)
     {
         if (v < 0) { out[k++] = '-'; }
         k += u_to_dec(out + k, (uint32_t)a, 1);
-        if ((mode == QM_CW || mode == QM_RTTY || mode == QM_PSK) && v >= 11 && v <= 59) { out[k++] = '9'; }
+        if ((mode == QM_CW || mode == QM_RTTY || mode == QM_PSK || mode == QM_JTTY) && v >= 11 && v <= 59) { out[k++] = '9'; }
     }
     out[k] = 0;
     return k;
@@ -140,12 +140,22 @@ int Adif_FormatRecord(const QsoRec* r, char* buf, int cap)
     default: break;
     }
 
-    if (!(r->flags & QSOF_NO_RST))
+    if (r->flags & QSOF_CONTEST)
+    {
+        w_fieldz(&w, "RST_SENT", "599");
+        w_fieldz(&w, "RST_RCVD", "599");
+        if (Qso_SentSerial(r)) { k = u_to_dec(t, Qso_SentSerial(r), 1); w_field(&w, "STX", t, k); }
+        k = 0;
+        bool num = true;
+        while (k < 4 && r->grid[k]) { num = num && r->grid[k] >= '0' && r->grid[k] <= '9'; k++; }
+        if (k) { w_field(&w, num ? "SRX" : "SRX_STRING", r->grid, k); }
+    }
+    else if (!(r->flags & QSOF_NO_RST))
     {
         if (r->rst_sent != QSO_RST_NONE) { k = fmt_rst(t, r->rst_sent, r->mode); w_field(&w, "RST_SENT", t, k); }
         if (r->rst_rcvd != QSO_RST_NONE) { k = fmt_rst(t, r->rst_rcvd, r->mode); w_field(&w, "RST_RCVD", t, k); }
     }
-    if (r->grid[0]) { w_field(&w, "GRIDSQUARE", r->grid, 4); }
+    if (r->grid[0] && !(r->flags & QSOF_CONTEST)) { w_field(&w, "GRIDSQUARE", r->grid, 4); }
 
     w_fieldz(&w, "APP_EA2OY_TIMESRC", Adif_TimeSrcName(r->time_src));
     if (Adif_TimeUncertain(r->time_src))

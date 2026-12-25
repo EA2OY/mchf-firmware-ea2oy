@@ -27,6 +27,11 @@ bool UiV2_IsActive(void);
 /* On-screen one-line/two-line message (overlay on the scope, ~3 s). Main-loop context only. */
 void UiV2_Toast(const char* text);
 bool UiV2_OwnsFtxStep(void);
+/* stations in the QSO log, by band and mode (FT8, FT4, FT2, JTTY); Begin once, then Step in RX */
+void UiV2_WorkedBegin(void);
+bool UiV2_WorkedStep(void);
+bool UiV2_IsWorked(const char* call, uint8_t band, uint8_t mode);
+void UiV2_MarkWorked(const char* call, uint8_t band, uint8_t mode);
 bool UiV2_OwnsDecoderStep(void);
 
 void UiV2_OpenMenu(void);

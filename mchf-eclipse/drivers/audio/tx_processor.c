@@ -31,6 +31,8 @@
 #include "tx_processor.h"
 #include "fm_subaudible_tone_table.h"
 #include "ftx.h"
+#include "jtty.h"
+#include "voice_tx.h"
 #include "wspr.h"
 #include "beacon.h"
 #include "sstv_tx_feed.h"
@@ -449,6 +451,10 @@ static void TxProcessor_PrepareVoice(audio_block_t a_buffer, AudioSample_t* src,
 
     if (!ts.tune)
     {
+        if (VoiceTx_Isr(a_buffer, (int)blockSize))    /* EA2OY: a recording takes the place of the microphone */
+        {
+            ads.peak_audio = Math_absmax(a_buffer, blockSize);
+        }
         TxProcessor_FilterAudio(runFilter, ts.tx_audio_source != TX_AUDIO_DIG, a_buffer, a_buffer, blockSize);
     }
 
@@ -1008,6 +1014,10 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Ftx_IsrTxSample48k, false);
             iq_gain_comp = SSB_GAIN_COMP;
             break;
+        case DigitalMode_JTTY:
+            signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Jtty_IsrTxSample48k, false);
+            iq_gain_comp = SSB_GAIN_COMP;
+            break;
         case DigitalMode_WSPR:
             signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Wspr_IsrTxSample48k, false);
             iq_gain_comp = SSB_GAIN_COMP;
@@ -1027,6 +1037,11 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     else if (Ftx_TxActive())
     {
         signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Ftx_IsrTxSample48k, false);
+        iq_gain_comp = SSB_GAIN_COMP;
+    }
+    else if (Jtty_TxActive())
+    {
+        signal_active = TxProcessor_Digi48k(adb.a_buffer[0], &adb.iq_buf, blockSize, Jtty_IsrTxSample48k, false);
         iq_gain_comp = SSB_GAIN_COMP;
     }
     else if (Wspr_TxActive())

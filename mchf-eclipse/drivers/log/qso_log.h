@@ -38,8 +38,20 @@ typedef struct QSO_PACKED {
 typedef char qsorec_size_must_be_32[(sizeof(QsoRec) == 32) ? 1 : -1];
 
 #define QSOF_NO_RST     0x01u   /* no signal reports were exchanged */
+#define QSOF_CONTEST    0x02u   /* contest QSO: 599 both ways; grid = exchange received (up to 4 characters),
+                                 * rst_sent + rst_rcvd = serial number sent, low byte first (0 = none) */
 #define QSOF_RING_MASK  0x80u   /* lap parity, set by Log_Append, hidden from Log_Get */
 #define QSO_RST_NONE    ((int8_t)-128)
+
+static inline void Qso_SetSentSerial(QsoRec* r, uint16_t n)
+{
+    r->rst_sent = (int8_t)(uint8_t)(n & 0xFFu);
+    r->rst_rcvd = (int8_t)(uint8_t)(n >> 8);
+}
+static inline uint16_t Qso_SentSerial(const QsoRec* r)
+{
+    return (uint16_t)((uint8_t)r->rst_sent | ((uint16_t)(uint8_t)r->rst_rcvd << 8));
+}
 
 typedef enum {
     LOGERR_OK = 0,

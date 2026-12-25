@@ -114,6 +114,9 @@ typedef struct {
 
 static jtty_ctx_t* volatile s_j;
 
+#if defined(__arm__)
+_Static_assert(sizeof(jtty_ctx_t) + 8u <= 40960u, "JTTY does not fit in the shared 40 kB block");
+#endif
 uint32_t Jtty_Mem2Needed(void) { return (uint32_t)sizeof(jtty_ctx_t) + 8u; }
 bool     Jtty_Running(void)    { return s_j != NULL; }
 

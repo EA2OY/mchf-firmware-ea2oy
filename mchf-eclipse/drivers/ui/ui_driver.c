@@ -71,6 +71,9 @@
 #include "timesync_wizard.h"
 #include "tsig_detect.h"
 #include "ftx.h"
+#include "screen_jtty.h"
+#include "contest.h"
+#include "voice_tx.h"
 #include "sstv.h"
 #include "wefax.h"
 #include "navtex.h"
@@ -1635,6 +1638,9 @@ void UiDriver_DisplayDemodMode()
 			break;
 		case DigitalMode_FT2:
 			txt = "FT2";
+			break;
+		case DigitalMode_JTTY:
+			txt = "JTTY";
 			break;
 		case DigitalMode_SSTV:
 			txt = "SSTV";
@@ -6703,11 +6709,29 @@ static void UiAction_PlayKeyerBtnN(int8_t n)
 	uint8_t* pmacro;
 	uint16_t c = 0;
 
+	/* EA2OY: in phone modes the three keys play VOZ1..3.WAV from the USB stick */
+	if (ts.dmod_mode != DEMOD_CW && ts.dmod_mode != DEMOD_DIGI)
+	{
+		const voice_err_t e = VoiceTx_Play(n + 1);
+		if (e != VT_OK)
+		{
+			UiV2_Toast(VoiceTx_ErrText(e));
+		}
+		return;
+	}
+
 	if (ts.keyer_mode.button_recording == KEYER_BUTTON_NONE)
 	{
 		pmacro = ( uint8_t* )ts.keyer_mode.macro[n];
 		if (*pmacro != '\0') // If there is a macro
 		{
+			/* EA2OY: "#" is the contest exchange, "#+" goes to the next number */
+			char expanded[KEYER_MACRO_LEN + 24];
+			if (Contest_Expand((const char*)pmacro, expanded, (int)sizeof(expanded), ts.dmod_mode == DEMOD_CW))
+			{
+				Contest_Advance();
+			}
+			pmacro = (uint8_t*)expanded;
 			while (*pmacro != '\0')
 			{
 				DigiModes_TxBufferPutChar( *pmacro++, UI );
@@ -7455,6 +7479,10 @@ static void UiDriver_HandleUSB_Keyboard()
                 }
                 else
                 {
+                    if (k_pinfo->keys[idx] != 0 && JttyScreen_OnUsbKey(k_pinfo->keys[idx], (char)USBH_HID_GetASCIICode( k_pinfo, idx )))
+                    {
+                        continue;   /* EA2OY: the JTTY screen uses the whole keyboard (F1 here must not key the radio) */
+                    }
                     switch(k_pinfo->keys[idx])
                     {
                     case KEY_ESCAPE:
@@ -7570,6 +7598,7 @@ void UiDriver_TaskHandler_MainTasks()
 
 #ifdef USE_USBDRIVE
     UsbDrive_Poll();
+    VoiceTx_Pump();
     if (ts.txrx_mode == TRX_MODE_RX)
     {
         UsbJob_Step();

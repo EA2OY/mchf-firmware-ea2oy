@@ -27,6 +27,12 @@
 #include "screen_ftx.h"
 #include "sstv.h"
 #include "sstv_tx_screen.h"
+#include "screen_jtty.h"
+#include "contest.h"
+#include "screen_contest.h"
+#include "screen_memories.h"
+#include "text_edit.h"
+#include "voice_tx.h"
 #include "wefax.h"
 #include "digitext.h"
 #include "digitext_view.h"
@@ -51,6 +57,10 @@
 #include <string.h>
 
 #define EA2OY_CFG_EEPROM_ADDR 0x1880u
+
+/* EEPROM areas (FENIX.md, section 4) must not overlap: callsign 0x1880, contest 0x18C0, 96k mark 0x18F0 */
+_Static_assert(EA2OY_CFG_EEPROM_ADDR + 32u <= CONTEST_EE_ADDR && CONTEST_EE_ADDR + 32u <= 0x18F0u, "EEPROM map");
+_Static_assert((int)UIV2_DIGI_JTTY == (int)DigitalMode_JTTY, "digital mode numbers");
 
 static bool s_uiv2_active;
 /* Empty from the factory: each operator sets their own, and FT8/WSPR/beacon do not transmit until then. */
@@ -79,7 +89,8 @@ typedef enum {
     STD_MODE_FT2,
     STD_MODE_SSTV,
     STD_MODE_WSPR,
-    STD_MODE_NAVTEX
+    STD_MODE_NAVTEX,
+    STD_MODE_JTTY
 } StdFreqMode_t;
 
 /* ftx protocol -> standard-frequency mode / digital-mode id (FT8/FT4 unchanged; FT2 added) */
@@ -111,6 +122,8 @@ static const uint32_t k_ft2_freqs[] = {
     1843000u, 3578000u, 5360000u, 7052000u, 10144000u,
     14084000u, 18108000u, 21144000u, 24923000u, 28184000u
 };
+/* JTTY: the first four are the ones in use in the WSJT-X 3.2 tests; 15 and 10 m are our choice (nothing published yet) */
+static const uint32_t k_jtty_freqs[] = { 1838000u, 3575000u, 7090000u, 14090000u, 21090000u, 28090000u };
 /* IARU R1 image centres of activity */
 static const uint32_t k_sstv_freqs[] = {
     3735000u, 7165000u, 14230000u, 21340000u, 28680000u
@@ -137,6 +150,7 @@ static StdFreqTable get_std_table(StdFreqMode_t m)
     case STD_MODE_SSTV:   return (StdFreqTable){ k_sstv_freqs,    5u, 2u };
     case STD_MODE_WSPR:   return (StdFreqTable){ k_wspr_freqs,    9u, 4u };
     case STD_MODE_NAVTEX: return (StdFreqTable){ k_navtex_freqs,  1u, 0u };
+    case STD_MODE_JTTY:   return (StdFreqTable){ k_jtty_freqs,    6u, 3u };
     default:              return (StdFreqTable){ NULL,            0u, 0u };
     }
 }
@@ -193,6 +207,9 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
     const Screen* cs = Screen_Current();
     if (cs == &FtxScreen) {
         return std_mode_for_proto((ftx_proto_t)ScreenFtx_State()->proto);
+    }
+    if (cs == &Jtty_Screen) {
+        return STD_MODE_JTTY;
     }
     if (cs == &SstvWefax_Screen) {
         return STD_MODE_SSTV;
@@ -267,6 +284,7 @@ static const char* demod_pill_text(const UiV2Radio_Snapshot* s)
         case UIV2_DIGI_FT8:    return "FT8";
         case UIV2_DIGI_FT4:    return "FT4";
         case UIV2_DIGI_FT2:    return "FT2";
+        case UIV2_DIGI_JTTY:   return "JTTY";
         case UIV2_DIGI_SSTV:   return "SSTV";
         case UIV2_DIGI_WEFAX:  return "WFAX";
         case UIV2_DIGI_NAVTEX: return "NAVT";
@@ -342,26 +360,30 @@ static void launch_ftx_now(ftx_proto_t proto);
  * with the codec), so the list survives leaving the screen and switching the radio off. */
 static uint16_t s_worked_next, s_worked_end;
 
-static void ftx_worked_begin(void)
+void UiV2_WorkedBegin(void)
 {
+    FtxQso_ClearDuplicates(ScreenFtx_Qso());
     s_worked_end  = Log_Count();
     s_worked_next = 0u;
 }
 
-static void ftx_worked_step(void)
+bool UiV2_WorkedStep(void)                 /* true when the list has just been completed */
 {
-    if (s_worked_next >= s_worked_end || Log_Busy()) { return; }
+    if (s_worked_next >= s_worked_end || Log_Busy()) { return false; }
     for (int n = 0; n < 2 && s_worked_next < s_worked_end; n++) {
         QsoRec r;
-        if (Log_Get(s_worked_next++, &r) && (r.mode == QM_FT8 || r.mode == QM_FT4 || r.mode == QM_FT2)) {
+        if (Log_Get(s_worked_next++, &r) && (r.mode == QM_FT8 || r.mode == QM_FT4 || r.mode == QM_FT2 || r.mode == QM_JTTY)) {
             char call[13];
             memcpy(call, r.call, 12u);
             call[12] = '\0';
             FtxQso_MarkWorked(ScreenFtx_Qso(), call, r.band, r.mode);
         }
     }
-    if (s_worked_next >= s_worked_end) { ScreenFtx_RefreshWorked(); }
+    return s_worked_next >= s_worked_end;
 }
+
+bool UiV2_IsWorked(const char* call, uint8_t band, uint8_t mode) { return FtxQso_IsDuplicate(ScreenFtx_Qso(), call, band, mode); }
+void UiV2_MarkWorked(const char* call, uint8_t band, uint8_t mode) { FtxQso_MarkWorked(ScreenFtx_Qso(), call, band, mode); }
 
 /* Sets the clock first, then wiz_finish_check() opens the app on the band the radio is on now. */
 static void sync_then_open(PendingApp_t app)
@@ -466,7 +488,7 @@ static void launch_ftx_now(ftx_proto_t proto)
         .ctx       = NULL
     };
     ScreenFtx_Init(&qcfg, &hooks);
-    ftx_worked_begin();
+    UiV2_WorkedBegin();
 
     static const FtxScreenCallbacks ftx_cb = {
         .on_exit           = ftx_cb_exit,
@@ -1532,9 +1554,12 @@ static void logui_draw_full(void)
             Tsu_MsToCivil((uint64_t)r->utc_s * 1000ULL, &civ);
             const char* bname = Log_BandName(r->band);
             const char* mname = Log_ModeName(r->mode);
-            snprintf(line, sizeof(line), "%02u:%02uZ  %-10.10s %-4s %-4s %+d",
+            char rst[14];
+            if (r->flags & QSOF_CONTEST) { snprintf(rst, sizeof(rst), "%u/%.4s", (unsigned)Qso_SentSerial(r), r->grid); }
+            else                         { snprintf(rst, sizeof(rst), "%+d", (int)r->rst_sent); }
+            snprintf(line, sizeof(line), "%02u:%02uZ  %-10.10s %-4s %-4s %s",
                      (unsigned)civ.hour, (unsigned)civ.min, r->call,
-                     bname ? bname : "?", mname ? mname : "?", (int)r->rst_sent);
+                     bname ? bname : "?", mname ? mname : "?", rst);
             Gfx_TextFixedField(14, ry, 292, line, &Gfx_Font10, t->text, t->panel, GFX_ALIGN_LEFT);
         } else if (i == 0u) {
             Gfx_TextFixedField(14, ry, 292, "(Sin QSOs recientes)",
@@ -1891,9 +1916,11 @@ const Screen CallGridEditor_Screen = {
     .on_enc    = cg_on_enc
 };
 
-/* ================================================================ Apps Launcher (3x3 grid) */
+/* ================================================================ Apps Launcher (3x4 grid) */
 
-#define APP_COUNT 9
+#define APP_COUNT 12
+#define APP_TILE_Y(row) (22 + (row) * 44)
+#define APP_TILE_H 41
 
 typedef struct {
     const char* title;
@@ -1911,6 +1938,9 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "SOL / BAT.",   "Efem. + Vbat",   "Orto, ocaso, grayline y alarma bat." },
     { "HORA UTC",     "Sync Reloj",     "Asistente UTC (SYNC / Manual / Radio)" },
     { "LOG / USB",    "ADIF + CFG",     "Log EEPROM, export ADIF y copia USB" },
+    { "JTTY",         "RTTY moderno",   "QSO de concurso en JTTY (WSJT-X 3.2)" },
+    { "CONCURSO",     "Voz y numeros",  "CQ de voz desde USB y numero de serie" },
+    { "MEMORIAS",     "Nombre y scan",  "40 memorias con nombre y escaneo" },
 };
 
 static struct {
@@ -1948,6 +1978,7 @@ static void launch_prop_now(void)
 
 static void apps_launch(int idx)
 {
+    if (s_ftx_open) { return; }   /* the FT8 engine owns the shared buffers until its own SALIR */
     switch (idx) {
     case 0:
         open_ftx_app(FTX_FT8);
@@ -2016,6 +2047,19 @@ static void apps_launch(int idx)
     case 8:
         Screen_Switch(&LogUsb_Screen);
         break;
+    case 9: {
+        UiV2Radio_Snapshot snap;
+        UiV2Radio_GetSnapshot(&snap);
+        JttyScreen_SetDial(std_freq_for_band(STD_MODE_JTTY, snap.freq_hz));
+        Screen_Switch(&Jtty_Screen);
+        break;
+    }
+    case 10:
+        Screen_Switch(&Contest_Screen);
+        break;
+    case 11:
+        Screen_Switch(&Memories_Screen);
+        break;
     default:
         break;
     }
@@ -2037,20 +2081,20 @@ static void apps_draw_full(void)
     snprintf(cnt, sizeof(cnt), "%d/%d", s_apps.selected + 1, APP_COUNT);
     Gfx_TextFixedField(262, 3, 52, cnt, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_RIGHT);
 
-    /* 3x3 tile grid */
+    /* 3x4 tile grid */
     for (int i = 0; i < APP_COUNT; i++) {
         int col = i % 3;
         int row = i / 3;
         int tx  = 6 + col * 104;
-        int ty  = 22 + row * 59;
+        int ty  = APP_TILE_Y(row);
         bool sel = (i == s_apps.selected);
         uint16_t bg  = sel ? t->accent : t->panel;
         uint16_t tfg = sel ? t->on_accent : t->text;
         uint16_t sfg = sel ? t->on_accent : t->accent;
 
-        Gfx_RRectAA(tx, ty, 100, 55, 5, bg, t->bg);
-        Gfx_TextFixedField(tx + 6, ty + 8, 88, k_app_tiles[i].title, &Gfx_Font10, tfg, bg, GFX_ALIGN_LEFT);
-        Gfx_TextFixedField(tx + 6, ty + 30, 88, k_app_tiles[i].sub, &Gfx_Font10, sfg, bg, GFX_ALIGN_LEFT);
+        Gfx_RRectAA(tx, ty, 100, APP_TILE_H, 5, bg, t->bg);
+        Gfx_TextFixedField(tx + 6, ty + 6, 88, k_app_tiles[i].title, &Gfx_Font10, tfg, bg, GFX_ALIGN_LEFT);
+        Gfx_TextFixedField(tx + 6, ty + 22, 88, k_app_tiles[i].sub, &Gfx_Font10, sfg, bg, GFX_ALIGN_LEFT);
     }
 
     /* Footer */
@@ -2123,8 +2167,8 @@ static bool apps_on_touch(int x, int y, bool hold)
         int col = i % 3;
         int row = i / 3;
         int tx  = 6 + col * 104;
-        int ty  = 22 + row * 59;
-        if (x >= tx && x < tx + 100 && y >= ty && y < ty + 55) {
+        int ty  = APP_TILE_Y(row);
+        if (x >= tx && x < tx + 100 && y >= ty && y < ty + APP_TILE_H) {
             s_apps.selected = i;
             apps_launch(i); /* 1-tap access */
             return true;
@@ -3001,7 +3045,7 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
             FtxQso_OnTxSent(ScreenFtx_Qso(), s_ftx_tx_slot_utc_s);
         }
         s_ftx_was_tx = tx_now;
-        if (!tx_now) { ftx_worked_step(); }
+        if (!tx_now && UiV2_WorkedStep()) { ScreenFtx_RefreshWorked(); }
     }
 
     if (Ftx_Step(2500u)) {
@@ -3070,6 +3114,11 @@ void UiV2_Init(void)
     Screen_SetTouchHandler(&AppsLauncher_Screen, apps_on_touch);
     Screen_SetTouchHandler(&SstvWefax_Screen, img_on_touch);
     SstvTx_RegisterTouch();
+    JttyScreen_RegisterTouch();
+    ContestScreen_RegisterTouch();
+    MemScreen_RegisterTouch();
+    TextEdit_RegisterTouch();
+    Contest_Load();
     Screen_SetTouchHandler(&WsprBeacon_Screen, wb_on_touch);
     Screen_SetTouchHandler(&TimesyncWizard_Screen, wiz_on_touch);
     Screen_SetTouchHandler(&LogUsb_Screen, logui_on_touch);
@@ -3246,6 +3295,7 @@ void UiV2_Update(void)
         Tools_BatteryUpdate(snap.vbat_mv);
     }
 
+    Contest_Tick(UiV2Radio_NowMs());
     const Screen* cs = Screen_Current();
     Osd_Tick(UiV2Radio_NowMs());
     if (cs != &MainScreen) {
@@ -3253,6 +3303,8 @@ void UiV2_Update(void)
     }
     if (cs == &MainScreen) {
         main_t1_step();
+        const voice_err_t ve = VoiceTx_LastError();
+        if (ve != VT_OK) { UiV2_Toast(VoiceTx_ErrText(ve)); }
         sync_main_state(&snap, utc_ms);
     } else if (cs == &FtxScreen || s_ftx_open) {   /* also under its quick menu: a message on air must end */
         drive_ftx_slot_and_step(true, false, 0u, &snap, utc_ms);

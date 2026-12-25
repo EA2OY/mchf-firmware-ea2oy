@@ -34,6 +34,9 @@ drivers/timesync \
 drivers/digimodes/common \
 drivers/digimodes/ftx \
 drivers/digimodes/ftx/ft8lib \
+drivers/digimodes/jtty \
+drivers/contest \
+drivers/memories \
 drivers/digimodes/sstv \
 drivers/digimodes/wefax \
 drivers/digimodes/navtex \

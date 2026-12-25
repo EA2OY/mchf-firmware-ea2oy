@@ -2,7 +2,7 @@
 #include "screen.h"
 #include <stddef.h>
 
-#define SCREEN_TOUCH_SLOTS 20   /* FENIX: 14 screens register a handler; with 8 the main screen got none */
+#define SCREEN_TOUCH_SLOTS 26   /* FENIX: 14 screens register a handler; with 8 the main screen got none */
 
 static const Screen* current_screen;
 

@@ -149,6 +149,7 @@ enum {
     UIV2_DIGI_WSPR = 8,
     UIV2_DIGI_BEACON = 9,
     UIV2_DIGI_FT2 = 10   /* mirrors DigitalMode_FT2 (appended in radio_management.h) */
+    , UIV2_DIGI_JTTY = 11
 };
 
 void     UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out);
@@ -185,6 +186,9 @@ void    UiV2Radio_SnapCarrier(void);       /* EA2OY G3: native F2 snap (sc.snap 
 uint8_t UiV2Radio_LoStatus(void);          /* EA2OY G4: ts.last_lo_result for the v2 digit colours */
 void    UiV2Radio_NextDemodMode(uint8_t alt);
 void    UiV2Radio_SetFreqHz(uint32_t freq_hz);
+/* memories: mode + dial, in RX only. 0 = refused */
+uint8_t UiV2Radio_Recall(uint32_t freq_hz, uint8_t dmod, uint8_t digital_mode, uint8_t digi_lsb);
+uint8_t UiV2Radio_IsDigiLsb(void);
 void    UiV2Radio_SetSstvFreqHz(uint32_t freq_hz);      /* also sets the sideband SSTV uses there */
 void    UiV2Radio_ApplyPendingFreq(void);
 uint8_t UiV2Radio_IsTxAllowed(uint32_t freq_hz);

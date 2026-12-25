@@ -52,6 +52,7 @@
 #include "tx_processor.h"
 #include "overlay.h"
 #include "ftx.h"
+#include "jtty.h"
 #include "sstv.h"
 #include "wefax.h"
 #include "navtex.h"
@@ -2641,6 +2642,9 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
             case DigitalMode_FT4:
             case DigitalMode_FT2:
                 Ftx_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_JTTY:
+                Jtty_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
                 break;
             case DigitalMode_SSTV:
                 Sstv_IsrRx12k(a_buffer[0], (int)blockSizeDecim);

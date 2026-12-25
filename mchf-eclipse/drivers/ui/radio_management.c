@@ -54,6 +54,8 @@
 /* <stdbool.h> users go last: bool layout, see uhsdr_types.h */
 #include "cb_band.h"   /* EA2OY CB: CB_MIN_HZ / CB_MAX_HZ for the generic-band power exemption */
 #include "ftx.h"
+#include "jtty.h"
+#include "voice_tx.h"
 #include "wspr.h"
 #include "beacon.h"
 #include "sstv_tx_feed.h"   /* EA2OY: Sstv_TxFeedActive() for IsDigiTxMode — hold TX during SSTV rendering */
@@ -341,6 +343,7 @@ const digital_mode_desc_t digimodes[DigitalMode_Num_Modes] =
     { "WSPR"    , true },
     { "BEACON"  , true },
     { "FT2"     , true },
+    { "JTTY"    , true },
 };
 
 static void RadioManagement_SetCouplingForFrequency(uint32_t freq);
@@ -627,6 +630,7 @@ bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
                             || digital_mode == DigitalMode_FT8
                             || digital_mode == DigitalMode_FT4
                             || digital_mode == DigitalMode_FT2
+                            || digital_mode == DigitalMode_JTTY
                             || digital_mode == DigitalMode_WSPR
                             || digital_mode == DigitalMode_BEACON
                             || digital_mode == DigitalMode_SSTV
@@ -646,6 +650,7 @@ bool RadioManagement_IsDigiTxMode(void)
         case DigitalMode_FT8:
         case DigitalMode_FT4:
         case DigitalMode_FT2:
+        case DigitalMode_JTTY:
         case DigitalMode_WSPR:
         case DigitalMode_BEACON:
         case DigitalMode_SSTV:      /* EA2OY: SSTV TX is feed-driven — keep the radio in TX while a frame renders */
@@ -654,7 +659,7 @@ bool RadioManagement_IsDigiTxMode(void)
             break;
         }
     }
-    if (Ftx_TxActive() || Wspr_TxActive() || Beacon_Active() || Sstv_TxFeedActive())
+    if (Ftx_TxActive() || Jtty_TxActive() || Wspr_TxActive() || Beacon_Active() || Sstv_TxFeedActive())
     {
         return true;
     }
@@ -1434,7 +1439,7 @@ const BandInfo* RadioManagement_GetBand(uint32_t freq)
     return band_scan;       // return with the band
 }
 
-/* FT8/FT4/FT2, WSPR, beacon, WEFAX and NAVTEX are USB on every band. The automatic selection
+/* FT8/FT4/FT2, JTTY, WSPR, beacon, WEFAX and NAVTEX are USB on every band. The automatic selection
  * (RadioManagement_IsApplicableDemodMode) picks LSB below 10 MHz for any digital mode, and these would then
  * receive the inverted spectrum and decode nothing. SSTV, RTTY and PSK keep the selected sideband. */
 void RadioManagement_FixDigiSideband(void)
@@ -1444,6 +1449,7 @@ void RadioManagement_FixDigiSideband(void)
     case DigitalMode_FT8:
     case DigitalMode_FT4:
     case DigitalMode_FT2:
+    case DigitalMode_JTTY:
     case DigitalMode_WSPR:
     case DigitalMode_BEACON:
     case DigitalMode_WEFAX:
@@ -1530,7 +1536,7 @@ void RadioManagement_HandlePttOnOff()
         		Psk_Modulator_SetState(PSK_MOD_POSTAMBLE);
         		ts.tx_stop_req = false;
         	}
-        	else if(!(ts.dmod_mode == DEMOD_CW || ts.cw_text_entry || RadioManagement_IsDigiTxMode()) || ts.tx_stop_req == true)
+        	else if(!(ts.dmod_mode == DEMOD_CW || ts.cw_text_entry || RadioManagement_IsDigiTxMode() || VoiceTx_Active()) || ts.tx_stop_req == true)
             {
         	    // we get here either if there is an explicit request to stop transmission no matter which mode we are in
         	    // or if the mode relies on us to switch off after PTT has been released (we defines this by exclusion

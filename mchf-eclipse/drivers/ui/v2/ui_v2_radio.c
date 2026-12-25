@@ -391,6 +391,10 @@ static void fill_beta2(UiV2Radio_Snapshot* o)
         uint32_t clr;
         for (int i = 0; i < KEYER_BUTTONS; i++) {
             (void)UiDriver_DisplayMacroKeyerLabel((int8_t)i, &cap, &clr);
+            if (ts.dmod_mode != DEMOD_CW && ts.dmod_mode != DEMOD_DIGI) {   /* phone: the keys play recordings */
+                static const char* const voz[KEYER_BUTTONS] = { "VOZ 1", "VOZ 2", "VOZ 3" };
+                cap = voz[i];
+            }
             set_text(o->keyer_cap[i], sizeof o->keyer_cap[i], cap);
         }
     }
@@ -728,6 +732,25 @@ void UiV2Radio_CopyVfoAB(void)
 void UiV2Radio_ToggleTune(void)
 {
     ts.tune = RadioManagement_Tune(!ts.tune);
+}
+
+uint8_t UiV2Radio_IsDigiLsb(void) { return ts.digi_lsb ? 1u : 0u; }
+
+uint8_t UiV2Radio_Recall(uint32_t freq_hz, uint8_t dmod, uint8_t digital_mode, uint8_t digi_lsb)
+{
+    if (ts.tune || ts.txrx_mode != TRX_MODE_RX || freq_hz < 100000u || freq_hz > 450000000u ||
+        dmod > DEMOD_DIGI || digital_mode >= DigitalMode_Num_Modes) { return 0u; }
+    if (dmod == DEMOD_DIGI) {
+        if (ts.dmod_mode != DEMOD_DIGI || ts.digital_mode != digital_mode || (ts.digi_lsb ? 1u : 0u) != digi_lsb) {
+            ts.digital_mode = digital_mode;
+            ts.digi_lsb = digi_lsb ? true : false;
+            UiDriver_SetDemodMode(DEMOD_DIGI);
+        }
+    } else if (ts.dmod_mode != dmod) {
+        UiDriver_SetDemodMode(dmod);
+    }
+    UiV2Radio_SetFreqHz(freq_hz);    /* after the mode: changing to or from CW can move the dial */
+    return 1u;
 }
 
 void UiV2Radio_NextDemodMode(uint8_t alt)
