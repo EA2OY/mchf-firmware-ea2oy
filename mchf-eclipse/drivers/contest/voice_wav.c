@@ -6,6 +6,18 @@
 static uint32_t rd32(const uint8_t* p) { return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
+static void wr32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) { p[i] = (uint8_t)(v >> (8 * i)); } }
+
+void VoiceWav_Header(uint8_t h[VW_HEADER], uint32_t data_len)
+{
+    memcpy(h, "RIFF", 4);       wr32(h + 4, data_len + VW_HEADER - 8u);
+    memcpy(h + 8, "WAVEfmt ", 8); wr32(h + 16, 16u);
+    wr32(h + 20, 0x00010001u);                   /* PCM, 1 channel */
+    wr32(h + 24, VW_RATE);      wr32(h + 28, VW_RATE * 2u);
+    wr32(h + 32, 0x00100002u);                   /* 2 bytes per sample, 16 bits */
+    memcpy(h + 36, "data", 4);  wr32(h + 40, data_len);
+}
+
 vw_res_t VoiceWav_Parse(const uint8_t* p, uint32_t n, uint32_t file_off, bool fresh, vw_info_t* w, uint32_t* next_off)
 {
     uint32_t i = 0;

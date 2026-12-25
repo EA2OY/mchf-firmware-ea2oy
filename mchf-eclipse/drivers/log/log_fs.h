@@ -14,6 +14,7 @@ bool LogFs_OpenRead(const char* name83);
 int  LogFs_Write(const void* buf, uint16_t len);  /* bytes written, -1 on error */
 int  LogFs_Read(void* buf, uint16_t len);          /* bytes read, 0 at EOF, -1 on error */
 bool LogFs_Seek(uint32_t offset);
+bool LogFs_IsOpen(void);                    /* the only file is in use */
 bool LogFs_Close(void);                     /* flush + close */
 bool LogFs_Replace(const char* tmp, const char* final_name);  /* remove final, rename tmp */
 void LogFs_Remove(const char* name83);

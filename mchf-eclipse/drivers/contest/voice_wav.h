@@ -16,6 +16,10 @@ typedef struct {
 
 typedef enum { VW_OK = 0, VW_MORE, VW_BAD } vw_res_t;
 
+#define VW_HEADER    44u
+/* header of a 12 kHz mono 16 bit file */
+void VoiceWav_Header(uint8_t h[VW_HEADER], uint32_t data_len);
+
 /* Parses the first bytes of the file. VW_MORE: the "data" chunk starts after them, see *next_off
  * (offset of the next chunk header; call again with fresh = false and that part of the file). */
 vw_res_t VoiceWav_Parse(const uint8_t* p, uint32_t n, uint32_t file_off, bool fresh, vw_info_t* w, uint32_t* next_off);

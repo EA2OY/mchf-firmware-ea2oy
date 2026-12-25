@@ -46,6 +46,7 @@ int LogFs_Write(const void* b, uint16_t l)
 }
 int LogFs_Read(void* b, uint16_t l) { return fp ? (int)fread(b, 1, l, fp) : -1; }
 bool LogFs_Seek(uint32_t offset) { return fp && fseek(fp, (long)offset, SEEK_SET) == 0; }
+bool LogFs_IsOpen(void) { return fp != 0; }
 bool LogFs_Close(void) { bool ok = fp && fclose(fp) == 0; fp = 0; return ok; }
 void LogFs_Remove(const char* n) { char p[260]; path(p, n); remove(p); }
 bool LogFs_Replace(const char* t, const char* f)
@@ -112,6 +113,7 @@ bool LogFs_Seek(uint32_t offset)
 {
     return open && f_lseek(&file, (DWORD)offset) == FR_OK;
 }
+bool LogFs_IsOpen(void) { return open; }
 bool LogFs_Close(void)
 {
     if (!open) { return false; }
@@ -138,6 +140,7 @@ bool LogFs_OpenRead(const char* n) { (void)n; return false; }
 int  LogFs_Write(const void* b, uint16_t l) { (void)b; (void)l; return -1; }
 int  LogFs_Read(void* b, uint16_t l) { (void)b; (void)l; return -1; }
 bool LogFs_Seek(uint32_t offset) { (void)offset; return false; }
+bool LogFs_IsOpen(void) { return false; }
 bool LogFs_Close(void) { return false; }
 bool LogFs_Replace(const char* t, const char* f) { (void)t; (void)f; return false; }
 void LogFs_Remove(const char* n) { (void)n; }

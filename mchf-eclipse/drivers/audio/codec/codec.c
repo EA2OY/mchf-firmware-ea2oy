@@ -323,6 +323,30 @@ void Codec_SwitchMicTxRxMode(uint8_t txrx_mode)
     }
 }
 
+/**
+ * @brief EA2OY: microphone at the codec input while the radio stays in RX, to record a voice message.
+ * The receiver is deaf meanwhile. The line input gain and the volumes are not touched.
+ * @param on true: microphone with the current gain setting (call again if it changes), false: receiver
+ */
+void Codec_MicInRx(bool on)
+{
+    if (on)
+    {
+        const bool boost = ts.tx_gain[TX_AUDIO_MIC] > 50;                   // same limit as Codec_SwitchMicTxRxMode
+        Codec_WriteRegister(CODEC_ANA_I2C, W8731_POWER_DOWN_CNTR, W8731_POWER_DOWN_CNTR_MCHF_ALL_ON);
+        Codec_WriteRegister(CODEC_ANA_I2C, W8731_ANLG_AU_PATH_CNTR,
+                W8731_ANLG_AU_PATH_CNTR_DACSEL | W8731_ANLG_AU_PATH_CNTR_INSEL_MIC |
+                (boost ? W8731_ANLG_AU_PATH_CNTR_MICBBOOST : 0));
+    }
+    else
+    {
+        // as in Codec_SwitchTxRxMode(TRX_MODE_RX)
+        Codec_WriteRegister(CODEC_ANA_I2C, W8731_ANLG_AU_PATH_CNTR,
+                W8731_ANLG_AU_PATH_CNTR_DACSEL | W8731_ANLG_AU_PATH_CNTR_INSEL_LINE | W8731_ANLG_AU_PATH_CNTR_MUTEMIC);
+        Codec_WriteRegister(CODEC_ANA_I2C, W8731_POWER_DOWN_CNTR, W8731_POWER_DOWN_CNTR_MCHF_MIC_OFF);
+    }
+}
+
 static bool is_microphone_active()
 {
 	return ts.tx_audio_source == TX_AUDIO_MIC && (ts.dmod_mode != DEMOD_CW && is_demod_rtty() == false && is_demod_psk() == false);

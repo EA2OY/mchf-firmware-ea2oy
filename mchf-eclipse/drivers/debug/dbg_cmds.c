@@ -31,6 +31,8 @@
 #include "uhsdr_version.h"
 #include "arm_math.h"
 #include "arm_const_structs.h"
+#include "usb_hub.h"
+#include "log_fs.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -1104,6 +1106,7 @@ static int c_feature(DbgCall* c)
     if (!n) {
         Dbg_Printf("iq96=%u (activo=%u, al reiniciar) scope_clean=%u scope_center=%u hang_reset=%u safe_boot=%u\n", ts.ea2oy_iq96,
                    Iq96_Active(), ts.ea2oy_scope_clean, ts.ea2oy_scope_center, Bb_HangReset(), Dbg_SafeBoot());
+        Dbg_Printf("usb: hub=%d teclado=%d pendrive=%d\n", UsbHub_HasHub(), UsbHub_HasKeyboard(), LogFs_IsMounted() ? 1 : 0);
         return DBG_DONE;
     }
     if (g_dbg.perm < DBG_PERM_CONTROL) { return Dbg_Fail(3, "requiere 'unlock control'"); }

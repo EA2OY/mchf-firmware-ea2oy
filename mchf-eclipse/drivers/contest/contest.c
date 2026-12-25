@@ -10,12 +10,15 @@ typedef struct {
     uint16_t serial;
     uint8_t  use_text, cut;
     char     text[CONTEST_TEXT_LEN];
-    uint8_t  spare[14];
+    uint8_t  voice_pause_s, voice_level;        /* 0 in records written before 2.8: factory value */
+    uint8_t  spare[12];
     uint16_t crc;
 } ee_rec_t;
 typedef char contest_rec_must_be_32[(sizeof(ee_rec_t) == 32) ? 1 : -1];
 
-static contest_t s_c = { .serial = 1u };
+#define PAUSE_DEF 5u
+#define LEVEL_DEF 100u
+static contest_t s_c = { .serial = 1u, .voice_pause_s = PAUSE_DEF, .voice_level = LEVEL_DEF };
 static bool      s_dirty;           /* not in the EEPROM yet */
 static bool      s_touched;         /* changed since the last tick */
 static uint32_t  s_since;
@@ -27,6 +30,8 @@ void Contest_Load(void)
     ee_rec_t r;
     memset(&s_c, 0, sizeof(s_c));
     s_c.serial = 1u;
+    s_c.voice_pause_s = PAUSE_DEF;
+    s_c.voice_level = LEVEL_DEF;
     s_dirty = false;
     if (LogStor_Size() < 0x2000u || !LogStor_Read(CONTEST_EE_ADDR, &r, sizeof(r)) ||
         memcmp(r.magic, "EOC1", 4) != 0 || r.crc != Log_Crc16(0xFFFFu, &r, sizeof(r) - 2u)) { return; }
@@ -37,6 +42,8 @@ void Contest_Load(void)
     (void)Contest_SetText(t);
     s_c.use_text = r.use_text != 0u && s_c.text[0] != '\0';
     s_c.cut = r.cut != 0u;
+    if (r.voice_pause_s) { Contest_SetVoicePause(r.voice_pause_s); }
+    if (r.voice_level)   { Contest_SetVoiceLevel(r.voice_level); }
     s_dirty = false;
 }
 
@@ -50,6 +57,8 @@ void Contest_Tick(uint32_t now_ms)
     r.serial = s_c.serial;
     r.use_text = s_c.use_text ? 1u : 0u;
     r.cut = s_c.cut ? 1u : 0u;
+    r.voice_pause_s = s_c.voice_pause_s;
+    r.voice_level = s_c.voice_level;
     memcpy(r.text, s_c.text, CONTEST_TEXT_LEN);
     r.crc = Log_Crc16(0xFFFFu, &r, sizeof(r) - 2u);
     (void)LogStor_Write(CONTEST_EE_ADDR, &r, sizeof(r));
@@ -65,6 +74,14 @@ void Contest_SetSerial(int n)
 
 void Contest_Advance(void)          { Contest_SetSerial((int)s_c.serial + 1); }
 void Contest_SetCut(bool on)        { if (s_c.cut != on) { s_c.cut = on; s_dirty = s_touched = true; } }
+
+static void set_u8(uint8_t* v, int n, int lo, int hi)
+{
+    n = n < lo ? lo : n > hi ? hi : n;
+    if (*v != (uint8_t)n) { *v = (uint8_t)n; s_dirty = s_touched = true; }
+}
+void Contest_SetVoicePause(int s)   { set_u8(&s_c.voice_pause_s, s, 1, 15); }
+void Contest_SetVoiceLevel(int pct) { set_u8(&s_c.voice_level, pct, 10, 200); }
 
 void Contest_SetUseText(bool on)
 {

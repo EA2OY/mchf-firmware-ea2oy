@@ -74,6 +74,8 @@
 #include "screen_jtty.h"
 #include "contest.h"
 #include "voice_tx.h"
+#include "voice_rec.h"
+#include "ui_v2_kbd.h"
 #include "sstv.h"
 #include "wefax.h"
 #include "navtex.h"
@@ -6803,6 +6805,14 @@ static void UiAction_PlayKeyerBtn3()
 
 static void UiAction_RecordKeyerBtnN(int8_t n)
 {
+	/* EA2OY: in phone modes, held = repeat the recording until a key, the PTT or the dial is touched */
+	if (ts.dmod_mode != DEMOD_CW && ts.dmod_mode != DEMOD_DIGI)
+	{
+		const voice_err_t e = VoiceTx_Repeat(n + 1);
+		UiV2_Toast(e == VT_OK ? "SE REPITE: UNA TECLA LO PARA" : VoiceTx_ErrText(e));
+		return;
+	}
+
 	if (ts.keyer_mode.button_recording == KEYER_BUTTON_NONE
 	        && ts.txrx_mode == TRX_MODE_RX
 	        && !ts.cw_text_entry
@@ -7313,7 +7323,7 @@ bool UiDriver_TimerExpireAndRewind(SysClockTimers sct,uint32_t now, uint32_t div
 #ifdef USE_USBHOST
 #include "usb_host.h"
 #include "usbh_core.h"
-#include "usbh_hid_keybd.h"
+#include "usb_hub.h"
 extern USBH_HandleTypeDef hUsbHostHS;
 #endif
 
@@ -7420,143 +7430,23 @@ void UiDriver_Callback_AudioISR()
 
 }
 
+/* EA2OY: one key per pass, and none while a key press waits to be handled. See ui_v2_kbd.c */
 static void UiDriver_HandleUSB_Keyboard()
 {
 #ifdef USE_USBKEYBOARD
-    if(USBH_HID_GetDeviceType(&hUsbHostHS) == HID_KEYBOARD)
+    static uint8_t present = 0;
+    const uint8_t here = UsbHub_HasKeyboard() ? 1 : 0;
+    usbkbd_key_t k;
+    UsbKbd_SetLayout(ts.ea2oy_kbd_layout);
+    if (here != present)
     {
-        HID_KEYBD_Info_TypeDef *k_pinfo = USBH_HID_GetKeybdInfo(&hUsbHostHS);
-
-        const uint32_t kb_buffer_size = (sizeof(k_pinfo->keys)/sizeof(k_pinfo->keys[0]));
-        static uint8_t keys_buffer[sizeof(k_pinfo->keys)/sizeof(k_pinfo->keys[0])] = { 0 };
-
-        /*
-         * Regarding -> https://www.usb.org/sites/default/files/documents/hid1_11.pdf 72p.
-         *
-         * The order of keycodes in array fields has no significance. Order determination
-         * is done by the host software comparing the contents of the previous report to
-         * the current report. If two or more keys are reported in one report, their order is
-         * indeterminate. Keyboards may buffer events that would have otherwise
-         * resulted in multiple event in a single report.
-         *
-         * So, the code below is keeping the previous report from the keyboard to compare
-         * with the next one and filter out multi-pressed keys. Later this could be used
-         * to determine long press key or repeat key if it's holding - for example:
-         *
-         * Start recording F1-button if F5 was pressed for 2 sec...
-         */
-        if(k_pinfo != NULL)
-        {
-            /*
-             * The discussion about code below was there
-             * -> https://github.com/df8oe/UHSDR/pull/1702
-             */
-            for( uint32_t idx = 0; idx < kb_buffer_size; idx++ )
-            {
-                bool is_exist_in_buffer = false;
-                for( uint32_t i = 0; i < kb_buffer_size; i++ )
-                {
-                    /*
-                     * Looking for the same symbol in prev. array by iterating over this array.
-                     */
-                    if ( keys_buffer[i] == k_pinfo->keys[idx])
-                    {
-                        /*
-                         * if symbol presents in both arrays that means
-                         * it's already handled and we need to ignore it.
-                         */
-                        is_exist_in_buffer = true;
-                        break;
-                    }
-                }
-                if ( is_exist_in_buffer == true )
-                {
-                    /*
-                     * The same character was found in previous report,
-                     * so, Ignoring this one
-                     */
-                    continue;
-                }
-                else
-                {
-                    if (k_pinfo->keys[idx] != 0 && JttyScreen_OnUsbKey(k_pinfo->keys[idx], (char)USBH_HID_GetASCIICode( k_pinfo, idx )))
-                    {
-                        continue;   /* EA2OY: the JTTY screen uses the whole keyboard (F1 here must not key the radio) */
-                    }
-                    switch(k_pinfo->keys[idx])
-                    {
-                    case KEY_ESCAPE:
-                      DigiModes_TxBufferReset();
-                      break;
-                    case KEY_BACKSPACE:
-                        UiDriver_TextMsgClear();
-                      break;
-                    case KEY_F1:
-                      RadioManagement_Request_TxOn();
-                      break;
-                    case KEY_F2:
-                      RadioManagement_Request_TxOff();
-                      break;
-                    case KEY_F5:
-                        if (k_pinfo->lshift)
-                        {
-                            UiAction_RecordKeyerBtn1();
-                        }
-                        else
-                        {
-                            UiAction_PlayKeyerBtn1();
-                        }
-                        break;
-                    case KEY_F6:
-                        if (k_pinfo->lshift)
-                        {
-                            UiAction_RecordKeyerBtn2();
-                        }
-                        else
-                        {
-                            UiAction_PlayKeyerBtn2();
-                        }
-                        break;
-                    case KEY_F7:
-                        if (k_pinfo->lshift)
-                        {
-                            UiAction_RecordKeyerBtn3();
-                        }
-                        else
-                        {
-                            UiAction_PlayKeyerBtn3();
-                        }
-                        break;
-                    case KEY_F8:
-                        if (k_pinfo->lshift)
-                        {
-                            UiAction_ToggleBufferedTXMode();
-                        }
-                        else
-                        {
-                            UiAction_ToggleKeyerMode();
-                        }
-                      break;
-
-                    }
-
-                    uint8_t kbdChar = USBH_HID_GetASCIICode( k_pinfo, idx );
-                    if (kbdChar != '\0')
-                    {
-                      // FIXME seems we can push only into Digi_buffer....
-                      if (is_demod_rtty() || is_demod_psk() || ts.dmod_mode == DEMOD_CW)
-                      {
-                          DigiModes_TxBufferPutChar( kbdChar, KeyBoard );
-                      }
-                      else
-                      {
-                          UiDriver_TextMsgPutChar( kbdChar );
-                      }
-                    }
-                }
-            }
-            memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
-        }
+        present = here;
+        UiV2_Toast(here ? "TECLADO USB" : "SIN TECLADO USB");
+    }
+    if (ks.button_processed == 0 && UsbKbd_Get(&k))
+    {
+        UiDriver_LcdBlankingStartTimer();
+        UiV2Kbd_OnKey(&k);
     }
 #endif // USE_USBKEYBOARD
 }
@@ -7599,6 +7489,7 @@ void UiDriver_TaskHandler_MainTasks()
 #ifdef USE_USBDRIVE
     UsbDrive_Poll();
     VoiceTx_Pump();
+    VoiceRec_Pump();
     if (ts.txrx_mode == TRX_MODE_RX)
     {
         UsbJob_Step();

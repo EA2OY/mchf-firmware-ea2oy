@@ -13,7 +13,7 @@ static struct {
     const char*   title;
     char          buf[TEXT_EDIT_MAX + 1];
     int           len, cur;
-    bool          slash_only, bad, dirty;
+    bool          slash_only, bad, dirty, fresh;
     bool        (*done)(const char*);
     const Screen* ret;
 } E;
@@ -27,11 +27,12 @@ static void step_char(int d)
     int i = p ? (int)(p - k_chars) : 0;
     i = ((i + d) % n + n) % n;
     E.buf[E.cur] = k_chars[i];
+    E.fresh = false;
     E.bad = false;
     E.dirty = true;
 }
 
-static void move(int d) { E.cur = ((E.cur + d) % E.len + E.len) % E.len; E.dirty = true; }
+static void move(int d) { E.fresh = false; E.cur = ((E.cur + d) % E.len + E.len) % E.len; E.dirty = true; }
 
 static int box_x(int i) { return 160 - (E.len * 25 - 3) / 2 + i * 25; }
 
@@ -101,6 +102,44 @@ static bool te_touch(int x, int y, bool hold)
 
 static const Screen TextEdit_Screen = { .name = "Texto", .draw_full = te_draw, .update = te_update, .on_key = te_key, .on_enc = te_enc };
 
+bool TextEdit_TypeKey(char* buf, int len, int* cur, bool* fresh, const usbkbd_key_t* k, char ch)
+{
+    int c = *cur;
+    switch (k->usage) {
+    case UK_BACKSPACE:
+        if (*fresh) { memset(buf, 0, (size_t)len); c = 0; break; }
+        if (c == len - 1 && buf[c]) { buf[c] = '\0'; break; }       /* the cursor stays on the last box once it is full */
+        if (c > 0) { c--; memmove(buf + c, buf + c + 1, (size_t)(len - 1 - c)); buf[len - 1] = '\0'; }
+        break;
+    case UK_DEL:  memmove(buf + c, buf + c + 1, (size_t)(len - 1 - c)); buf[len - 1] = '\0'; break;
+    case UK_LEFT: if (c > 0) { c--; } break;
+    case UK_RIGHT: if (c < len - 1) { c++; } break;
+    case UK_HOME: c = 0; break;
+    case UK_END:  for (c = len - 1; c > 0 && !buf[c - 1]; c--) { } break;
+    default:
+        if (!ch || k->ctrl || k->alt) { return false; }
+        if (*fresh) { memset(buf, 0, (size_t)len); c = 0; }
+        buf[c] = ch;
+        if (c < len - 1) { c++; }
+        break;
+    }
+    *fresh = false;
+    *cur = c;
+    return true;
+}
+
+bool TextEdit_OnUsbKey(const usbkbd_key_t* k)
+{
+    if (Screen_Current() != &TextEdit_Screen) { return false; }
+    if (k->usage == UK_ESC) { return te_key(BUTTON_F5_PRESSED, false); }
+    if (k->usage == UK_ENTER || k->usage == UK_KP_ENTER) { return k->repeat || te_key(BUTTON_F1_PRESSED, false); }
+    char ch = k->ch >= 'a' && k->ch <= 'z' ? (char)(k->ch - 32) : k->ch == ',' ? '.' : k->ch;
+    const char* p = ch ? strchr(k_chars, ch) : NULL;
+    if (!p || (E.slash_only && (p == k_chars || p - k_chars >= 38))) { ch = '\0'; }
+    if (TextEdit_TypeKey(E.buf, E.len, &E.cur, &E.fresh, k, ch)) { E.bad = false; E.dirty = true; }
+    return true;
+}
+
 void TextEdit_RegisterTouch(void) { Screen_SetTouchHandler(&TextEdit_Screen, te_touch); }
 
 void TextEdit_Open(const char* title, const char* text, int max_len, bool slash_only,
@@ -112,6 +151,7 @@ void TextEdit_Open(const char* title, const char* text, int max_len, bool slash_
     E.slash_only = slash_only;
     E.done = done;
     E.ret = return_to;
+    E.fresh = true;
     snprintf(E.buf, (size_t)E.len + 1u, "%s", text);
     Screen_Switch(&TextEdit_Screen);
 }

@@ -112,6 +112,7 @@ static bool begin(UsbJobKind k, phase_t ph)
     if (J.st == UJ_RUNNING) { return false; }
     memset(&J, 0, sizeof J);
     J.kind = k;
+    if (LogFs_IsOpen()) { J.st = UJ_ERROR; J.err = UJE_BUSY; return false; }     /* a voice recording is being used */
     if (!LogFs_IsMounted()) { J.st = UJ_ERROR; J.err = UJE_NO_STICK; return false; }
     if (k != UJK_EXPORT && LogStor_Size() < CFG_IMG_START + CFG_IMG_LEN) { J.st = UJ_ERROR; J.err = UJE_NO_EEPROM; return false; }
     J.ph = ph;

@@ -48,6 +48,7 @@ uint32_t Codec_Reset(uint32_t AudioFreq);
 void     Codec_RestartI2S(void);
 void     Codec_TxSidetoneSetgain(uint8_t mode);
 void     Codec_SwitchMicTxRxMode(uint8_t mode);
+void     Codec_MicInRx(bool on);
 void     Codec_PrepareTx(uint8_t current_txrx_mode);
 
 bool     Codec_ReadyForIrqCall(void);

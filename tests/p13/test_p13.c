@@ -25,6 +25,14 @@
 #include "uhsdr_keypad.h"
 #include "voice_tx.h"
 #include "voice_wav.h"
+#include "voice_rec.h"
+#include "screen_voice.h"
+#include "screen_ftx.h"
+#include "ui_v2_kbd.h"
+#include "text_tx.h"
+#include "audio_driver.h"
+#include "codec.h"
+#include "log_fs.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +47,9 @@ static void save(const char* n) { char p[600]; snprintf(p, sizeof p, "%s/%s.ppm"
 stub_ts_t ts;
 stub_df_t df = { 14090000u };
 static uint32_t now_ms = 5000u;
-static bool     on_air, refuse_key, tx_allowed = true;
+#define on_air ts.txrx_mode
+static bool     refuse_tx, refuse_key, tx_allowed = true, ptt, mic_on;
+stub_ads_t ads;
 static int      n_tx_on, n_tx_off, n_editor, n_rxreset, dbm = -110;
 static char     call[12] = "EA2OY";
 static char     digi[128];
@@ -74,16 +84,26 @@ bool     is_demod_rtty(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_m
 bool     is_demod_psk(void) { return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == UIV2_DIGI_BPSK; }
 bool     RadioManagement_IsTxDisabled(void) { return false; }
 uint32_t RadioManagement_GetTXDialFrequency(void) { return df.tune_new; }
-void     RadioManagement_Request_TxOn(void) { n_tx_on++; on_air = true; }
+void     RadioManagement_Request_TxOn(void) { n_tx_on++; if (!refuse_tx) { on_air = true; } }
 int32_t  DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t s) { size_t n = strlen(digi); (void)s; digi[n] = (char)c; digi[n + 1] = 0; return 0; }
 void     DigiModes_TxBufferReset(void) { digi[0] = 0; }
-static int voice_n;
-voice_err_t VoiceTx_Play(int n) { voice_n = n; return VT_NO_FILE; }
-void     VoiceTx_Stop(void) {}
-bool     VoiceTx_Active(void) { return false; }
-uint8_t  VoiceTx_Percent(void) { return 0; }
-voice_err_t VoiceTx_LastError(void) { return VT_OK; }
-const char* VoiceTx_ErrText(voice_err_t e) { return e == VT_NO_FILE ? "FALTA VOZ1-3.WAV" : ""; }
+uint32_t HAL_GetTick(void) { return now_ms; }
+bool     Board_PttDahLinePressed(void) { return ptt; }
+void     RadioManagement_Request_TxOff(void) { n_tx_off++; on_air = 0; }
+void     RadioManagement_MuteTemporarilyRxAudio(void) {}
+void     Codec_MicInRx(bool on) { mic_on = on; }
+static uint8_t s_ovl;
+uint8_t  Overlay_Owner(void) { return s_ovl; }
+static char toast[60];
+void     UiV2_Toast(const char* t) { snprintf(toast, sizeof toast, "%s", t); }
+bool     UiV2_IsActive(void) { return true; }
+bool     UiV2_OnMainScreen(void) { return Screen_Current() == &Main; }
+bool     UiV2_StopTx(void) { if (VoiceTx_Busy()) { VoiceTx_Stop(); return true; } if (on_air && Screen_Current() == &Main) { DigiModes_TxBufferReset(); on_air = 0; return true; } return false; }
+bool     UiV2_OnUsbKeyEditor(const usbkbd_key_t* k) { (void)k; return false; }
+const Screen FtxScreen = { .name = "ftx" };
+static int inj_key, inj_hold, n_inj;
+void     UiDriver_InjectKey(uint8_t id, uint8_t hold) { inj_key = id; inj_hold = hold; n_inj++; }
+volatile int32_t g_enc_inject[4];
 
 /* the engine: lines appear when the test says so */
 static jtty_line_t L[JTTY_LINES]; static int nl; static uint32_t next_id = 1; static bool changed, txa; static char sent[90]; static uint8_t spec[JTTY_BINS];
@@ -350,7 +370,8 @@ static void test_contest_screen(void)
     ts.dmod_mode = DEMOD_USB; Contest_SetSerial(7); Contest_SetText(""); Contest_SetCut(true); digi[0] = 0;
     Screen_Switch(&Contest_Screen); tick(6);
     const int on0 = n_tx_on;
-    key(BUTTON_F2_PRESSED); CHECK(voice_n == 2 && n_tx_on == on0); tick(5); save("p13_concurso_voz");
+    LogFs_HostSetPresent(false);
+    key(BUTTON_F2_PRESSED); CHECK(n_tx_on == on0 && !on_air); tick(5); save("p13_concurso_voz");
     ts.dmod_mode = DEMOD_CW; tick(6);
     key(BUTTON_F1_PRESSED); CHECK(!strcmp(digi, "CQ TEST EA2OY EA2OY TEST ") && on_air);
     key(BUTTON_F2_PRESSED); CHECK(!strncmp(digi, "CQ", 2));
@@ -391,11 +412,158 @@ static void test_mem_screen(void)
     (void)Screen_OnKey(BUTTON_F3_PRESSED, true); n = 0; for (int i = 0; i < 3; i++) { n += Mem_Read(i, &m); } CHECK(n == 2);
 }
 
+/* ---------------------------------------------------------------- voice: the radio, 1 ms at a time */
+static double mic_amp = 3000.0, out_e; static uint32_t mic_n, out_n; static int stall_ms;
+static void run(int ms)
+{
+    static uint32_t rest;
+    while (ms--) {
+        now_ms++;
+        rest += 48u;
+        while (rest >= 32u) {
+            float b[32]; rest -= 32u;
+            for (int i = 0; i < 32; i++) { b[i] = (float)(mic_amp * sin(6.283185307 * 1000.0 * mic_n++ / 48000.0)); }
+            if (!on_air && VoiceRec_Active()) { VoiceRec_Isr(b, 32); }
+            if (on_air ? VoiceTx_Isr(b, 32) : VoiceTx_IsrListen(b, 32)) { for (int i = 0; i < 32; i++) { out_e += b[i] * b[i]; out_n++; } }
+        }
+        if (stall_ms) { stall_ms--; continue; }
+        if (now_ms % 5u == 0u) { VoiceTx_Pump(); VoiceRec_Pump(); }
+        if (now_ms % 50u == 0u) { Screen_Update(); }
+    }
+}
+static double rms(void) { const double r = out_n ? sqrt(out_e / out_n) : 0; out_e = 0; out_n = 0; return r; }
+static bool has(const char* n) { return LogFs_Exists(n); }
+static long size(const char* n) { char p[600]; snprintf(p, sizeof p, "%s/%s", outdir, n); FILE* f = fopen(p, "rb"); if (!f) { return -1; } fseek(f, 0, SEEK_END); const long l = ftell(f); fclose(f); return l; }
+
+static void test_voice(void)
+{
+    char d[520]; snprintf(d, sizeof d, "%s/", outdir); LogFs_HostSetDir(d);
+    LogFs_Remove("VOZ1.WAV"); LogFs_Remove("VOZ2.WAV"); LogFs_Remove("VOZ3.WAV"); LogFs_Remove("VOZTMP.WAV");
+    Contest_Load(); Contest_SetVoicePause(5); Contest_SetVoiceLevel(100);
+    ts.dmod_mode = DEMOD_USB; ts.tx_gain[TX_AUDIO_MIC] = 4; on_air = 0; const int on0 = n_tx_on;           /* gain 2 */
+    VoiceScreen_RegisterTouch();
+    LogFs_HostSetPresent(false); CHECK(VoiceRec_Start(1) == VT_NO_USB && VoiceTx_Play(1) == VT_NO_USB);
+    LogFs_HostSetPresent(true); (void)LogFs_Mount(); CHECK(VoiceTx_Play(1) == VT_NO_FILE && VoiceTx_Listen(1) == VT_NO_FILE && VoiceTx_Seconds(1) == -1);
+    VoiceScreen_Open(&Contest_Screen); run(200); save("p13_voz_vacio");
+
+    /* record 4 s with F1, without ever keying */
+    key(BUTTON_F1_PRESSED); CHECK(VoiceRec_Active() && mic_on); run(4000); CHECK(has("VOZTMP.WAV") && !has("VOZ1.WAV")); save("p13_voz_graba");
+    CHECK(VoiceTx_Play(1) == VT_BUSY && VoiceTx_Listen(2) == VT_BUSY && VoiceTx_Repeat(1) == VT_BUSY);
+    key(BUTTON_F1_PRESSED); CHECK(!VoiceRec_Active() && !mic_on && has("VOZ1.WAV") && !has("VOZTMP.WAV") && !LogFs_IsOpen());
+    const long s1 = size("VOZ1.WAV"); CHECK(s1 > 44 + 2 * 12000 * 34 / 10 && s1 < 44 + 2 * 12000 * 38 / 10);
+    run(200); CHECK(VoiceTx_Seconds(1) == 4); save("p13_voz_hecha");
+    /* listen: the level recorded, in RX */
+    key(BUTTON_F2_PRESSED); CHECK(VoiceTx_Listening() && VoiceTx_Busy() && !VoiceTx_Active()); (void)rms(); run(2000);
+    { const double r = rms(); CHECK(r > 0.95 * 6000 / 1.41421 && r < 1.05 * 6000 / 1.41421); }
+    run(2500); CHECK(!VoiceTx_Busy() && n_tx_on == on0 && !on_air && VoiceTx_LastError() == VT_OK && !LogFs_IsOpen());
+
+    /* what goes wrong leaves the old file (off the screen, which reads the errors itself) */
+    Screen_Switch(&Main);
+    CHECK(VoiceRec_Start(1) == VT_OK); run(500); VoiceRec_Stop(true); CHECK(VoiceRec_LastError() == VT_SHORT);
+    CHECK(VoiceRec_Start(1) == VT_OK); run(2000); VoiceRec_Stop(false); CHECK(VoiceRec_LastError() == VT_OK);
+    CHECK(VoiceRec_Start(1) == VT_OK); run(1000); LogFs_HostFailWritesAfter(2000); run(1000); CHECK(!VoiceRec_Active() && VoiceRec_LastError() == VT_WRITE && !mic_on); LogFs_HostFailWritesAfter(-1);
+    CHECK(VoiceRec_Start(1) == VT_OK); run(1000); stall_ms = 2500; run(2600); CHECK(!VoiceRec_Active() && VoiceRec_LastError() == VT_WRITE);
+    CHECK(VoiceRec_Start(1) == VT_OK); run(1000); LogFs_HostSetPresent(false); run(100); CHECK(!VoiceRec_Active() && VoiceRec_LastError() == VT_CUT); LogFs_HostSetPresent(true); (void)LogFs_Mount();
+    CHECK(VoiceRec_Start(1) == VT_OK); run(1000); on_air = 1; mic_on = true; run(10); CHECK(!VoiceRec_Active() && mic_on && VoiceRec_LastError() == VT_CUT); on_air = 0; mic_on = false;
+    CHECK(VoiceRec_Start(1) == VT_OK); run(1000); s_ovl = OVL_SSTV; run(10); CHECK(!VoiceRec_Active()); s_ovl = 0; (void)VoiceRec_LastError();
+    CHECK(size("VOZ1.WAV") == s1 && !has("VOZTMP.WAV") && !LogFs_IsOpen());
+    ts.tx_audio_source = TX_AUDIO_DIG; CHECK(VoiceRec_Start(1) == VT_SOURCE); ts.tx_audio_source = TX_AUDIO_MIC;
+    ptt = true; CHECK(VoiceRec_Start(1) == VT_BUSY && VoiceTx_Play(1) == VT_BUSY); ptt = false;
+    /* a stick that stops for 1 s loses nothing; the warning of too much level; 90 s at most */
+    CHECK(VoiceRec_Start(2) == VT_OK); mic_amp = 20000; run(1000); { bool c; CHECK(VoiceRec_Level(&c) == 100 && c); } stall_ms = 1000; run(100000); mic_amp = 3000;
+    CHECK(!VoiceRec_Active() && size("VOZ2.WAV") > 44 + 24000 * 89 && size("VOZ2.WAV") <= 44 + 24000 * 90 + 2000 && VoiceTx_Seconds(2) == 90);
+    Screen_Switch(&Main); CHECK(n_tx_on == on0);
+
+    /* on air: once, with the level of the setting */
+    Contest_SetVoiceLevel(50); CHECK(VoiceTx_Play(1) == VT_OK && on_air && VoiceTx_Active()); (void)rms(); run(2000);
+    { const double r = rms(); CHECK(r > 0.45 * 6000 / 1.41421 && r < 0.55 * 6000 / 1.41421); }
+    run(3000); CHECK(!on_air && !VoiceTx_Busy() && n_tx_on == on0 + 1); Contest_SetVoiceLevel(100);
+    tx_allowed = false; CHECK(VoiceTx_Play(1) == VT_NO_TX && !on_air && VoiceTx_Repeat(1) == VT_NO_TX && !VoiceTx_Busy()); tx_allowed = true;
+    ts.dmod_mode = DEMOD_CW; CHECK(VoiceTx_Play(1) == VT_MODE && VoiceTx_Repeat(1) == VT_MODE && !on_air); ts.dmod_mode = DEMOD_USB;
+
+    /* repetition: 3.6 s of message and 5 s of pause, no more than 10 minutes */
+#define REP() do { CHECK(VoiceTx_Repeat(1) == VT_OK && on_air); run(1000); } while (0)
+#define PAUSE() do { run(4500); CHECK(!on_air && VoiceTx_Repeating() && VoiceTx_PauseMs() > 0u); } while (0)
+    int a = n_tx_on; REP(); PAUSE(); run(5000); CHECK(on_air && n_tx_on == a + 2);
+    { uint32_t t = 0; while (VoiceTx_Repeating() && t < 700000u) { run(1000); t += 1000; } CHECK(t > 580000u && t < 612000u); run(6000); CHECK(!on_air && !VoiceTx_Busy() && n_tx_on - a > 60); }
+    /* everything that ends it, in the pause: and then nothing keys again */
+#define ENDS(what, undo) do { REP(); PAUSE(); a = n_tx_on; what; run(300); CHECK(!VoiceTx_Repeating()); undo; run(20000); CHECK(n_tx_on == a && !on_air); (void)VoiceTx_LastError(); } while (0)
+    ENDS(VoiceTx_Stop(), (void)0);
+    ENDS(ptt = true, ptt = false);
+    ENDS(ts.ptt_req = true, ts.ptt_req = false);
+    ENDS(on_air = 1, on_air = 0);
+    ENDS(df.tune_new += 10, (void)0);
+    ENDS(ts.dmod_mode = DEMOD_LSB, ts.dmod_mode = DEMOD_USB);
+    ENDS(s_ovl = OVL_FTX, s_ovl = 0);
+    ENDS(ts.tune = true, ts.tune = false);
+    ENDS((LogFs_HostSetPresent(false), run(6000)), (LogFs_HostSetPresent(true), (void)LogFs_Mount()));
+    ENDS((tx_allowed = false, run(6000)), tx_allowed = true);
+    /* and on air */
+    REP(); a = n_tx_on; VoiceTx_Stop(); CHECK(!on_air); run(20000); CHECK(n_tx_on == a);
+    REP(); a = n_tx_on; ptt = true; run(10); CHECK(!VoiceTx_Busy() && on_air); ptt = false; on_air = 0; run(20000); CHECK(n_tx_on == a);          /* the operator takes over */
+    REP(); a = n_tx_on; on_air = 0; run(20000); CHECK(n_tx_on == a && VoiceTx_LastError() == VT_CUT);                                      /* something cut the transmission */
+    refuse_tx = true; CHECK(VoiceTx_Repeat(1) == VT_OK); a = n_tx_on; run(20000); CHECK(!VoiceTx_Busy() && n_tx_on == a); refuse_tx = false; (void)VoiceTx_LastError();
+    /* FM with squelch: waits while somebody talks, and a second more */
+    ts.dmod_mode = DEMOD_FM; ts.fm_sql_threshold = 5; ads.fm_conf.squelched = true; REP(); PAUSE(); a = n_tx_on; ads.fm_conf.squelched = false; run(20000); CHECK(n_tx_on == a && VoiceTx_Repeating());
+    ads.fm_conf.squelched = true; run(700); CHECK(!on_air); run(600); CHECK(on_air); VoiceTx_Stop(); ts.dmod_mode = DEMOD_USB; ts.fm_sql_threshold = 0;
+
+    /* the screen: F4 needs to be held, leaving discards what is being recorded */
+    VoiceScreen_Open(&Main); run(100); key(BUTTON_F4_PRESSED); CHECK(has("VOZ1.WAV")); (void)Screen_OnKey(BUTTON_F4_PRESSED, true); CHECK(!has("VOZ1.WAV") && has("VOZ2.WAV"));
+    key(BUTTON_F1_PRESSED); run(1500); CHECK(VoiceRec_Active() && Screen_OnKey(BUTTON_BNDP_PRESSED, false)); key(BUTTON_F5_PRESSED); CHECK(!VoiceRec_Active() && !has("VOZ1.WAV") && !has("VOZTMP.WAV") && Screen_Current() == &Main);
+    LogFs_Remove("VOZ2.WAV");
+}
+
+/* ---------------------------------------------------------------- USB keyboard */
+static void ukey(uint8_t u, char c, int mod) { const usbkbd_key_t k = { u, c, (mod & 1) != 0, (mod & 2) != 0, 0, (mod & 4) != 0 }; UiV2Kbd_OnKey(&k); }
+static void utype(const char* s) { for (; *s; s++) { ukey(*s >= '1' && *s <= '9' ? (uint8_t)(0x1E + *s - '1') : 4, *s, 0); } }
+static void test_kbd(void)
+{
+    Screen_Switch(&Main); ts.dmod_mode = DEMOD_USB; on_air = 0; digi[0] = 0; int a = n_tx_on, n = n_inj;
+    /* function keys: as those of the radio, once per press */
+    ukey(UK_F1 + 2, 0, 0); CHECK(inj_key == BUTTON_F3_PRESSED && !inj_hold && n_inj == n + 1);
+    ukey(UK_F1 + 2, 0, 4); ukey(UK_PGUP, 0, 4); CHECK(n_inj == n + 1);
+    ukey(UK_F1, 0, 1); CHECK(inj_key == BUTTON_F1_PRESSED && inj_hold);
+    ukey(UK_PGDN, 0, 0); CHECK(inj_key == BUTTON_BNDM_PRESSED && !inj_hold);
+    ukey(UK_UP, 0, 0); ukey(UK_UP, 0, 4); ukey(UK_DOWN, 0, 0); CHECK(g_enc_inject[UIV2_ENCFREQ] == 1);
+    ukey(UK_RIGHT, 0, 0); CHECK(inj_key == BUTTON_STEPP_PRESSED); n = n_inj; ukey(UK_ESC, 0, 0); CHECK(n_inj == n);
+    /* frequency: a digit opens the editor */
+#define FREQ(t, hz) do { utype(t); CHECK(Screen_Current() != &Main); ukey(UK_ENTER, 0, 0); CHECK(Screen_Current() == &Main && df.tune_new == (hz)); } while (0)
+    FREQ("7074", 7074000u); FREQ("14074.5", 14074500u); FREQ("7.074", 7074000u); FREQ("14,2", 14200000u); FREQ("28", 28000000u); FREQ("145500", 145500000u); FREQ("10138.75", 10138750u);
+    utype("5"); tick(1); save("p13_frecuencia"); ukey(UK_BACKSPACE, 0, 0); ukey(UK_ENTER, 0, 0); CHECK(Screen_Current() != &Main);
+    utype("1.2.3"); ukey(UK_ENTER, 0, 0); CHECK(Screen_Current() != &Main); ukey(UK_ESC, 0, 0); CHECK(Screen_Current() == &Main && df.tune_new == 10138750u);
+    on_air = 1; utype("7"); CHECK(Screen_Current() == &Main); on_air = 0; utype("a"); CHECK(!UiV2Kbd_Line() && Screen_Current() == &Main);
+    /* text: nothing is sent while typing, only with Enter, and not if it is being held */
+    ts.dmod_mode = DEMOD_CW; utype("cq de EA2OY 7x"); ukey(UK_BACKSPACE, 0, 0); CHECK(!on_air && n_tx_on == a && !digi[0] && !strcmp(UiV2Kbd_Line(), "cq de EA2OY 7"));
+    ukey(UK_ENTER, 0, 4); CHECK(!on_air);
+    call[0] = 0; n = n_editor; ukey(UK_ENTER, 0, 0); CHECK(!on_air && n_editor == n + 1); strcpy(call, "EA2OY");
+    ts.cw_keyer_mode = CW_KEYER_MODE_STRAIGHT; ukey(UK_ENTER, 0, 0); CHECK(!on_air && UiV2Kbd_Line()); ts.cw_keyer_mode = 0;
+    ukey(UK_ENTER, 0, 0); CHECK(on_air && n_tx_on == a + 1 && !strcmp(digi, "cq de EA2OY 7 ") && !UiV2Kbd_Line());
+    utype("tu"); ukey(UK_ENTER, 0, 0); CHECK(n_tx_on == a + 1 && !strcmp(UiV2Kbd_Line(), "tu"));                     /* still on air: waits */
+    ukey(UK_ESC, 0, 0); CHECK(!on_air && !digi[0] && UiV2Kbd_Line()); ukey(UK_ESC, 0, 0); CHECK(!UiV2Kbd_Line());
+    ukey(UK_ENTER, 0, 0); CHECK(!on_air);
+    ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = UIV2_DIGI_RTTY; for (int i = 0; i < 100; i++) { utype("A"); } CHECK(strlen(UiV2Kbd_Line()) == 59u);
+    ts.digital_mode = UIV2_DIGI_BPSK; CHECK(!UiV2Kbd_Line());                                                       /* another mode: another line */
+    utype("73"); tx_allowed = false; ukey(UK_ENTER, 0, 0); CHECK(!on_air); tx_allowed = true; ukey(UK_ENTER, 0, 0); CHECK(on_air && !strcmp(digi, "73\x04")); on_air = 0;
+    ukey(9, 'f', 2); CHECK(Screen_Current() != &Main); ukey(UK_ESC, 0, 0); a = n_tx_on;
+    /* another screen: Esc is its key to leave, arrows are ENC2 and ENC3, characters do nothing */
+    ts.dmod_mode = DEMOD_CW; Contest_SetSerial(10); Screen_Switch(&Contest_Screen); tick(1); n = n_inj;
+    utype("abc"); ukey(UK_ENTER, 0, 0); CHECK(!on_air && !UiV2Kbd_Line()); ukey(UK_RIGHT, 0, 0); CHECK(Contest_Get()->serial == 11u);
+    ukey(UK_ESC, 0, 0); CHECK(n_inj == n + 1 && inj_key == BUTTON_F5_PRESSED);
+    /* the text editor */
+    Contest_SetText("OLD"); (void)Screen_OnKey(BUTTON_F4_PRESSED, true); utype("na.1/"); ukey(UK_LEFT, 0, 0); ukey(UK_BACKSPACE, 0, 0); ukey(UK_ENTER, 0, 0);
+    CHECK(Screen_Current() == &Contest_Screen && !strcmp(Contest_Get()->text, "NA/"));
+    (void)Screen_OnKey(BUTTON_F4_PRESSED, true); ukey(UK_END, 0, 0); utype("2"); ukey(UK_ENTER, 0, 0); CHECK(!strcmp(Contest_Get()->text, "NA/2"));
+    (void)Screen_OnKey(BUTTON_F4_PRESSED, true); utype("123456789"); ukey(UK_BACKSPACE, 0, 0); ukey(UK_BACKSPACE, 0, 0); ukey(UK_ENTER, 0, 0); CHECK(!strcmp(Contest_Get()->text, "123456"));
+    /* JTTY takes it all, but a key held down neither sends nor presses F1 twice */
+    Screen_Switch(&Jtty_Screen); tick(2); txa = false; a = n_tx_on; utype("hi"); ukey(UK_ENTER, 0, 4); CHECK(!on_air && n_tx_on == a); ukey(UK_ENTER, 0, 0); CHECK(on_air && !strcmp(sent, "HI"));
+    ukey(UK_ESC, 0, 0); tick(3); CHECK(!on_air && Screen_Current() == &Jtty_Screen); n = n_inj; ukey(UK_ESC, 0, 0); (void)n; Screen_Switch(&Main); on_air = 0;
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1) { snprintf(outdir, sizeof outdir, "%s", argv[1]); }
     test_contest(); test_adif(); test_wav(); test_memories();
-    test_jtty_screen(); test_contest_screen(); test_mem_screen();
+    test_jtty_screen(); test_contest_screen(); test_mem_screen(); test_voice(); test_kbd();
     printf("p13: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

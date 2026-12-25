@@ -4587,6 +4587,11 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             txt_ptr = ts.ea2oy_scope_center ? "Si" : "No";
             break;
 
+        case MENU_EA2OY_KBD_LAYOUT:
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_kbd_layout, 0, 1, 0, 1);
+            txt_ptr = ts.ea2oy_kbd_layout ? "US" : "Espanol";
+            break;
+
         case MENU_EA2OY_IQ96:
             var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_iq96, 0, 1, 0, 1);
             if (var_change && LogStor_Size() >= 0x2000u)

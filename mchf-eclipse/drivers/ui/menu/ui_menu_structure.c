@@ -520,6 +520,7 @@ const MenuDescriptor ea2oyGroup[] =
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_IQ96, NULL, "Ancho espectro", UiMenuDesc("EXPERIMENTAL. 48 kHz (normal) o 96 kHz: el codec muestrea a 96 kHz y el espectro x1 muestra el doble de ancho. Se aplica al reiniciar (guardar config o apagar con POWER). Si el equipo no arranca bien a 96 kHz, al siguiente encendido vuelve solo a 48 kHz") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CAL, NULL, "Calibrar fondo", UiMenuDesc("Sin antena (o con carga) y en RX: mide unos segundos el ruido propio y guarda un perfil para quitar el pico central y espurias fijas. Con zoom distinto se usa Auto") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_BAT_ALARM, NULL, "Alarma Bateria", UiMenuDesc("Low battery voltage warning threshold (Off or 10.5V..12.5V)") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_KBD_LAYOUT, NULL, "Teclado USB", UiMenuDesc("Distribucion del teclado USB: Espanol o US. Se enchufa en el USB grande, solo o con un pendrive a traves de un hub") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_LOG_USB, NULL, "Log / USB", UiMenuDesc("Open QSO Log & USB pendrive manager screen") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_LOG_EXPORT, NULL, "Exportar ADIF", UiMenuDesc("Export EEPROM QSO log to LOG.ADI on USB pendrive") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_CFG_BACKUP, NULL, "Copia Config", UiMenuDesc("Save EEPROM configuration backup to CFGBAK.BIN on USB pendrive") },

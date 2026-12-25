@@ -716,6 +716,7 @@ typedef struct TransceiverState
     uint8_t ea2oy_ui_theme;  /* 0 = Oscuro, 1 = Alto Contr., 2 = Noct. Rojo */
     uint8_t ea2oy_bat_alarm; /* 0 = Off, 1..21 = 10.5..12.5 V (default 6 = 11.0 V) */
     uint8_t ea2oy_scope_center; /* FENIX: 1 = tuned frequency centred (narrower x1 view), 0 = full width */
+    uint8_t ea2oy_kbd_layout;  /* FENIX: USB keyboard 0 = Spanish, 1 = US */
     uint8_t ea2oy_iq96;        /* FENIX: 0 = 48 kHz, 1 = 96 kHz IQ sampling (scope width), applied at boot */
     uint8_t ea2oy_scope_clean; /* FENIX: 0 = Off, 1 = Auto (centre spike), 2 = Calibrated profile */
 

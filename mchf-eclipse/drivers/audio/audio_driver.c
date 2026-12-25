@@ -59,6 +59,8 @@
 #include "cw2.h"
 #include "psk_afc.h"
 #include "tsig_detect.h"
+#include "voice_tx.h"
+#include "voice_rec.h"
 #ifdef bool
 #undef bool
 #endif
@@ -3107,11 +3109,35 @@ void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t
             to_rx = false;                          // caused by the content of the buffers from TX - used on return from SSB TX
         }
 
+        if (VoiceRec_Active())      // EA2OY: the codec gives the microphone, not the receiver
+        {
+            float32_t mic[blockSize];
+            for (int i = 0; i < blockSize; i++) { mic[i] = I2S_IqSample_2_Int16(iq[i].l); }
+            VoiceRec_Isr(mic, blockSize);
+            muted = true;
+            AudioDriver_IqFillSilence(iq, blockSize);
+        }
+
 #ifdef USE_CONVOLUTION
         AudioDriver_RxProcessorConvolution(iq, audio, blockSize, muted);
 #else
         AudioDriver_RxProcessor(iq, audio, blockSize, muted);
 #endif
+        {
+            // EA2OY: a voice message in the loudspeaker instead of the receiver. Both outputs with the levels of AudioDriver_RxProcessor
+            float32_t v[blockSize];
+            if (VoiceTx_IsrListen(v, blockSize))
+            {
+                const float32_t g = (ts.rx_gain[RX_AUDIO_SPKR].value > CODEC_SPEAKER_MAX_VOLUME ? (float32_t)ts.rx_gain[RX_AUDIO_SPKR].active_value : 1.0f) / LINE_OUT_SCALING_FACTOR;
+                for (int i = 0; i < blockSize; i++)
+                {
+                    const float32_t s = v[i] * g;
+                    audio[i].l = I2S_Int16_2_AudioSample((int16_t)(s > 32767.0f ? 32767.0f : s < -32767.0f ? -32767.0f : s));
+                    audio[i].r = I2S_Int16_2_AudioSample((int16_t)v[i]);
+                }
+            }
+        }
+
         if (ts.audio_dac_muting_buffer_count > 0)
         {
             ts.audio_dac_muting_buffer_count--;

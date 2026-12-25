@@ -30,9 +30,12 @@
 #include "screen_jtty.h"
 #include "contest.h"
 #include "screen_contest.h"
+#include "screen_voice.h"
 #include "screen_memories.h"
 #include "text_edit.h"
 #include "voice_tx.h"
+#include "ui_v2_kbd.h"
+#include "uhsdr_digi_buffer.h"
 #include "wefax.h"
 #include "digitext.h"
 #include "digitext_view.h"
@@ -1741,6 +1744,7 @@ static struct {
     bool          active;
     bool          dirty;
     bool          edit_grid;
+    bool          fresh;      /* nothing changed yet: see TextEdit_TypeKey */
     uint8_t       cursor;
     char          buf[12];
     bool          invalid;    /* GUARDAR refused: explain the format */
@@ -1868,6 +1872,7 @@ static bool cg_on_key(uint8_t key, bool hold)
 static void cg_on_enc(uint8_t enc, int delta)
 {
     if (delta == 0) { return; }
+    s_cgedit.fresh = false;
     int max_len = s_cgedit.edit_grid ? 6 : 10;
     if (enc == UIV2_ENC2 || enc == UIV2_ENCFREQ) {
         int c = ((int)s_cgedit.cursor + delta) % max_len;
@@ -2958,7 +2963,12 @@ static void sync_main_state(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
 
     /* decoder text line (native RTTY/PSK/CW decoders buffer it in UiDriver_TextMsgPutChar) */
     ms->decoder_active = (s->decoder != 0u);
-    if (ms->decoder_active) {
+    const char* typed = UiV2Kbd_Line();
+    if (typed) {                          /* line being typed on the USB keyboard: its end, with a cursor */
+        const size_t n = strlen(typed), room = 44u;
+        ms->decoder_active = true;
+        snprintf(ms->decoder_text, sizeof ms->decoder_text, "> %s_", typed + (n > room ? n - room : 0u));
+    } else if (ms->decoder_active) {
         (void)UiV2Radio_DecoderText(ms->decoder_text, (int)sizeof ms->decoder_text);
     }
 
@@ -3116,6 +3126,7 @@ void UiV2_Init(void)
     SstvTx_RegisterTouch();
     JttyScreen_RegisterTouch();
     ContestScreen_RegisterTouch();
+    VoiceScreen_RegisterTouch();
     MemScreen_RegisterTouch();
     TextEdit_RegisterTouch();
     Contest_Load();
@@ -3169,11 +3180,47 @@ void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to)
 {
     s_cgedit.edit_grid = edit_grid;
     s_cgedit.cursor    = 0u;
+    s_cgedit.fresh     = true;
     s_cgedit.invalid   = false;
     s_cgedit.return_to = return_to ? return_to : &MainScreen;
     memset(s_cgedit.buf, 0, sizeof(s_cgedit.buf));
     snprintf(s_cgedit.buf, sizeof(s_cgedit.buf), "%s", edit_grid ? s_my_grid : s_my_call);
     Screen_Switch(&CallGridEditor_Screen);
+}
+
+bool UiV2_OnUsbKeyEditor(const usbkbd_key_t* k)
+{
+    if (Screen_Current() != &CallGridEditor_Screen) { return false; }
+    if (k->usage == UK_ESC) { cg_finish(false); return true; }
+    if (k->usage == UK_ENTER || k->usage == UK_KP_ENTER) { if (!k->repeat) { cg_finish(true); } return true; }
+    if (k->usage == UK_UP || k->usage == UK_DOWN) { cg_on_enc(UIV2_ENC3, k->usage == UK_UP ? 1 : -1); return true; }
+    int cur = s_cgedit.cursor;
+    const int pos = s_cgedit.fresh ? 0 : cur;
+    char ch = k->ch;
+    const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+    if (letter) { ch = (char)((s_cgedit.edit_grid && pos >= 4) ? (ch | 0x20) : (ch & ~0x20)); }
+    else if (!((ch >= '0' && ch <= '9') || (ch == '/' && !s_cgedit.edit_grid))) { ch = '\0'; }
+    if (TextEdit_TypeKey(s_cgedit.buf, s_cgedit.edit_grid ? 6 : 10, &cur, &s_cgedit.fresh, k, ch)) {
+        s_cgedit.cursor  = (uint8_t)cur;
+        s_cgedit.invalid = false;
+        s_cgedit.dirty   = true;
+    }
+    return true;
+}
+
+bool UiV2_OnMainScreen(void) { return Screen_Current() == &MainScreen; }
+
+bool UiV2_StopTx(void)
+{
+    const bool on = VoiceTx_Busy() || UiV2Radio_IsTx() || ts.tune || s_main_t1.active;
+    if (!on) { return false; }
+    if (VoiceTx_Busy()) { VoiceTx_Stop(); }
+    DigiModes_TxBufferReset();
+    if (s_main_t1.active) { main_t1_stop(); }
+    else if (ts.tune) { UiV2Radio_ToggleTune(); }
+    else if (Screen_Current() != &MainScreen) { return false; }      /* the key SALIR of that screen knows how to end its TX */
+    else if (UiV2Radio_IsTx()) { UiV2Radio_TxStop(); }
+    return true;
 }
 
 void UiV2_ReturnToMain(void)
@@ -3406,6 +3453,11 @@ bool UiV2_OnKey(uint8_t key, bool hold)
     if (!s_uiv2_active) {
         return false;
     }
+    if (VoiceTx_Repeating()) {          /* any key ends a repeated voice message, and does nothing else */
+        VoiceTx_Stop();
+        UiV2_Toast("REPETICION PARADA");
+        return true;
+    }
 
     /* Band+/- standard frequency stepping when in a standard digital mode */
     if (!hold && (key == BUTTON_BNDP_PRESSED || key == BUTTON_BNDM_PRESSED)) {
@@ -3490,5 +3542,6 @@ bool UiV2_OnTouch(int x, int y, bool hold)
     if (!s_uiv2_active) {
         return false;
     }
+    if (VoiceTx_Repeating()) { VoiceTx_Stop(); UiV2_Toast("REPETICION PARADA"); return true; }
     return Screen_OnTouch(x, y, hold);
 }

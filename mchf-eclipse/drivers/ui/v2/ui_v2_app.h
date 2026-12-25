@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "screen.h"
+#include "usb_kbd.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,6 +41,9 @@ void UiV2_OpenApps(void);
 void UiV2_OpenLogUsb(void);
 void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to);
 void UiV2_ReturnToMain(void);
+bool UiV2_OnMainScreen(void);
+bool UiV2_StopTx(void);                              /* ends what the radio is sending; false if it was not */
+bool UiV2_OnUsbKeyEditor(const usbkbd_key_t* k);     /* callsign and locator editor; false if not on the screen */
 
 void        UiV2_SetCallGrid(const char* callsign, const char* grid);
 const char* UiV2_GetCallsign(void);

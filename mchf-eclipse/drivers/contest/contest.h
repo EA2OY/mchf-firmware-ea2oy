@@ -13,6 +13,8 @@ typedef struct {
     bool     use_text;                  /* send the fixed text (zone, province...) instead of the number */
     bool     cut;                       /* CW: 0 and 9 as T and N */
     char     text[CONTEST_TEXT_LEN + 1];
+    uint8_t  voice_pause_s;             /* repeated voice message: pause between transmissions, 1..15 s */
+    uint8_t  voice_level;               /* level of the recordings on air, 10..200 % */
 } contest_t;
 
 void        Contest_Load(void);                 /* defaults if the EEPROM holds nothing valid */
@@ -22,6 +24,8 @@ void        Contest_SetSerial(int n);           /* wraps inside 1..9999 */
 void        Contest_Advance(void);              /* QSO finished: next number */
 void        Contest_SetUseText(bool on);
 void        Contest_SetCut(bool on);
+void        Contest_SetVoicePause(int s);       /* both clamp to their range */
+void        Contest_SetVoiceLevel(int pct);
 bool        Contest_SetText(const char* s);     /* A-Z 0-9 and '/', upper-cased */
 
 /* what is sent now: "007" or the text. cw = cut numbers if enabled */

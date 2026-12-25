@@ -165,8 +165,8 @@
 #ifdef USE_USBHOST
     // define additional USBHOST related "switches" only here!
     #define USE_USBDRIVE
-    // Single USB Host port: pendrive MSC only (EA2OY has no USB keyboard)
-    // #define USE_USBKEYBOARD
+    // EA2OY: keyboard and hub, drivers/usb/host/fenix
+    #define USE_USBKEYBOARD
 #endif
 
 

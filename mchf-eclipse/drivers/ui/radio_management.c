@@ -56,6 +56,7 @@
 #include "ftx.h"
 #include "jtty.h"
 #include "voice_tx.h"
+#include "voice_rec.h"
 #include "wspr.h"
 #include "beacon.h"
 #include "sstv_tx_feed.h"   /* EA2OY: Sstv_TxFeedActive() for IsDigiTxMode — hold TX during SSTV rendering */
@@ -1511,6 +1512,11 @@ void RadioManagement_HandlePttOnOff()
     // not when tuning, in this case we are TXing already anyway until tune is being stopped
     if(ts.tune == false)
     {
+        // EA2OY: no transmission while a voice message is being recorded, the microphone is in use
+        if (ts.ptt_req && VoiceRec_Active())
+        {
+            ts.ptt_req = false;
+        }
         // we are asked to start TX
         if(ts.ptt_req)
         {
