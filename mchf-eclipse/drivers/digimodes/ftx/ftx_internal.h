@@ -21,7 +21,7 @@
 #define FTX_FREQ_OSR_FT4   1
 #endif
 #ifndef FTX_TIME_OSR_FT2
-#define FTX_TIME_OSR_FT2   1      /* FT2 = FT4 at 2x rate; 1x1 default (short slot) */
+#define FTX_TIME_OSR_FT2   2      /* as FT4: at 1 every signal in one quarter of the symbol phases is lost */
 #endif
 #ifndef FTX_FREQ_OSR_FT2
 #define FTX_FREQ_OSR_FT2   1

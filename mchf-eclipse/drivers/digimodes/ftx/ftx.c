@@ -321,44 +321,87 @@ static float db_to_pow(float db)
     return expf(db * 0.230258509f);
 }
 
-/* WSJT-X style SNR (dB in 2500 Hz): power at the transmitted tones versus the tone 4 bins above (mod 8). */
-#ifndef FTX_SNR_OFFSET_DB
-#define FTX_SNR_OFFSET_DB  (-27.0f)
+/* Signal report: dB in 2500 Hz, the WSJT-X convention.
+ * Signal = power in the transmitted tone and its two neighbours (a Hann bin triplet holds the same energy
+ *          whatever the offset from the bin centre), averaged over the symbols, noise removed.
+ * Noise  = lower quartile of the waterfall around the signal, converted to a mean. The quartile ignores the
+ *          other stations, and unlike "the tone 4 bins above" it does not contain the signal's own leakage,
+ *          which used to cap every strong report near 0 dB.
+ * The offsets turn a bin into 2500 Hz (they depend on the bin width, so on the protocol) and were trimmed
+ * with synthetic signals of known level: tests/p5/eval_snr.py. */
+#ifndef FTX_SNR_OFFSET_FT8
+#define FTX_SNR_OFFSET_FT8  (-26.0f)
 #endif
+#ifndef FTX_SNR_OFFSET_FT4
+#define FTX_SNR_OFFSET_FT4  (-20.8f)
+#endif
+#ifndef FTX_SNR_OFFSET_FT2
+#define FTX_SNR_OFFSET_FT2  (-17.8f)
+#endif
+#define FTX_SNR_HALF_SPAN   48            /* bins each side used for the noise floor */
+#define FTX_SNR_Q25_TO_MEAN 3.4761f       /* 1 / -ln(0.75): quartile to mean of an exponential law */
+
+/* mean noise power per bin around [bin_lo, bin_hi) */
+static float noise_floor(const ftx_waterfall_t* wf, int bin_lo, int bin_hi)
+{
+    uint16_t hist[256];
+    memset(hist, 0, sizeof(hist));
+    int lo = bin_lo - FTX_SNR_HALF_SPAN, hi = bin_hi + FTX_SNR_HALF_SPAN;
+    if (lo < 0)
+        lo = 0;
+    if (hi > wf->num_bins)
+        hi = wf->num_bins;
+    uint32_t n = 0;
+    for (int b = wf->first_block; b < wf->num_blocks; ++b)
+    {
+        const WF_ELEM_T* p = wf->mag + (size_t)b * wf->block_stride;
+        for (int i = lo; i < hi; ++i)
+            ++hist[WF_ELEM_MAG_INT(p[i]) & 255];
+        n += (uint32_t)(hi - lo);
+    }
+    uint32_t acc = 0;
+    int q = 0;
+    while (q < 255 && (acc += hist[q]) < (n + 3u) / 4u)
+        ++q;
+    return db_to_pow((float)q * 0.5f - 120.0f) * FTX_SNR_Q25_TO_MEAN;
+}
+
 static int estimate_snr(ftx_ctx_t* c, const ftx_candidate_t* cand, const ftx_message_t* msg)
 {
     const ftx_waterfall_t* wf = &c->mon.wf;
     uint8_t tones[105];
     const int ft4 = (c->lib_proto == FTX_PROTOCOL_FT4);
     const int nn = ft4 ? FT4_NN : FT8_NN;
-    const int ntone = ft4 ? 4 : 8;
     if (ft4)
         ft4_encode(msg->payload, tones);
     else
         ft8_encode(msg->payload, tones);
 
-    float xsig = 0.0f, xnoi = 0.0f;
+    const float noise = noise_floor(wf, cand->freq_offset, cand->freq_offset + (ft4 ? 4 : 8));
+    const size_t sub = ((size_t)cand->time_sub * wf->freq_osr + cand->freq_sub) * wf->num_bins;
+    float sum = 0.0f;
     int cnt = 0;
-    int offset = cand->time_offset;
-    offset = (offset * wf->time_osr) + cand->time_sub;
-    offset = (offset * wf->freq_osr) + cand->freq_sub;
-    offset = (offset * wf->num_bins) + cand->freq_offset;
     for (int k = ft4 ? 1 : 0; k < (ft4 ? nn - 1 : nn); ++k)
     {
         int block = cand->time_offset + k;
         if (block < wf->first_block || block >= wf->num_blocks)
             continue;
-        const WF_ELEM_T* p = wf->mag + offset + (size_t)k * wf->block_stride;
-        xsig += db_to_pow(WF_ELEM_MAG(p[tones[k]]));
-        xnoi += db_to_pow(WF_ELEM_MAG(p[(tones[k] + ntone / 2) % ntone]));
+        const WF_ELEM_T* p = wf->mag + (size_t)block * wf->block_stride + sub;
+        const int bin = cand->freq_offset + tones[k];
+        for (int i = bin - 1; i <= bin + 1; ++i)
+        {
+            if (i >= 0 && i < wf->num_bins)
+                sum += db_to_pow(WF_ELEM_MAG(p[i])) - noise;
+        }
         ++cnt;
     }
-    if (cnt < 8 || xnoi <= 0.0f)
+    if (cnt < 8 || noise <= 0.0f)
         return -24;
-    float ratio = xsig / xnoi - 1.0f;
+    float ratio = sum / ((float)cnt * noise);
     if (ratio < 0.001f)
         ratio = 0.001f;
-    float snr = 10.0f * log10f(ratio) + FTX_SNR_OFFSET_DB;
+    float snr = 10.0f * log10f(ratio)
+              + ((c->proto == FTX_FT2) ? FTX_SNR_OFFSET_FT2 : ft4 ? FTX_SNR_OFFSET_FT4 : FTX_SNR_OFFSET_FT8);
     if (snr < -24.0f)
         snr = -24.0f;
     if (snr > 40.0f)
