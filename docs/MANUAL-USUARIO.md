@@ -6,8 +6,8 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.8** (rama `ea2oy`): JTTY (§25), concurso con CQ de voz (§26) y
-memorias con escaneo (§27). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
+**Estado del firmware:** **Beta 2.8** (rama `ea2oy`): JTTY (§25), concurso y mensajes de voz grabados en la radio (§26),
+memorias con escaneo (§27) y teclado USB con hub (§28). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
 
 ---
@@ -21,6 +21,7 @@ corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`F
 | 3 | El nivel *danger* (TX habilitado) no tiene código en pantalla (D30): la radio está siempre en su mesa. Cuidado con el CAT: un programa puede dar PTT. | Seguridad. |
 | 4 | Antes de tocar la configuración: **copia de seguridad** (`LOG/USB → COPIA CFG` → `CFGBAK.BIN` en pendrive). | Restaurar = `REST. CFG` (doble pulsación, solo en RX, reinicia). |
 | 5 | Para pruebas de TX por debug: **siempre dummy load** (`tx dummyload yes`), máximo 30 s, y la TX se corta al perder el USB. | `FENIX-DEBUG.md` §4.7. |
+| 6 | Con **teclado USB**, F1–F5 hacen lo mismo que las teclas de la radio, y **F4 en la pantalla principal es TUNE**. Un mensaje de voz repetido **vuelve a transmitir solo** tras cada pausa: no dejes la radio desatendida. | Esc para la transmisión (§28). |
 
 ---
 
@@ -491,6 +492,8 @@ ranura SD** en este hardware/firmware.
 | Fuente de imágenes SSTV TX | Pantalla SSTV TX → F1 ARCH. | BMP 320×24 bits del pendrive |
 | Volcado del log por CAT | `LOG_DUMP` (0xD1) | ADIF al programa CAT |
 
+El pendrive puede ir solo en el USB Host o en un **hub junto a un teclado** (§28).
+
 Notas: el log **solo se escribe en RX** y por páginas (el I²C de la EEPROM se comparte con
 el códec y escribir bloquea el cambio TX/RX, D7). El log vive en la EEPROM (~3.800 QSO,
 anillo), no en el pendrive; el pendrive es para exportar/importar imágenes y copias CFG.
@@ -532,7 +535,7 @@ en v2; D1 conserva todo) más dos grupos nuevos:
 (manipulador CW o Elecraft T1) · Tema UI v2 · Pico central (Off/Auto/Calibrado) ·
 Espectro centrado (Sí/No) · **Ancho espectro** (48/96 kHz, experimental, §22) · Calibrar
 fondo (perfil del ruido propio, sin antena, en RX) · Alarma Batería · Log/USB · Exportar
-ADIF · Copia Config · Restaurar Config.
+ADIF · Copia Config · Restaurar Config · **Teclado USB** (distribución Espanol o US, §28).
 
 **Poner tu indicativo (desde la 2.7.12):** en «Indicativo», gira el mando de cambiar valores para abrir el
 editor. **ENC2** mueve el cursor, **ENC3** cambia el carácter, **F1** guarda y **F4** borra. El «Locator» se pone
@@ -610,7 +613,9 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
 | Banda CB + canal + región | Celda «CB» o BAND± · píldora CB (toque/larga = región) |
 | Snap carrier CW | F2 largo (con tune-helper activo) |
 | Macros CW | M1 largo (modo keyer) → F1–F3 |
-| CQ de voz | M1 largo (modo keyer) en fonía → F1–F3 = VOZ1–VOZ3.WAV |
+| CQ de voz | M1 largo (modo keyer) en fonía → F1–F3 = VOZ 1–3; mantener = repetir |
+| Grabar un CQ de voz | APPS → CONCURSO → Mensajes de voz (§26) |
+| Teclado USB | Esc para la TX; tabla completa en §28 |
 | JTTY / CONCURSO / MEMORIAS | F5 largo (APPS), última fila |
 | NB on/off | M2 largo |
 | Fuente de audio TX | M3 largo |
@@ -652,7 +657,7 @@ entre ellas; 21090 y 28090 son una propuesta nuestra.
 
 ---
 
-## 26. CONCURSO y CQ de voz (APPS → CONCURSO)
+## 26. CONCURSO y mensajes de voz (APPS → CONCURSO)
 
 **Ajustes:** ENC2 elige la línea y ENC3 la cambia. El mando grande sigue moviendo el dial.
 
@@ -662,18 +667,43 @@ entre ellas; 21090 y 28090 son una propuesta nuestra.
 | Intercambio | Número, o un texto fijo (zona, provincia…) |
 | Texto fijo | Se escribe manteniendo F4; hasta 8 letras y números |
 | Cifras cortas en CW | 0 y 9 se envían como T y N |
+| Mensajes de voz | Gira ENC3 en esa línea, o tócala dos veces: abre la pantalla de grabar (§26.1) |
 
 **En CW, RTTY y PSK:** F1 = «CQ TEST …», F2 = 599 y el intercambio, F3 = «TU …» y número siguiente. F5 para.
 En CW, el manipulador no puede estar en modo recto.
 
-**En fonía (USB, LSB, AM, FM):** F1, F2 y F3 transmiten **VOZ1.WAV, VOZ2.WAV y VOZ3.WAV** del pendrive.
+**En fonía (USB, LSB, AM, FM):** F1, F2 y F3 transmiten los mensajes de voz 1, 2 y 3. Hace falta un pendrive.
 
-1. Graba tus mensajes en el ordenador o el móvil como **WAV PCM de 16 bits**, mono o estéreo, de 8 a 48 kHz, con buen volumen.
-2. Cópialos a la **raíz** del pendrive con esos nombres y pon el pendrive en el USB Host.
-3. Pulsa la tecla: la radio transmite el mensaje **una vez** y vuelve a recibir. Pulsarla otra vez lo corta.
-   Si aprietas el PTT, entra el micrófono. El máximo son 60 segundos.
+| Pulsación | Qué hace |
+|---|---|
+| Corta | Transmite el mensaje **una vez** y vuelve a recibir. Otra pulsación lo corta |
+| **Mantener** | Lo **repite**: mensaje, pausa, mensaje… hasta que lo pares, **10 minutos como mucho** |
 
-También funciona desde la pantalla principal: **mantén M1** (modo keyer) y F1–F3 son VOZ 1–3.
+La repetición se para con cualquier tecla, un toque en la pantalla, el PTT o el manipulador, al mover el dial o al cambiar
+de modo. En FM con squelch espera a que el canal esté libre. Si aprietas el PTT durante un mensaje, entra el micrófono.
+
+También funciona desde la pantalla principal: **mantén M1** (modo keyer) y F1–F3 son los mensajes 1–3.
+
+### 26.1 Grabarlos en la radio (CONCURSO → Mensajes de voz)
+
+1. Elige VOZ 1, 2 o 3 con el mando grande, ENC2 o un toque.
+2. Pulsa **F1 GRABAR** y habla por el micrófono **sin apretar el PTT**. No se transmite: el PTT queda bloqueado y el
+   receptor, en silencio.
+3. Mira la barra. Lo bueno es que se mueva por la mitad; si avisa «SATURA», baja la *Ganancia de micro* ahí mismo con ENC3.
+4. Pulsa **F1 PARAR** para guardar o **F3 ANULAR** para descartar. El mensaje anterior se conserva hasta que el nuevo está completo.
+5. **F2 ESCUCHAR** lo reproduce por el altavoz. **F4 mantenida** lo borra.
+
+| Ajuste | Valores | Qué hace |
+|---|---|---|
+| Repetir: pausa | 1–15 s (5) | Tiempo de escucha entre repeticiones |
+| Nivel al transmitir | 10–200 % (100) | Volumen de los mensajes en antena, sin tocar el micrófono |
+| Ganancia de micro | 2–99 | Es **la misma del menú**: cambia también tu voz en directo |
+
+Cada mensaje dura entre medio segundo y **90 segundos**. Para grabar, la entrada de audio de TX tiene que ser MIC.
+
+### 26.2 O hacerlos en el ordenador
+
+Copia a la **raíz** del pendrive **VOZ1.WAV, VOZ2.WAV y VOZ3.WAV**: WAV PCM de 16 bits, mono o estéreo, de 8 a 48 kHz.
 
 **Macros del keyer:** donde escribas `#` sale el intercambio, y `#+` pasa al número siguiente.
 
@@ -695,3 +725,31 @@ También funciona desde la pantalla principal: **mantén M1** (modo keyer) y F1�
 - **Escaneo:** recorre las marcadas con SCAN por orden de frecuencia, unos 0,8 s en cada una. Se detiene cuando la señal
   pasa del **umbral** (ENC3, en dBm) y sigue tras 3 s sin señal. Cualquier tecla, el dial o el PTT lo paran.
 - Si se para en todas, sube el umbral; si no se para nunca, bájalo.
+
+---
+
+## 28. Teclado USB y hub
+
+En el USB Host puedes poner un **pendrive**, un **teclado** o un **hub con los dos**. Se conectan y desconectan en marcha;
+la radio avisa con «TECLADO USB» y «SIN TECLADO USB». La distribución se elige en EA2OY Settings → **Teclado USB**.
+
+- Vale un teclado normal y un hub sencillo. No funcionan un hub conectado a otro ni dos pendrives a la vez.
+- **Mejor un hub con alimentación propia.** La radio no está pensada para alimentar un hub, un teclado y un pendrive.
+- **Sin probar en la radio.** Si algún teclado no responde, cuéntalo en Issues con marca y modelo.
+
+| Tecla | Qué hace |
+|---|---|
+| **Esc** | **Para la transmisión.** Si no la hay, borra la línea escrita o sale de la pantalla |
+| **F1–F5** | Las cinco teclas de la radio, en todas las pantallas; con **Mayús**, mantenidas. **Transmiten igual que ellas** |
+| ↑ ↓ | En la pantalla principal, sintonizar. En las demás, elegir línea |
+| ← → | En la principal, cambiar el paso. En las demás, cambiar el valor |
+| Mayús + ↑ ↓ | El mando grande |
+| Re Pág / Av Pág | Banda siguiente / anterior |
+| Un número (en fonía) o **Ctrl+F** | Escribir la frecuencia: `7074`, `14074.5` (kHz) o `7.074` (MHz si es menor de 100). Enter |
+
+**Escribir en CW, RTTY y PSK:** en la pantalla principal, lo que escribes aparece bajo la cascada tras un «>».
+**No sale nada hasta pulsar Enter**; entonces se transmite la línea entera y la radio vuelve a recibir. Hasta 59 caracteres.
+Necesita tu indicativo guardado y, en CW, que el manipulador no esté en modo recto.
+
+**JTTY:** escribe el mensaje y Enter. **Indicativo, locator, memorias y texto de concurso:** se escriben directamente;
+Enter guarda y Esc sale. Dejar una tecla apretada nunca repite una transmisión.

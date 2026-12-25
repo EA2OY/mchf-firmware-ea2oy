@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Versión de FÉNIX / Version
-      placeholder: Beta 2.7.12
+      placeholder: Beta 2.8
     validations:
       required: true
   - type: input

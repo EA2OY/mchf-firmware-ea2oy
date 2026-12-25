@@ -11,19 +11,21 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
-## [Beta 2.8] — sin publicar / unreleased · commit `f1162c08`
+## [Beta 2.8] — 2026-12-25 · commit `bc7ecfa5`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
 
 ### Añadido / Added
 - **JTTY** (WSJT-X 3.2, sucesor de RTTY en concursos): recepción de toda la banda de audio y transmisión, sin turnos ni reloj / full receive and transmit, no time slots or clock needed.
 - **Concurso**: número de serie o texto fijo, mensajes hechos en CW/RTTY/PSK, `#` y `#+` en las macros, ADIF con STX/SRX en los QSO de JTTY / contest exchange, ready-made messages, ADIF serials for JTTY QSOs.
-- **CQ de voz**: VOZ1.WAV a VOZ3.WAV desde el pendrive / voice messages played from the USB stick.
+- **CQ de voz grabado en la radio**: tres mensajes de hasta 90 s, con medidor, escucha y nivel propio; mantener la tecla los repite (pausa de 1 a 15 s, 10 minutos como mucho). También valen WAV hechos en el PC / **voice keyer recorded on the radio**: three messages up to 90 s with meter, playback and TX level; hold a key to repeat. PC-made WAV files also work.
+- **Teclado USB y hub**: pendrive y teclado a la vez; frecuencia directa, editores, JTTY y texto en CW/RTTY/PSK que sale con Enter / **USB keyboard and hub**: stick and keyboard together; direct frequency entry, editors, JTTY and CW/RTTY/PSK text sent with Enter.
 - **40 memorias con nombre** y escaneo / 40 named memories with scan.
 - FT8 y JTTY marcan las estaciones que ya están en el log en esa banda y modo / stations already in the log are marked per band and mode.
 - Comando de debug `jtty` / `jtty` debug command.
 
 ### Corregido / Fixed
+- Pendrive: un fallo de lectura o escritura podía darse por bueno, y quitarlo a media escritura bloqueaba la radio varios segundos / USB stick: failed transfers could be reported as good, and pulling the stick mid-write froze the radio for seconds.
 - Informe de señal de FT8/FT4/FT2: comprimido y desplazado; ahora ±1 dB de −15 a +20 dB / signal reports were compressed and offset.
 - FT2 perdía señales con ciertos desfases de tiempo / FT2 missed signals at some time offsets.
 
@@ -148,5 +150,6 @@ Resumen (el detalle por versión está en `FENIX.md`): / Summary (per-version de
 [Beta 2.7.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.8
 [Beta 2.7.9]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.09
 [Beta 2.7.10]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.10
+[Beta 2.8]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8
 [Beta 2.7.12]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12
 [Beta 2.7.11]: https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.11

@@ -1,12 +1,12 @@
 <div align="center">
 
-<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
+<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
 
 # FÉNIX · firmware para la M0NKA mcHF
 
 **FT8, SSTV, WSPR y una pantalla estilo Icom en tu mcHF. Sin ordenador y sin cambiar una sola pieza.**
 
-[![Descargar la Beta 2.7.12](https://img.shields.io/badge/Beta%202.7.12-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12)
+[![Descargar la Beta 2.8](https://img.shields.io/badge/Beta%202.8-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8)
 [![Manual de usuario](https://img.shields.io/badge/Manual-PDF-12b8d0?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/MANUAL-USUARIO.pdf)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Invítame%20a%20un%20café-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/ea2oy)
 
@@ -21,7 +21,7 @@
 </div>
 
 > [!WARNING]
-> **Es una beta.** La 2.7.12 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
+> **Es una beta.** La 2.8 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
 > Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose): es la mejor ayuda que puedes dar.
 
 La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y que muchos nos montamos en casa. **FÉNIX** le da una segunda vida: toma [UHSDR](https://github.com/df8oe/UHSDR), le pone una interfaz nueva y mete dentro los modos digitales que antes pedían un portátil al lado. Tu menú, tu configuración y tu calibración de UHSDR se conservan.
@@ -63,6 +63,10 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 <td width="50%" align="center"><img src="docs/img/f_main_high_contrast.png" alt="Tema de alto contraste" width="100%"><br>Tema de alto contraste</td>
 <td width="50%" align="center"><img src="docs/img/d_menu_dark.png" alt="Menú técnico" width="100%"><br>Menú técnico</td>
 </tr>
+<tr>
+<td width="50%" align="center"><img src="docs/img/voz_grabar.png" alt="Grabar un CQ de voz" width="100%"><br>Grabar un CQ de voz</td>
+<td width="50%" align="center"><img src="docs/img/memorias.png" alt="Memorias con nombre y escaneo" width="100%"><br>Memorias con nombre y escaneo</td>
+</tr>
 </table>
 
 </details>
@@ -73,7 +77,9 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 | :--- | :--- |
 | 🎛️ **Interfaz nueva** | Estilo Icom, táctil, con tres temas, menú rápido según el modo y lanzador de aplicaciones. |
 | 💬 **FT8 · FT4 · FT2** | Recepción y transmisión en la propia radio, con secuenciador manual, semiautomático o automático. |
-| 🏁 **JTTY y concursos** *(2.8)* | El nuevo teletipo digital de WSJT-X, número de serie automático y CQ de voz desde el pendrive. |
+| 🎙️ **CQ de voz** *(2.8)* | Grábalo en la propia radio, como en las Icom, y repítelo con la pausa que quieras. |
+| ⌨️ **Teclado USB y hub** *(2.8)* | Teclado y pendrive a la vez: escribe la frecuencia, el indicativo o el texto en CW, RTTY, PSK y JTTY. |
+| 🏁 **JTTY y concursos** *(2.8)* | El nuevo teletipo digital de WSJT-X, número de serie automático y mensajes hechos. |
 | 🔖 **Memorias** *(2.8)* | 40 con nombre, y escaneo que se para donde hay señal. |
 | 🖼️ **SSTV y WEFAX** | Recibe imágenes y las guarda en un pendrive. En SSTV también transmite las tuyas, en 6 modos. |
 | 📡 **WSPR y balizas** | WSPR-2 con salto por 9 bandas, y balizas CW, QRSS y FSKCW. |
@@ -137,7 +143,19 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 </details>
 
-## 🆕 Lo nuevo de la 2.7.12
+## 🆕 Lo nuevo de la 2.8
+
+- **CQ de voz grabado en la radio.** APPS → CONCURSO → Mensajes de voz: tres mensajes de hasta 90 segundos, con medidor y escucha. Pulsación corta, una vez; **mantener, se repite** hasta que toques algo.
+- **Teclado USB, también en un hub con el pendrive.** El texto sale solo al pulsar Enter, y **Esc para la transmisión**. Ojo: F1–F5 son las teclas de la radio, y F4 es TUNE. Mejor un hub con alimentación propia.
+- **JTTY y concurso**, sin turnos ni reloj, con número de serie automático.
+- **40 memorias con nombre** y escaneo.
+- **FT8, FT4 y FT2** dan informes de señal correctos y marcan las estaciones ya trabajadas.
+
+**Aún no sabemos** si todos los teclados funcionan detrás de un hub ni cómo queda el nivel de las grabaciones: [cuéntanos cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+
+[Manual, apartados 25 a 28](docs/MANUAL-USUARIO.pdf) · [Auditoría de la 2.8](docs/AUDIT-FENIX-2.8.md)
+
+### De la 2.7.12
 
 - **Pon tu indicativo.** FÉNIX ya no trae ninguno de fábrica: recibes sin él, pero FT8/FT4/FT2, WSPR y la baliza no transmiten hasta que lo pongas. Al pulsar CQ, WSPR o BALIZA se abre el editor.
 - **¿Vienes de una versión anterior?** Mira qué hay en **EA2OY Settings → Indicativo**. Lo guardado se conserva, y **si pone EA2OY y no eres tú, cámbialo**.
@@ -180,7 +198,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 - **2.7.10**: BAND± recorre una lista fija de bandas (160 a 10 m + CB).
 - **2.7.11**: revisión general — tamaño de `bool` distinto entre el núcleo y 11 ficheros, turnos de FT4/FT2, VIS estándar en SSTV, baliza CW/QRSS, salto de bandas WSPR (F1 largo) y comprobación de hora, sin cambio de banda en TX, frecuencias FT2/SSTV/NAVTEX, y FT8 sigue activo tras su menú rápido.
 - **2.7.12**: indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza.
-- **2.8** *(sin publicar)*: JTTY, concurso con CQ de voz, 40 memorias con escaneo e informe de señal de FT8 corregido.
+- **2.8**: CQ de voz grabado en la radio, teclado USB y hub, JTTY, concurso, 40 memorias con escaneo e informe de señal de FT8 corregido.
 
 </details>
 
@@ -188,14 +206,14 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 
 Hecho para la **mcHF v0.6** (STM32F407). En otras versiones de la radio no está probado.
 
-1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.12/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
+1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.8/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
 2. Con la radio **apagada**, pon el pendrive en el USB Host.
 3. Mantén **BAND−** y pulsa **POWER**. El bootloader graba el firmware.
 4. El primer arranque se queda 10 segundos en «Firmware change detected». Es normal; un toque lo salta.
 
 **¿Quieres volver atrás?** El bootloader guarda tu firmware anterior en el pendrive como `fw-mchf.old`. En la release también hay un `.dfu`, por si prefieres grabarlo por DFU.
 
-<sub>MD5 de <code>fw-mchf.bin</code>: <code>f937ff30755140a68a200e7ab4b2911a</code></sub>
+<sub>MD5 de <code>fw-mchf.bin</code>: <code>aff45a2dd2160146ff6b1a92680c9f61</code></sub>
 
 ## ⌨️ Teclas en un minuto
 
@@ -247,9 +265,9 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 **FÉNIX is custom firmware for the M0NKA mcHF v0.6: FT8, SSTV, WSPR and an Icom-style screen, with no computer and no hardware changes.** It builds on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR) and keeps its menu, configuration and calibration.
 
 > [!WARNING]
-> **This is a beta.** 2.7.12 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+> **This is a beta.** 2.8 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
-**[⬇️ Download Beta 2.7.12](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.7.12)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
+**[⬇️ Download Beta 2.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
 
 <table>
 <tr>
@@ -270,16 +288,20 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 | 🕐 **UTC clock and log** | Synced by hand, FT8, time stations or CAT. About 3,800 QSOs on board, ADIF export. |
 | 🧭 **Field tools** | SWR analyser, FT8 propagation scanner, grey line, battery alarm, CB channels. |
 | 🔧 **Elecraft T1** | Tuner control from the radio. Needs a [MOSFET adapter](docs/ADAPTADOR-T1.md), **not tested yet**. |
-| 🏁 **JTTY and contesting** *(2.8)* | WSJT-X's new digital teletype, automatic serial numbers and voice CQ from a USB stick. |
+| 🎙️ **Voice keyer** *(2.8)* | Record your CQ on the radio itself and repeat it with the pause you choose. |
+| ⌨️ **USB keyboard and hub** *(2.8)* | Keyboard and stick together: type the frequency, your callsign, or CW, RTTY, PSK and JTTY text. |
+| 🏁 **JTTY and contesting** *(2.8)* | WSJT-X's new digital teletype, automatic serial numbers and ready-made messages. |
 | 🔖 **Memories** *(2.8)* | 40 named channels, with a scan that stops on signals. |
 | 🐞 **USB diagnostics** | About 70 commands over the CAT cable and a black box that survives reboots. |
 
 **Install**
 
-1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.7.12/fw-mchf.bin)** to the root of a FAT32 USB stick.
+1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.8/fw-mchf.bin)** to the root of a FAT32 USB stick.
 2. With the radio **off**, plug the stick into the USB Host port.
 3. Hold **BAND−** and press **POWER**.
 4. The first boot waits 10 seconds on "Firmware change detected". That is normal; tap to skip.
+
+**USB keyboard:** text goes out only when you press Enter, and **Esc stops transmitting**. F1–F5 act as the radio's own keys, and F4 is TUNE. A powered hub is safer.
 
 **Set your callsign:** hold **F1** → **EA2OY Settings** → **Indicativo**. FT8/FT4/FT2, WSPR and the beacon will not transmit without it. If you are updating, check it: a saved **EA2OY** is kept, so change it unless that is you.
 
@@ -363,6 +385,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **2.7.10**: BAND± walks a fixed band list (160 to 10 m + CB).
 - **2.7.11**: general review — `bool` size mismatch between the core and 11 files, FT4/FT2 slot parity, standard SSTV VIS, CW/QRSS beacon, WSPR band hopping (F1 long) and time check, no band change during TX, FT2/SSTV/NAVTEX frequencies, FT8 kept behind its quick menu.
 - **2.7.12**: callsign and locator are empty by default; no FT8/FT4/FT2, WSPR or beacon TX until the callsign is set.
+- **2.8**: voice keyer recorded on the radio, USB keyboard and hub, JTTY, contest messages, 40 named memories with scan, corrected FT8 signal reports.
 
 </details>
 

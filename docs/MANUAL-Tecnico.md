@@ -4,11 +4,11 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D42 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D45 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** **Beta 2.8** (rama `ea2oy`, sin publicar): JTTY, concurso con CQ de voz y memorias con escaneo (D39–D42). La última publicada es la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
+**Estado:** **Beta 2.8** (rama `ea2oy`, `bc7ecfa5`): JTTY, concurso, mensajes de voz grabados en la radio, memorias con escaneo, teclado USB y hub (D39–D45). La anterior es la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
 [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
@@ -25,7 +25,7 @@ Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 
 | Códec | WM8731 (I²C + I²S), 48 kHz nominal |
 | Oscilador | Si5351/Si570 (I²C) |
 | Arquitectura | Receptor de **conversión directa** con traslación de FI de ±6 kHz |
-| Medido en la real | Carga CPU **37 %** en SSB con NR; sin RTC físico; sin teclado USB |
+| Medido en la real | Carga CPU **37 %** en SSB con NR; sin RTC físico |
 
 Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
 `cerebro_mchf_fenix/neuronas/04_entorno_recursos.md` y §6 abajo.
@@ -289,7 +289,7 @@ sh tools/build-arm.sh [-j N] [clean]
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
 - Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.8
-  = `ac27cabb350fdc9b085e249255495705`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
+  = `aff45a2dd2160146ff6b1a92680c9f61`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
 
 ---
 
@@ -358,7 +358,7 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 
 ---
 
-## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D42)
+## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D45)
 
 Registro autoritativo: **`FENIX.md` §2** (tabla completa #/decisión/por qué/alternativas).
 Las más relevantes para entender el firmware actual:
@@ -472,7 +472,7 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 | Documento | Para qué |
 |---|---|
-| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D42 §2, limitaciones §3, mapa EEPROM §4 |
+| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D45 §2, limitaciones §3, mapa EEPROM §4 |
 | [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md) | Manual del operador (campo) |
 | [`FENIX-DEBUG.md`](FENIX-DEBUG.md) | Protocolo y catálogo completo del modo debug USB |
 | [`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |

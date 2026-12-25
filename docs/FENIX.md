@@ -33,7 +33,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.10 | `ea13acf2` | Compilada (fix REAL del ciclo de bandas BAND±: lista fija HF 160-80-60-40-30-20-17-15-12 + CB en orden de frecuencia; la causa real se encontró en la 2.7.11, ver D37) |
 | Beta 2.7.11 | `987b7a14` | Compilada (revisión general: `bool` de 4/1 bytes, turnos FT4/FT2, VIS de SSTV, baliza, WSPR, frecuencias y más; `AUDIT-FENIX-2.7.11.md`) |
 | Beta 2.7.12 | `08c83bff` | Compilada (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
-| Beta 2.8 | `f1162c08` | Compilada, **sin publicar** (JTTY, concurso con CQ de voz, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
+| Beta 2.8 | `bc7ecfa5` | Compilada (JTTY, concurso, CQ de voz grabado en la radio y con repetición, teclado USB y hub, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -106,7 +106,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT | B1 (P4) | `drivers/timesync/` | Probado PC (143/143) |
 | Log de QSO en la EEPROM (~3.800 QSO, anillo en 0x2000+), exportación ADIF, copia y restauración de la configuración en pendrive USB, volcado por CAT | B1 (P7, P12) | `drivers/log/` | Probado PC |
 | **Concurso**: número de serie o texto fijo, cifras cortas en CW, mensajes hechos de CW/RTTY/PSK; `#` y `#+` en las macros del keyer; ADIF con STX y SRX/SRX_STRING en los QSO de JTTY | B2.8 | `drivers/contest/`, `adif.c` | Probado PC |
-| **CQ de voz**: VOZ1.WAV a VOZ3.WAV del pendrive en lugar del micro (USB, LSB, AM, FM), una transmisión por pulsación, máximo 60 s | B2.8 | `drivers/contest/voice_tx.c`, `voice_wav.c` | Conversión probada en PC; reproducción en la radio, no |
+| **CQ de voz**: VOZ1.WAV a VOZ3.WAV del pendrive en lugar del micro (USB, LSB, AM, FM), máximo 90 s; mantener la tecla lo repite (pausa 1–15 s, 10 min como mucho); nivel 10–200 % | B2.8 | `drivers/contest/voice_tx.c`, `voice_wav.c` | Probado PC (radio simulada, `tests/p13`) |
+| **Grabar los CQ de voz en la radio**, en RX y sin PTT: medidor, ganancia de micro, escuchar y borrar | B2.8 | `drivers/contest/voice_rec.c`, `screen_voice.c`, `Codec_MicInRx` | Probado PC; el nivel real del micro, no |
+| **Teclado USB, pendrive o hub con los dos**: teclas de la radio, frecuencia, editores, JTTY y texto en CW/RTTY/PSK con Enter; distribución española o US | B2.8 | `drivers/usb/host/fenix/`, `ui_v2_kbd.c` | Probado PC (bus simulado, `tests/p14`) |
 | **40 memorias con nombre y escaneo** con umbral en dBm | B2.8 | `drivers/memories/` | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
 | **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0) **con adaptador de MOSFET en TUNE** (`ADAPTADOR-T1.md`), limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú **Elecraft T1**: modo del jack, potencia, TUNE por transistor, seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1` | B1 (P10), B2.7.3 → B2.7.7 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, `ui_menu*.c` | Conexión directa probada en radio: **el T1 se bloquea**. Adaptador sin probar |
@@ -161,6 +163,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D40 | El CQ de voz se guarda como WAV en el pendrive y solo suena al pulsar; el PTT manda sobre la grabación | No hay RAM ni flash para audio, y nada debe repetir una transmisión solo | Grabar en la radio; repetición automática |
 | D41 | Los QSO de concurso usan el registro de 32 B de siempre con la marca `QSOF_CONTEST`: `grid` = intercambio recibido (4 caracteres) y los dos RST = número enviado | No cambia el formato del log ni pierde lo guardado | Registro más grande |
 | D42 | El anillo de audio de SSTV TX pasa a la zona compartida de 40 kB | Las funciones de la 2.8 dejaban 4,8 kB de montículo y el modo de 96 kHz reserva hasta 3,5 kB; así quedan 9,5 kB, más que en la 2.7.12 | Dejarlo estático |
+| D43 | Sustituye en parte a D40. Los mensajes de voz **se graban en la radio** y **mantener la tecla los repite** | Pedido por el usuario y comparado con Icom: se tomó mantener = repetir, la pausa, el límite de 10 min y el medidor sin PTT; se añadió el PTT bloqueado al grabar y conservar el mensaje viejo hasta tener el nuevo. Repetir exige una pulsación larga, y lo para cualquier acción del operador o cualquier error | Auto Monitor en TX (el único códec lleva I/Q en TX: se escucha en RX); 8 memorias |
+| D44 | Hub y teclado llevan un controlador propio (`usb_hub.c`, con sus canales de control); la librería de ST sigue atendiendo el pendrive, con su dirección prestada por el hub | La librería maneja un solo aparato. Así FatFs y la clase MSC no cambian, y no se usa memoria dinámica | Reescribir la librería; varias instancias de `USBH_HandleTypeDef` (comparten el puerto) |
+| D45 | Con teclado, escribir **no transmite**: el texto sale con Enter. F1–F5 equivalen a las teclas de la radio. Esc para la TX, salvo en las pantallas que transmiten por su cuenta, que reciben su tecla SALIR | Antes, F1 del teclado ponía la radio en TX. Cada pantalla sabe cerrar su transmisión en orden | Enviar letra a letra |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
@@ -185,14 +190,14 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
   - grabación WAV;
   - espectro fijo y escaneo de una banda;
   - atenuación de la retroiluminación.
-- **Teclado USB:** apagado en esta versión (`USE_USBKEYBOARD`, `uhsdr_board_config.h`). La librería USB Host atiende **un solo aparato y no admite hubs**: teclado y pendrive a la vez necesitan una clase hub nueva. La pantalla JTTY ya acepta texto de teclado para cuando se active.
-- **CQ de voz:** sin nivel automático (la grabación debe venir con buen volumen); el número de serie en fonía lo dice el operador.
+- **Teclado y hub USB:** sin probar con aparatos reales. Dudas: teclados de baja velocidad detrás de un hub y consumo en los 5 V (se recomienda un hub alimentado). Un solo nivel de hub, un teclado y un pendrive; solo teclados con modo *boot*. El comando de debug `feature` muestra si se ven hub, teclado y pendrive.
+- **CQ de voz:** comprobar en la radio el nivel de lo grabado frente a la voz en directo. Sin nivel automático. El número de serie en fonía lo dice el operador.
 - **Lote 2 del plan:** JS8Call RX (no cabe en el F407 por RAM), indicativos sobre la cascada. SSTV TX y FT2 (RX+TX) entraron en la Beta 2.7.8.
 
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–442) | Incluye las EA2OY 432–442: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor |
+| Variables de configuración UHSDR (0–443) | Incluye las EA2OY 432–443: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor, distribución del teclado USB |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1280–0x177F | 40 memorias con nombre de 32 B (`M`, CRC) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
