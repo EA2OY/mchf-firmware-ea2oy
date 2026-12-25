@@ -30,7 +30,16 @@
 #define BMP_LINE_BYTES  (SSTV_WIDTH * 3u)          /* 960, 24-bit, no pad needed */
 
 /* ---- ring (single producer: main loop pump; single consumer: TX ISR) ---- */
+#if defined(__arm__)
+/* in the 40 kB block of the full-screen modes: nothing else uses it while SSTV transmits (the text decoders
+ * notice that their area was overwritten and start again). A static ring took 4 kB of the heap. */
+#include "overlay.h"
+static int16_t*         s_ring;
+#define RING_READY()    ((s_ring = (Overlay_Owner() == OVL_FTX) ? NULL : (int16_t*)Overlay_GetFtxSram(NULL)) != NULL)
+#else
 static int16_t          s_ring[RING_N];
+#define RING_READY()    true
+#endif
 static volatile uint32_t s_wr, s_rd;
 static volatile uint32_t s_underruns;
 static volatile bool     s_active;
@@ -118,8 +127,9 @@ static void feed_fill(void)
 }
 
 /* fill the whole ring before the radio is keyed (it starts with margin), then arm */
-static void feed_arm(void)
+static bool feed_arm(void)
 {
+    if (!RING_READY()) { return false; }
     s_wr = s_rd = 0u;
     s_sub = 0u;
     s_underruns = 0u;
@@ -130,6 +140,7 @@ static void feed_arm(void)
     s_nxt = ring_pop();
     s_pair = true;
     s_active = true;
+    return true;
 }
 
 void Sstv_TxFeedStop(void)
@@ -339,7 +350,10 @@ bool Sstv_TxFeedStartStream(int mode, const char* rel_bmp, uint16_t rows)
         f_close(&s_fil); s_fil_open = false;
         return false;
     }
-    feed_arm();
+    if (!feed_arm()) {
+        f_close(&s_fil); s_fil_open = false;
+        return false;
+    }
     return true;
 }
 
