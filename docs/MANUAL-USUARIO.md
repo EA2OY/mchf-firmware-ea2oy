@@ -679,8 +679,8 @@ En CW, el manipulador no puede estar en modo recto.
 | Corta | Transmite el mensaje **una vez** y vuelve a recibir. Otra pulsación lo corta |
 | **Mantener** | Lo **repite**: mensaje, pausa, mensaje… hasta que lo pares, **10 minutos como mucho** |
 
-La repetición se para con cualquier tecla, un toque en la pantalla, el PTT o el manipulador, al mover el dial o al cambiar
-de modo. En FM con squelch espera a que el canal esté libre. Si aprietas el PTT durante un mensaje, entra el micrófono.
+La repetición se para con cualquier tecla, un toque en la pantalla, el PTT o el manipulador, o al cambiar de modo. Mover el
+dial la para solo durante la pausa: **mientras transmite, usa una tecla o la pantalla**. En FM con squelch espera a que el canal esté libre. Si aprietas el PTT durante un mensaje, entra el micrófono.
 
 También funciona desde la pantalla principal: **mantén M1** (modo keyer) y F1–F3 son los mensajes 1–3.
 
@@ -739,7 +739,7 @@ la radio avisa con «TECLADO USB» y «SIN TECLADO USB». La distribución se el
 
 | Tecla | Qué hace |
 |---|---|
-| **Esc** | **Para la transmisión.** Si no la hay, borra la línea escrita o sale de la pantalla |
+| **Esc** | **Para la transmisión.** Si no la hay, borra la línea escrita o sale de la pantalla. No corta un PTT que mantenga un programa del ordenador por CAT |
 | **F1–F5** | Las cinco teclas de la radio, en todas las pantallas; con **Mayús**, mantenidas. **Transmiten igual que ellas** |
 | ↑ ↓ | En la pantalla principal, sintonizar. En las demás, elegir línea |
 | ← → | En la principal, cambiar el paso. En las demás, cambiar el valor |

@@ -128,11 +128,15 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 - **FT2** RX+TX (B2.7.8): FT4 a doble velocidad de símbolo (slot de 3,75 s); la píldora de protocolo cicla FT8 → FT4 → FT2.
 - **SSTV** RX (VIS + 8 modos Robot/Martin/Scottie/PD) y **WEFAX** RX, con guardado BMP en pendrive.
 - **SSTV TX** (B2.7.8): APPS tile 1 con pulsación larga → pantalla propia con explorador del pendrive (BMP 320 px de ancho validados), 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120) y envío **explícito** (F3 ENVIAR; durante la TX pasa a PARAR): la radio nunca se teclea sola.
+- **JTTY** (B2.8): recepción de toda la banda de audio y transmisión, con CONCURSO (número de serie, mensajes hechos).
+- **CQ de voz** (B2.8): tres mensajes de hasta 90 s grabados en la radio o en el PC; pausa de 1 a 15 s y nivel de 10 a 200 %.
 - **NAVTEX / SITOR-B**, decodificador **CW mejorado (CW2)**, **PSK con AFC** y vista de texto.
 - Balizas **WSPR-2** (F1 largo = salto por 9 bandas; transmite en todas) y **CW/QRSS**.
 - Al entrar en un modo digital: USB (SSTV: LSB en 80/40 m) + filtro ancho + NR/notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura todo.
 
 **Hora, log y herramientas**
+- **Teclado USB y hub** (B2.8): teclado y pendrive a la vez, distribución española o US.
+- **40 memorias con nombre** y escaneo con umbral (B2.8).
 - Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
 - Log de QSO en EEPROM (~3.800 registros), exportación ADIF, copia y restauración de configuración en pendrive USB, volcado por CAT.
 - Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
@@ -345,11 +349,15 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **FT2** RX+TX (B2.7.8): FT4 at double symbol rate (3.75 s slot); the protocol pill cycles FT8 → FT4 → FT2.
 - **SSTV** RX (VIS + 8 Robot/Martin/Scottie/PD modes) and **WEFAX** RX, saving BMP to USB stick.
 - **SSTV TX** (B2.7.8): APPS tile 1 long press → own screen with USB stick explorer (320 px-wide BMPs validated), 6 modes (Martin M1/M2, Scottie S1/S2, PD 90/120) and **explicit** send (F3 SEND; becomes PARAR during TX): the radio is never keyed automatically.
+- **JTTY** (B2.8): full-passband receive and transmit, with contest serials and ready-made messages.
+- **Voice keyer** (B2.8): three messages up to 90 s recorded on the radio or a PC; 1–15 s pause, 10–200 % level.
 - **NAVTEX / SITOR-B**, improved **CW decoder (CW2)**, **PSK with AFC** and text view.
 - **WSPR-2** beacons (F1 long = hop over 9 bands; it transmits on all of them) and **CW/QRSS** beacons.
 - Entering a digital mode: USB (SSTV: LSB on 80/40 m) + wide filter + NR/notch off, Band± jumps to standard frequencies; everything is restored on exit.
 
 **Clock, log and tools**
+- **USB keyboard and hub** (B2.8): keyboard and stick together, Spanish or US layout.
+- **40 named memories** with threshold scan (B2.8).
 - Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
 - QSO log in EEPROM (~3,800 records), ADIF export, configuration backup/restore to USB stick, CAT dump.
 - SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.

@@ -8,8 +8,8 @@ Revisado todo lo que cambia entre la 2.7.12 (`08c83bff`) y la 2.8 (`bc7ecfa5`), 
 | Camino | Empieza con | Termina con |
 |---|---|---|
 | Mensaje de voz | F1–F3 en CONCURSO o modo keyer, en fonía | Fin del archivo, 95 s, la misma tecla, PTT, cambio de modo, otra pantalla, fallo o retirada del pendrive |
-| Mensaje de voz repetido | **Mantener** F1–F3 | Lo anterior, y cualquier tecla, toque, dial, 10 min. Cada repetición vuelve a pasar todos los permisos |
-| Texto CW/RTTY/PSK | F1–F3 en CONCURSO, o Enter con teclado | Fin del texto, F5, Esc, salir de CONCURSO |
+| Mensaje de voz repetido | **Mantener** F1–F3 | Lo anterior, y cualquier tecla o toque, el dial (solo en la pausa) o 10 min. Cada repetición vuelve a pasar todos los permisos |
+| Texto CW/RTTY/PSK | F1–F3 en CONCURSO, o Enter con teclado | Fin del texto, F5, Esc, salir de CONCURSO. Esc no corta un PTT mantenido por CAT |
 | JTTY | F1–F3 o Enter | Fin del mensaje, F5, Esc, salir; 1 s si la radio no llega a transmitir |
 | Teclado, F1–F5 | Pulsación (la repetición por tecla mantenida se ignora) | Como la tecla de la radio |
 | Grabar un mensaje | No transmite | El PTT queda bloqueado mientras se graba |
