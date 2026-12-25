@@ -27,6 +27,7 @@
 #include "ui_rotary.h"
 #include "audio_agc.h"
 #include "instr.h"
+#include "jtty.h"
 #include "uhsdr_version.h"
 #include "arm_math.h"
 #include "arm_const_structs.h"
@@ -646,6 +647,16 @@ static int c_ui(DbgCall* c)
     Dbg_Printf("screen=%s v2=%u menu_mode=%u\n", s && s->name ? s->name : "?", UiV2_IsActive() ? 1u : 0u, ts.menu_mode ? 1u : 0u);
     return DBG_DONE;
 }
+static int c_jtty(DbgCall* c)
+{
+    (void)c;
+    jtty_stats_t st;
+    Jtty_GetStats(&st);
+    Dbg_Printf("running=%u frames=%lu tried=%lu dropped=%lu max_step_us=%lu busy_ms=%lu mem2=%lu\n", Jtty_Running() ? 1u : 0u,
+               (unsigned long)st.frames, (unsigned long)st.tried, (unsigned long)st.dropped, (unsigned long)st.max_us,
+               (unsigned long)(st.busy_us / 1000u), (unsigned long)Jtty_Mem2Needed());
+    return DBG_DONE;
+}
 static int c_toast(DbgCall* c) { if (arg(c, 0)) { UiV2_Toast(arg(c, 0)); } return DBG_DONE; }
 
 /* ================================================================ configuration / EEPROM */
@@ -723,7 +734,8 @@ static int c_ee_map(DbgCall* c)
 {
     (void)c;
     Dbg_Printf("eeprom_bytes=%lu page=%u\n", (unsigned long)LogStor_Size(), LogStor_PageSize());
-    Dbg_Puts("0x0000 config (UHSDR values, 16-bit slots by id)\n0x1800 timesync estimate\n0x18F0 iq96 boot mark\n"
+    Dbg_Puts("0x0000 config (UHSDR values, 16-bit slots by id)\n0x1000 keyer macros\n0x1280 named memories (40 x 32 B)\n"
+             "0x1800 timesync estimate\n0x1880 callsign and locator\n0x18C0 contest exchange\n0x18F0 iq96 boot mark\n"
              "0x1900 scope-clean profile (DCP1 + 512 + CRC)\n0x1C00 black box history (8 x 128 B)\n0x2000 QSO log (superblocks + ring)\n");
     return DBG_DONE;
 }
@@ -1258,6 +1270,7 @@ static const DbgCmd k_cmds[] = {
     { "enc", C, c_enc, "1|2|3|f <pasos>", "girar un mando" },
     { "touch", R, c_touch, "[x y [hold]]", "leer el tactil o tocar la pantalla" },
     { "ui", R, c_ui, "", "pantalla actual" },
+    { "jtty", R, c_jtty, "", "receptor JTTY: tramas, candidatos, perdidas y tiempo de CPU" },
     { "toast", C, c_toast, "\"texto\"", "mensaje en pantalla" },
     { "cfg list", R, c_cfg_list, "", "toda la configuracion" },
     { "cfg diff", R, c_cfg_diff, "", "solo lo distinto de fabrica" },
