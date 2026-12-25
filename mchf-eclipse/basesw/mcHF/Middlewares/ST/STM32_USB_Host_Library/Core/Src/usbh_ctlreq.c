@@ -142,6 +142,10 @@ USBH_StatusTypeDef USBH_Get_CfgDesc(USBH_HandleTypeDef *phost,
   uint8_t *pData;
 #if (USBH_KEEP_CFG_DESCRIPTOR == 1)  
   pData = phost->device.CfgDesc_Raw;
+  if (length > sizeof(phost->device.CfgDesc_Raw))   /* EA2OY: a long descriptor was written past the end */
+  {
+    length = sizeof(phost->device.CfgDesc_Raw);
+  }
 #else
   pData = phost->device.Data;
 #endif  
@@ -371,6 +375,7 @@ static void USBH_ParseCfgDesc (USBH_CfgDescTypeDef* cfg_desc,
   USBH_EpDescTypeDef           *pep;  
   USBH_DescHeader_t             *pdesc = (USBH_DescHeader_t *)buf;
   uint16_t                      ptr;
+  uint16_t                      end;    /* EA2OY: never past what has been received */
   int8_t                        if_ix = 0;
   int8_t                        ep_ix = 0;  
   
@@ -387,33 +392,44 @@ static void USBH_ParseCfgDesc (USBH_CfgDescTypeDef* cfg_desc,
   cfg_desc->bMaxPower           = *(uint8_t  *) (buf + 8);    
   
   
+  /* EA2OY: entries left over from the previous device must not be found by USBH_FindInterface */
+  USBH_memset(cfg_desc->Itf_Desc, 0, sizeof(cfg_desc->Itf_Desc));
+  end = (cfg_desc->wTotalLength < length) ? cfg_desc->wTotalLength : length;
+
   if (length > USB_CONFIGURATION_DESC_SIZE)
   {
-    ptr = USB_LEN_CFG_DESC;
+    ptr = cfg_desc->bLength;
     pif = (USBH_InterfaceDescTypeDef *)0;
     
     
-    while ((if_ix < USBH_MAX_NUM_INTERFACES ) && (ptr < cfg_desc->wTotalLength))
+    pdesc = (USBH_DescHeader_t *)(buf + ptr);
+    while ((if_ix < USBH_MAX_NUM_INTERFACES ) && (ptr + 2 <= end) && (pdesc->bLength >= 2) && (ptr + pdesc->bLength <= end))
     {
-      pdesc = USBH_GetNextDesc((uint8_t *)pdesc, &ptr);
-      if (pdesc->bDescriptorType   == USB_DESC_TYPE_INTERFACE) 
+      if ((pdesc->bDescriptorType   == USB_DESC_TYPE_INTERFACE) && (pdesc->bLength >= USB_LEN_IF_DESC))
       {
         pif = &cfg_desc->Itf_Desc[if_ix];
         USBH_ParseInterfaceDesc (pif, (uint8_t *)pdesc);            
         
         ep_ix = 0;
         pep = (USBH_EpDescTypeDef *)0;        
-        while ((ep_ix < pif->bNumEndpoints) && (ptr < cfg_desc->wTotalLength))
+        pdesc = USBH_GetNextDesc((uint8_t*) pdesc, &ptr);
+        while ((ep_ix < pif->bNumEndpoints) && (ep_ix < USBH_MAX_NUM_ENDPOINTS) &&
+               (ptr + 2 <= end) && (pdesc->bLength >= 2) && (ptr + pdesc->bLength <= end) &&
+               (pdesc->bDescriptorType != USB_DESC_TYPE_INTERFACE))
         {
-          pdesc = USBH_GetNextDesc((uint8_t*) pdesc, &ptr);
-          if (pdesc->bDescriptorType   == USB_DESC_TYPE_ENDPOINT) 
+          if ((pdesc->bDescriptorType   == USB_DESC_TYPE_ENDPOINT) && (pdesc->bLength >= USB_LEN_EP_DESC))
           {  
             pep = &cfg_desc->Itf_Desc[if_ix].Ep_Desc[ep_ix];
             USBH_ParseEPDesc (pep, (uint8_t *)pdesc);
             ep_ix++;
           }
+          pdesc = USBH_GetNextDesc((uint8_t*) pdesc, &ptr);
         }
         if_ix++;
+      }
+      else
+      {
+        pdesc = USBH_GetNextDesc((uint8_t*) pdesc, &ptr);
       }
     }
   }  
@@ -563,7 +579,12 @@ USBH_StatusTypeDef USBH_CtlReq     (USBH_HandleTypeDef *phost,
       /* Failure Mode */
       phost->RequestState = CMD_SEND;
       status = USBH_FAIL;
-    }   
+    }
+    else if (status == USBH_NOT_SUPPORTED)
+    {
+      /* EA2OY: the request has ended (STALL). Without this the next one never started */
+      phost->RequestState = CMD_SEND;
+    }
     break;
     
   default:
@@ -837,7 +858,17 @@ static USBH_StatusTypeDef USBH_HandleControl (USBH_HandleTypeDef *phost)
     if (++ phost->Control.errorcount <= USBH_MAX_ERROR_COUNT)
     {
       /* try to recover control */
-      USBH_LL_Stop(phost);
+      if (phost->device.address > USBH_DEVICE_ADDRESS)
+      {
+        /* EA2OY: a device behind a hub. Stopping the host would halt the channels of the others */
+        USBH_ClosePipe(phost, phost->Control.pipe_in);
+        USBH_ClosePipe(phost, phost->Control.pipe_out);
+        USBH_Delay(2);
+      }
+      else
+      {
+        USBH_LL_Stop(phost);
+      }
          
       /* Do the transmission again, starting from SETUP Packet */
       phost->Control.state = CTRL_SETUP; 

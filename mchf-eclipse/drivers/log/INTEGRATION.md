@@ -9,12 +9,10 @@ byte-identical in size (nothing references the log yet, `.text/.data/.bss/.ccm` 
 #define USE_USBHOST
 #ifdef USE_USBHOST
     #define USE_USBDRIVE        // was commented out
-    #define USE_USBKEYBOARD     // only ONE host class can be active: see note
+    #define USE_USBKEYBOARD     // keyboard and hub, see drivers/usb/host/fenix
 #endif
 ```
-Only one USB host port: stick **or** keyboard. `MX_USB_HOST_Init()` registers `USBH_MSC_CLASS` under
-`USE_USBDRIVE` and `USBH_HID_CLASS` under `USE_USBKEYBOARD`; with both registered the library enumerates whichever is
-plugged, but the menu must not assume a keyboard while a stick is mounted. `MX_FATFS_Init()` is already called from
+One USB host port: a stick, a keyboard, or a hub with both (`drivers/usb/host/fenix/usb_hub.c`, since Beta 2.8). `MX_FATFS_Init()` is already called from
 `basesw/mcHF/Src/main.c` (line ~134) under `USE_USBDRIVE`, and `MX_USB_HOST_Process()` is already called from
 `ui_driver.c` (~7382): no change there. Enabling MSC+FatFs pulls the FatFs/MSC code into the image (flash cost to be
 measured by the integrator; RAM ~1.1 KB FatFs + 0.6 KB job state).

@@ -514,7 +514,7 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     {
       phost->pActiveClass = NULL;
       
-      for (idx = 0; idx < USBH_MAX_NUM_SUPPORTED_CLASS ; idx ++)
+      for (idx = 0; idx < phost->ClassNumber ; idx ++)    /* EA2OY: the other entries are NULL */
       {
         if(phost->pClass[idx]->ClassCode == phost->device.CfgDesc.Itf_Desc[0].bInterfaceClass)
         {
@@ -703,6 +703,10 @@ static USBH_StatusTypeDef USBH_HandleEnum (USBH_HandleTypeDef *phost)
     break;
     
   case ENUM_GET_MFC_STRING_DESC:  
+    /* EA2OY: the strings are not used, and a device that refuses them (or answers nonsense) blocked the enumeration */
+    phost->device.DevDesc.iManufacturer = 0;
+    phost->device.DevDesc.iProduct = 0;
+    phost->device.DevDesc.iSerialNumber = 0;
     if (phost->device.DevDesc.iManufacturer != 0)
     { /* Check that Manufacturer String is available */
       

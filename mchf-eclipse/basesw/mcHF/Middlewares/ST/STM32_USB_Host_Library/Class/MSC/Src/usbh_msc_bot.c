@@ -170,6 +170,39 @@ USBH_StatusTypeDef USBH_MSC_BOT_Init(USBH_HandleTypeDef *phost)
   * @param  lun: Logical Unit Number
   * @retval USBH Status
   */
+/* EA2OY: a stick pulled out of a hub does not end the connection of the root port, and the transfer waited 10 s
+   per sector. The channel repeats by itself after an error; if errors keep coming for this long, give up */
+#define BOT_ERRORS     20
+#define BOT_ERRORS_MS  500
+
+static struct
+{
+  uint32_t since;
+  uint16_t count;
+  uint8_t  last;
+} bot_err;
+
+static uint8_t USBH_MSC_BOT_Dead(USBH_HandleTypeDef *phost, USBH_URBStateTypeDef urb)
+{
+  if (urb == USBH_URB_ERROR && bot_err.last != USBH_URB_ERROR)
+  {
+    if (bot_err.count == 0)
+    {
+      bot_err.since = phost->Timer;
+    }
+    if (bot_err.count < BOT_ERRORS)
+    {
+      bot_err.count++;
+    }
+  }
+  else if (urb == USBH_URB_DONE || urb == USBH_URB_STALL)
+  {
+    bot_err.count = 0;
+  }
+  bot_err.last = urb;
+  return bot_err.count >= BOT_ERRORS && (phost->Timer - bot_err.since) >= BOT_ERRORS_MS;
+}
+
 USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
 {
   USBH_StatusTypeDef   status = USBH_BUSY;
@@ -195,6 +228,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
   case BOT_SEND_CBW_WAIT:
     
     URB_Status = USBH_LL_GetURBState(phost, MSC_Handle->OutPipe); 
+    if (USBH_MSC_BOT_Dead(phost, URB_Status)) { goto dead; }
     
     if(URB_Status == USBH_URB_DONE)
     { 
@@ -222,7 +256,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
 #endif   
     
     }   
-    else if(URB_Status == USBH_URB_NOTREADY)
+    else if(URB_Status == USBH_URB_NOTREADY || URB_Status == USBH_URB_ERROR)
     {
       /* Re-send CBW */
       MSC_Handle->hbot.state = BOT_SEND_CBW;
@@ -253,6 +287,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
   case BOT_DATA_IN_WAIT:  
     
     URB_Status = USBH_LL_GetURBState(phost, MSC_Handle->InPipe); 
+    if (USBH_MSC_BOT_Dead(phost, URB_Status)) { goto dead; }
     
     if(URB_Status == USBH_URB_DONE) 
     {
@@ -318,6 +353,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
     
   case BOT_DATA_OUT_WAIT:
     URB_Status = USBH_LL_GetURBState(phost, MSC_Handle->OutPipe);     
+    if (USBH_MSC_BOT_Dead(phost, URB_Status)) { goto dead; }
     
     if(URB_Status == USBH_URB_DONE)
     {
@@ -351,7 +387,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
 #endif       
     }
     
-    else if(URB_Status == USBH_URB_NOTREADY)
+    else if(URB_Status == USBH_URB_NOTREADY || URB_Status == USBH_URB_ERROR)
     {
       /* Resend same data */      
       MSC_Handle->hbot.state  = BOT_DATA_OUT;
@@ -389,6 +425,7 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
   case BOT_RECEIVE_CSW_WAIT:
     
     URB_Status = USBH_LL_GetURBState(phost, MSC_Handle->InPipe); 
+    if (USBH_MSC_BOT_Dead(phost, URB_Status)) { goto dead; }
     
     /* Decode CSW */
     if(URB_Status == USBH_URB_DONE)
@@ -462,6 +499,15 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process (USBH_HandleTypeDef *phost, uint8_t lun)
     break;
   }
   return status;
+
+dead:
+  bot_err.count = 0;
+  bot_err.last = USBH_URB_IDLE;
+  USBH_ClosePipe(phost, MSC_Handle->InPipe);
+  USBH_ClosePipe(phost, MSC_Handle->OutPipe);
+  MSC_Handle->hbot.state = BOT_SEND_CBW;
+  MSC_Handle->hbot.cmd_state = BOT_CMD_SEND;
+  return USBH_UNRECOVERED_ERROR;
 }
 
 /**

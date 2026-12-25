@@ -45,6 +45,7 @@ drivers/digimodes/wspr \
 drivers/log \
 drivers/instr \
 drivers/debug \
-drivers/tools
+drivers/tools \
+drivers/usb/host/fenix
 
 SUBDIRS += $(EA2OY_DIRS)

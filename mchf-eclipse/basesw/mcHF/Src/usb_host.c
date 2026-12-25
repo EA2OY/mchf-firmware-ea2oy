@@ -49,7 +49,7 @@
 #include "usbh_core.h"
 #include "usbh_msc.h"
 #ifndef BOOTLOADER_BUILD
-    #include "usbh_hid.h"
+    #include "usb_hub.h"
 #endif
 #include "fatfs.h"
 
@@ -86,7 +86,8 @@ void MX_USB_HOST_Init(void)
 	USBH_RegisterClass(&hUsbHostHS, USBH_MSC_CLASS);
 #endif
 #if	defined(USE_USBKEYBOARD) && !defined(BOOTLOADER_BUILD)
-	USBH_RegisterClass(&hUsbHostHS, USBH_HID_CLASS);
+	USBH_RegisterClass(&hUsbHostHS, &UsbKbd_Class);     // EA2OY: see usb_hub.c
+	USBH_RegisterClass(&hUsbHostHS, &UsbHub_Class);
 #endif
 	USBH_Start(&hUsbHostHS);
 }
@@ -97,6 +98,9 @@ void MX_USB_HOST_Init(void)
 void MX_USB_HOST_Process(void) 
 {
   /* USB Host Background task */
+#if	defined(USE_USBKEYBOARD) && !defined(BOOTLOADER_BUILD)
+    UsbHub_Poll(&hUsbHostHS);
+#endif
     USBH_Process(&hUsbHostHS); 						
 }
 /*
@@ -113,6 +117,9 @@ static void USBH_UserProcess  (USBH_HandleTypeDef *phost, uint8_t id)
 
   case HOST_USER_DISCONNECTION:
   Appli_state = APPLICATION_DISCONNECT;
+#if	defined(USE_USBKEYBOARD) && !defined(BOOTLOADER_BUILD)
+  if (phost->device.is_connected == 0) { UsbHub_RootLost(); }     // not if it is only the stick behind a hub
+#endif
   break;
 
   case HOST_USER_CLASS_ACTIVE:
