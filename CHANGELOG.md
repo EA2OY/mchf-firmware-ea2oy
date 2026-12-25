@@ -11,6 +11,25 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
+## [Beta 2.8] — sin publicar / unreleased · commit `f1162c08`
+
+Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
+
+### Añadido / Added
+- **JTTY** (WSJT-X 3.2, sucesor de RTTY en concursos): recepción de toda la banda de audio y transmisión, sin turnos ni reloj / full receive and transmit, no time slots or clock needed.
+- **Concurso**: número de serie o texto fijo, mensajes hechos en CW/RTTY/PSK, `#` y `#+` en las macros, ADIF con STX/SRX en los QSO de JTTY / contest exchange, ready-made messages, ADIF serials for JTTY QSOs.
+- **CQ de voz**: VOZ1.WAV a VOZ3.WAV desde el pendrive / voice messages played from the USB stick.
+- **40 memorias con nombre** y escaneo / 40 named memories with scan.
+- FT8 y JTTY marcan las estaciones que ya están en el log en esa banda y modo / stations already in the log are marked per band and mode.
+- Comando de debug `jtty` / `jtty` debug command.
+
+### Corregido / Fixed
+- Informe de señal de FT8/FT4/FT2: comprimido y desplazado; ahora ±1 dB de −15 a +20 dB / signal reports were compressed and offset.
+- FT2 perdía señales con ciertos desfases de tiempo / FT2 missed signals at some time offsets.
+
+### Cambiado / Changed
+- APPS tiene 12 aplicaciones; 4 kB más de memoria libre al mover el audio de SSTV TX / 12 apps; 4 kB more free memory.
+
 ## [Beta 2.7.12] — 2026-12-24 · commit `08c83bff`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.

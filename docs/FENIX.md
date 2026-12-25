@@ -33,6 +33,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.10 | `ea13acf2` | Compilada (fix REAL del ciclo de bandas BAND±: lista fija HF 160-80-60-40-30-20-17-15-12 + CB en orden de frecuencia; la causa real se encontró en la 2.7.11, ver D37) |
 | Beta 2.7.11 | `987b7a14` | Compilada (revisión general: `bool` de 4/1 bytes, turnos FT4/FT2, VIS de SSTV, baliza, WSPR, frecuencias y más; `AUDIT-FENIX-2.7.11.md`) |
 | Beta 2.7.12 | `08c83bff` | Compilada (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
+| Beta 2.8 | `f1162c08` | Compilada, **sin publicar** (JTTY, concurso con CQ de voz, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -53,7 +54,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F | B1 (P2) | `screen_main.c` | Probado radio |
 | Plan de bandas IARU R1 sobre el espectro y aviso de TX fuera de banda | B1 (P2) | `bandplan_iaru_r1.c` | Probado PC |
 | Menú técnico completo redibujado (mismo modelo `MenuDescriptor`) y menú rápido contextual 2×4 | B1 (P3) | `menu_v2.c`, `quick_menu.c` | Probado radio |
-| Lanzador APPS 3×3 | B1 (P12) | `ui_v2_app.c` | Probado radio |
+| Lanzador APPS 3×4 (3×3 hasta la 2.7.12) | B1 (P12) | `ui_v2_app.c` | Probado radio |
 | Barra de encoders fiel a M1–M3, con todas sus funciones (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN) | B2 | `screen_main.c`, `ui_v2_radio.c` | Probado PC |
 | Potencia siempre visible (píldora) | B2 | idem | Probado PC |
 | Avisos emergentes estilo Icom al cambiar un valor | B2 | `osd.c` | Probado PC |
@@ -90,6 +91,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 |---|---|---|---|
 | FT8/FT4 RX/TX a pantalla completa (ft8_lib, MIT), secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo | B1 (P5, P6) | `drivers/digimodes/ftx/` | Probado PC (590/1289 en 60 WAV) |
 | FT2 (FT4 a doble velocidad de símbolo, slot de 3,75 s): RX + TX; la píldora de protocolo cicla FT8 → FT4 → FT2 (también en el menú rápido) | B2.7.8 | `drivers/digimodes/ftx/`, `ui_v2_app.c` | Probado PC (RX decodificada; TX→RX loopback) |
+| **Informe de señal calibrado** en FT8/FT4/FT2 (±1 dB de −15 a +20 dB; antes comprimido y desplazado) y FT2 con el doble de resolución de tiempo | B2.8 | `ftx.c` (`estimate_snr`) | Probado PC (`eval_snr.py`) |
+| **Ya trabajadas**: al abrir FT8 o JTTY se leen del log las estaciones de cada banda y modo, y se marcan (antes solo las de la sesión) | B2.8 | `ui_v2_app.c`, `ftx_qso.c` | Probado PC (la lista; la lectura del log en la radio, no) |
+| **JTTY** (WSJT-X 3.2, sucesor de RTTY para concursos): RX de toda la banda de audio y TX, sin turnos ni reloj; pantalla con lista, espectro, RUN/S&P y log | B2.8 | `drivers/digimodes/jtty/` | Probado PC: 4042 mensajes y señales de WSJT-X; 100/100 a −12 dB, ~83 % a −14 dB. CPU en la radio sin medir |
 | SSTV RX (VIS, 8 modos Robot/Martin/Scottie/PD) y WEFAX RX, guardando BMP en pendrive | B1 (P8) | `drivers/digimodes/sstv/`, `wefax/` | Probado PC |
 | SSTV TX: APPS tile 1 con pulsación larga → pantalla propia; explorador del pendrive (BMP 320 px de ancho, 24 bits, sin comprimir, cabecera validada); 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120); envío explícito (F3 ENVIAR/PARAR), nunca auto-key; BMP en streaming fila a fila desde FatFs | B2.7.8 | `drivers/digimodes/sstv/sstv_tx*.{c,h}`, `sstv_tx_screen.c`, `sstv_tx_feed.c`, `ui_v2_app.c` | Probado PC (loopback de stream PASSED; RX bit-idéntico) |
 | NAVTEX / SITOR-B, decodificador CW mejorado (CW2), PSK con AFC, vista de texto | B1 (P9) | `drivers/digimodes/navtex/`, `cw2/`, `common/` | Probado PC |
@@ -101,6 +105,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 |---|---|---|---|
 | Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT | B1 (P4) | `drivers/timesync/` | Probado PC (143/143) |
 | Log de QSO en la EEPROM (~3.800 QSO, anillo en 0x2000+), exportación ADIF, copia y restauración de la configuración en pendrive USB, volcado por CAT | B1 (P7, P12) | `drivers/log/` | Probado PC |
+| **Concurso**: número de serie o texto fijo, cifras cortas en CW, mensajes hechos de CW/RTTY/PSK; `#` y `#+` en las macros del keyer; ADIF con STX y SRX/SRX_STRING en los QSO de JTTY | B2.8 | `drivers/contest/`, `adif.c` | Probado PC |
+| **CQ de voz**: VOZ1.WAV a VOZ3.WAV del pendrive en lugar del micro (USB, LSB, AM, FM), una transmisión por pulsación, máximo 60 s | B2.8 | `drivers/contest/voice_tx.c`, `voice_wav.c` | Conversión probada en PC; reproducción en la radio, no |
+| **40 memorias con nombre y escaneo** con umbral en dBm | B2.8 | `drivers/memories/` | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
 | **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0) **con adaptador de MOSFET en TUNE** (`ADAPTADOR-T1.md`), limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú **Elecraft T1**: modo del jack, potencia, TUNE por transistor, seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1` | B1 (P10), B2.7.3 → B2.7.7 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, `ui_menu*.c` | Conexión directa probada en radio: **el T1 se bloquea**. Adaptador sin probar |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
@@ -150,13 +157,17 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D36 | BAND± recorre una **lista fija** de bandas del mcHF en `UiV2_BandStep`, no `band_enabled[]` | El conjunto de bandas lo fija el hardware. *La explicación anterior (`rf_board` OVI40 y la configuración reescribiendo el array) era errónea: ver D37* | `band_enabled[]` |
 | D37 | Las cabeceras del núcleo UHSDR se incluyen **antes** que cualquiera que traiga `<stdbool.h>`, y `UHSDR_ASSERT_BOOL_LAYOUT` lo comprueba al compilar | `uhsdr_types.h` define `bool` como `int` (4 bytes) y `<stdbool.h>` como 1 byte: con el orden cambiado, las estructuras compartidas se leen mal. Fue la causa del ciclo 160-80-20-CB-10-430 | Cambiar el tipo `bool` del núcleo (movería la configuración y todas las estructuras) |
 | D38 | Indicativo y locator **vacíos de fábrica**; FT8/FT4/FT2, WSPR y baliza no transmiten sin indicativo (WSPR pide también locator) y abren el editor | Con EA2OY/IN83lh por defecto, quien no los cambiara salía al aire con el indicativo del autor. Lo ya guardado en 0x1880 se respeta, también si es «EA2OY»: no se puede saber si es el dueño o un valor sin cambiar | Avisar sin bloquear |
+| D39 | JTTY escrito desde cero contra la especificación y contrastado con mensajes y señales de WSJT-X (`tests/p12`); comparte dueño de memoria (`OVL_FTX`) con FT8 | Las implementaciones existentes necesitan varios MB. Con el mismo dueño, los decodificadores de texto ya respetan la zona | Portar el código de WSJT-X |
+| D40 | El CQ de voz se guarda como WAV en el pendrive y solo suena al pulsar; el PTT manda sobre la grabación | No hay RAM ni flash para audio, y nada debe repetir una transmisión solo | Grabar en la radio; repetición automática |
+| D41 | Los QSO de concurso usan el registro de 32 B de siempre con la marca `QSOF_CONTEST`: `grid` = intercambio recibido (4 caracteres) y los dos RST = número enviado | No cambia el formato del log ni pierde lo guardado | Registro más grande |
+| D42 | El anillo de audio de SSTV TX pasa a la zona compartida de 40 kB | Las funciones de la 2.8 dejaban 4,8 kB de montículo y el modo de 96 kHz reserva hasta 3,5 kB; así quedan 9,5 kB, más que en la 2.7.12 | Dejarlo estático |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
 ## 3. Limitaciones conocidas y pendientes
 
-- **Sin probar en la radio:** la 2.7.12 (indicativo vacío y editor), toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
+- **Sin probar en la radio:** toda la 2.8 (en JTTY, mirar con el comando de debug `jtty` que `dropped` no crezca), la 2.7.12 (indicativo vacío y editor), toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
   - carga de CPU y margen heap/pila;
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
   - si los bordes del espectro caen por la parte analógica;
@@ -172,18 +183,21 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
   - captura de pantalla a BMP;
   - controles del decodificador CW;
   - grabación WAV;
-  - numeración de concurso;
-  - espectro fijo y escaneo;
+  - espectro fijo y escaneo de una banda;
   - atenuación de la retroiluminación.
-- **Lote 2 del plan:** JS8Call RX (no cabe en el F407 por RAM), memorias con nombre, indicativos sobre la cascada. SSTV TX y FT2 (RX+TX) entraron en la Beta 2.7.8.
+- **Teclado USB:** apagado en esta versión (`USE_USBKEYBOARD`, `uhsdr_board_config.h`). La librería USB Host atiende **un solo aparato y no admite hubs**: teclado y pendrive a la vez necesitan una clase hub nueva. La pantalla JTTY ya acepta texto de teclado para cuando se active.
+- **CQ de voz:** sin nivel automático (la grabación debe venir con buen volumen); el número de serie en fonía lo dice el operador.
+- **Lote 2 del plan:** JS8Call RX (no cabe en el F407 por RAM), indicativos sobre la cascada. SSTV TX y FT2 (RX+TX) entraron en la Beta 2.7.8.
 
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
 | Variables de configuración UHSDR (0–442) | Incluye las EA2OY 432–442: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
+| 0x1280–0x177F | 40 memorias con nombre de 32 B (`M`, CRC) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
-| 0x1880 | Indicativo y locator (`EOY1`) |
+| 0x1880–0x1899 | Indicativo y locator (`EOY1`) |
+| 0x18C0–0x18DF | Concurso: número, texto y opciones (`EOC1`, CRC) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`) |
 | 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |

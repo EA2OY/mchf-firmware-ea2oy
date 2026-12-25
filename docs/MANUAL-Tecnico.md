@@ -4,11 +4,11 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D38 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D42 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** **Beta 2.7.12** (`08c83bff`, rama `ea2oy`): indicativo y locator vacíos de fábrica (D38). Revisión general de la 2.7.11:
+**Estado:** **Beta 2.8** (rama `ea2oy`, sin publicar): JTTY, concurso con CQ de voz y memorias con escaneo (D39–D42). La última publicada es la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
 [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
@@ -53,9 +53,12 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
 
 | Ruta | Contenido |
 |---|---|
-| `drivers/ui/v2/` | UI v2: `gfx*.c`/`widgets.c` (capa gráfica), `screen_main.c` (pantalla principal), `menu_v2.c`/`quick_menu.c`, `ui_v2_app.c` (APPS 3×3 + entrada/salida digital), `ui_v2_radio.c` (snapshot, touch-tune, geometría, `SelectCbBand`, `ToggleVfoMem`, `SnapCarrier`, `LoStatus`), `osd.c`, `splash.c`, `band_sel.c` (18 celdas = 17 bandas + CB), `bandplan_iaru_r1.c` (+ segmento CB), `cb_band.{c,h}` (tabla 40 canales FCC/CEPT + regiones EU/US), `scope_clean.c` (pico central D14), `overlay.c` (reutilización de arrays del espectro, D5) |
+| `drivers/ui/v2/` | UI v2: `gfx*.c`/`widgets.c` (capa gráfica), `screen_main.c` (pantalla principal), `menu_v2.c`/`quick_menu.c`, `ui_v2_app.c` (APPS 3×4 + entrada/salida digital), `ui_v2_radio.c` (snapshot, touch-tune, geometría, `SelectCbBand`, `ToggleVfoMem`, `SnapCarrier`, `LoStatus`), `osd.c`, `splash.c`, `band_sel.c` (18 celdas = 17 bandas + CB), `bandplan_iaru_r1.c` (+ segmento CB), `cb_band.{c,h}` (tabla 40 canales FCC/CEPT + regiones EU/US), `scope_clean.c` (pico central D14), `overlay.c` (reutilización de arrays del espectro, D5) |
 | `drivers/digimodes/ftx/` | FT8/FT4/FT2: núcleo `ftx.c` (`Ftx_StartEx`, `Ftx_Step`, `Ftx_MemNeeded`), `ftx_tx.c`, `ftx_msg.c`, `ftx_qso.c` (secuenciador), `ftx_cty.c` (DXCC), `ftx_geo.c`, `ft8lib/` (port de ft8_lib MIT), `screen_ftx.c` |
 | `drivers/digimodes/sstv/` | SSTV RX (VIS, 8 modos) + **TX** (`sstv_tx.{c,h}` modulador streaming, `sstv_tx_screen.c` UI, `sstv_tx_feed.c` streamer FatFs) |
+| `drivers/digimodes/jtty/` | JTTY: `jtty_codec.c` (mensajes, LDPC), `jtty.c` (receptor continuo y transmisor), `screen_jtty.c` |
+| `drivers/contest/` | `contest.c` (número e intercambio), `voice_wav.c` (WAV → 12 kHz), `voice_tx.c` (reproducción en TX), `screen_contest.c` |
+| `drivers/memories/` | `memories.c` (40 registros en EEPROM + lógica del escaneo), `screen_memories.c` |
 | `drivers/digimodes/wefax/`, `navtex/`, `cw2/`, `common/` | WEFAX RX; NAVTEX/SITOR-B; decodificador CW2; utilidades comunes (PSK-AFC, `DigiTextView`) |
 | `drivers/digimodes/wspr/` | WSPR-2 (4-FSK 48 kHz + scheduler de salto de bandas), baliza CW/QRSS/FSKCW (`beacon.c`), `tools_screens.c` (ROE, prop FT8, sol/batería), `elecraft_t1.c` (T1) |
 | `drivers/debug/` | Modo debug USB: `dbg.c` (sesión, `!!` emergencia), `dbg_cmds.c` (tablas `k_cmds[]`/`k_vars[]`), `blackbox.c` (caja negra `.noinit`) |
@@ -66,14 +69,14 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
 | `drivers/cat/`, `drivers/usb/` | CAT FT817 + extensiones; USB device/host |
 | `drivers/freedv/` | **Existe pero compilado fuera** (`NO_FREEDV`, `hardware/uhsdr_board_config.h:128`; D2). No tratarlo como activo |
 | `basesw/mcHF/Src/` | HAL/bSP: `adc/dac/dma/i2c/i2s/spi/tim/gpio/main.c`, `stm32f4xx_it.c` (interrupciones, HardFault), `usbd_*/usbh_*/usb_host.c`, `fatfs.c`/`user_diskio.c` (pendrive USB host), `fsmc.c` (LCD), `rtc.c` |
-| `tests/p1..p11`, `tests/fenix_iq96`, `sim/` | Suites de pruebas PC + simulador PNG 320×240 |
+| `tests/p1..p13`, `tests/fenix_iq96`, `sim/` | Suites de pruebas PC + simulador PNG 320×240 |
 | `third_party/` | `ft8_lib` (MIT), fuentes DejaVu (OFL), `cty.dat` (AD1C), bandplan IARU R1 |
 
 ### 2.3 UI v2 (neurona 11)
 
 - Fuentes DejaVu antialias; temas **Oscuro / Alto contraste / Noct. Rojo**; splash animado
   (`splash.c`, assets en `docs/brand/`); menú técnico redibujado con el mismo modelo
-  `MenuDescriptor`; quick-menu 2×4 contextual; APPS 3×3 (`ui_v2_app.c`, 9 tiles).
+  `MenuDescriptor`; quick-menu 2×4 contextual; APPS 3×4 (`ui_v2_app.c`, 12 tiles).
 - Invariantes: **D23** sin doble búfer (HY28 lenta, no hay RAM); **D24** 20 huecos de
   manejadores táctiles (antes 8 → fallo Beta 1–2.3); **D25** la cascada se desplaza
   guardando la frecuencia central de cada línea (1 KB) sin tocar el búfer nativo;
@@ -84,7 +87,7 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
   cascada y traza que siguen al VFO.
 - Plan de bandas **IARU R1** sobre el espectro + aviso de TX fuera de banda
   (`bandplan_iaru_r1.c`); segmento **CB** añadido (no es IARU; `cb_band.c`).
-- Mapa de teclas/zonas táctiles: **[`KEYMAP_BETA2.md`](../mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md)**
+- Mapa de teclas/zonas táctiles: **[`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md)**
   (auditoría tecla-a-tecla v2 vs nativo). Revisión de la Beta 2: `REVISION_UI_BETA2.md`.
 
 ### 2.4 Cadena de audio y modo 96 kHz (neurona 13)
@@ -241,8 +244,10 @@ lo soporta sin cambios (el FW no lee los botones de los encoders, solo A/B).
 |---|---|
 | 0–442 | Variables de configuración UHSDR (incl. EA2OY 432–442) |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
+| 0x1280–0x177F | 40 memorias con nombre (32 B cada una) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
 | 0x1880 | Indicativo y locator (`EOY1`); vacíos de fábrica desde la 2.7.12, validados con `station_id.c` (D38) |
+| 0x18C0–0x18DF | Concurso: número, texto y opciones (`EOC1`) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz (D19) |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`, pico central) |
 | 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |
@@ -283,8 +288,8 @@ sh tools/build-arm.sh [-j N] [clean]
 - RAM real tras cualquier cambio: `arm-none-eabi-size build-f4/fw-mchf.elf` +
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
-- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.7.12
-  = `f937ff30755140a68a200e7ab4b2911a`).
+- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.8
+  = `ac27cabb350fdc9b085e249255495705`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
 
 ---
 
@@ -353,7 +358,7 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 
 ---
 
-## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D38)
+## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D42)
 
 Registro autoritativo: **`FENIX.md` §2** (tabla completa #/decisión/por qué/alternativas).
 Las más relevantes para entender el firmware actual:
@@ -411,6 +416,9 @@ upstream se ha eliminado** más allá de FreeDV.
 | `tests/p5/gen_ft2.c` + `build_gen.sh` | Genera FT2 spec-valido («CQ EA2OY FN31») → `wav_decode -ft2` lo decodifica exacto |
 | `tests/p5/loopback_ft2.c` + `build_loopback.sh` | **Loopback TX→RX real** (QueueTx→SlotStart→TxStart→IsrTxSample48k→WAV 48 kHz; checks estructurales: silencio 0,5 s, ventana 24000..144960, TX acaba en el slot) → `wav_decode -ft2` dec=1 |
 | `tests/p5/sstv_tx_loopback.c` + `sstv_tx_stream_loopback.c` | Loopback SSTV TX (RX intacto recupera la imagen, 0 failures; cadena completa con auto-VIS desde FatFs) |
+| `tests/p12` | JTTY: códec contra 4042 mensajes de WSJT-X, receptor con señales reales y transmisor en bucle |
+| `tests/p13` | Concurso, WAV, memorias, escaneo, ADIF y las pantallas JTTY, CONCURSO y MEMORIAS |
+| `tests/p5/eval_snr.py` | Informe de señal de FT8/FT4/FT2 frente a la SNR real |
 | `tests/p1..p11` | gfx, UI v2 (p2: PASSED tras G1–G4), menús, keyer, timesync (143/143), log, SSTV (p8), CW/digitext (p9), tools (p10), instrumentación (p11) |
 | `tests/fenix_iq96/` | Diseño + test del filtro halfband 96 kHz |
 | `sim/` | Simulador PNG 320×240 (validación visual en PC, D3) |
@@ -464,12 +472,12 @@ tal cual en MSVC (VLAs/POSIX/`const int`) — parches en `tests/p5` (no firmware
 
 | Documento | Para qué |
 |---|---|
-| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D38 §2, limitaciones §3, mapa EEPROM §4 |
+| [`FENIX.md`](FENIX.md) | **Autoritativo:** funciones §1, decisiones D1–D42 §2, limitaciones §3, mapa EEPROM §4 |
 | [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md) | Manual del operador (campo) |
 | [`FENIX-DEBUG.md`](FENIX-DEBUG.md) | Protocolo y catálogo completo del modo debug USB |
-| [`KEYMAP_BETA2.md`](../mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |
+| [`KEYMAP_BETA2.md`](UHSDR/mchf-eclipse/drivers/ui/v2/KEYMAP_BETA2.md) | Mapa de teclas/zonas táctiles v2 vs nativo |
 | [`GAP-ANALYSIS-UHSDR.md`](GAP-ANALYSIS-UHSDR.md) | Fork vs upstream 2.12.2: huecos G1–G10, eliminaciones, regresiones |
-| `RESULTADOS-FT8-OSR.md` | Recall FT8 por OSR, RAM y CPU medidos |
+| [`RESULTADOS-FT8-OSR.md`](RESULTADOS-FT8-OSR.md) | Recall FT8 por OSR, RAM y CPU medidos |
 | `FT8-PLUS-DISENO.md` | Por qué FT8+ 2×1 está bloqueado (contigüidad) |
 | `ADAPTADOR-T1.md`, `PRUEBA-T1.md`, `AUDITORIA-T1.md` | Adaptador MOSFET del T1, prueba y auditoría |
 | `REVISION_UI_BETA2.md` | Diagnóstico y plan de la UI Beta 2 |

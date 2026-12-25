@@ -6,8 +6,8 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.7.12** (`08c83bff`, rama `ea2oy`): indicativo y locator vacíos
-de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
+**Estado del firmware:** **Beta 2.8** (rama `ea2oy`): JTTY (§25), concurso con CQ de voz (§26) y
+memorias con escaneo (§27). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
 
 ---
@@ -123,7 +123,7 @@ Tabla completa de la pantalla principal (fuente: `drivers/ui/v2/KEYMAP_BETA2.md`
 | **F2** | SPLIT | **SNAP CARRIER** (sintoniza al portador detectado en CW/AM/SAM/BPSK con tune-helper activo; toast «SNAP CARRIER») |
 | **F3** | VFO A/B | Copiar A→B |
 | **F4** | **TUNE** (dispara el Elecraft T1 si está activo, §15) | **TX deshabilitada** (píldora de potencia gris + «TX DISABLED») |
-| **F5** | MODO+ (siguiente modo) | **Lanzador APPS 3×3** |
+| **F5** | MODO+ (siguiente modo) | **Lanzador APPS 3×4** |
 | **G1** | Siguiente modo de demodulación | Modo alternativo |
 | **G2** | Ciclo DSP (NR pill; OFF/NR/A-NTC/NR+NTC/M-NTC/PEAK) | DSP on/off |
 | **G3** | Nivel de potencia siguiente | — |
@@ -217,7 +217,7 @@ escriben su texto en la franja bajo la cascada.
 
 ---
 
-## 7. Lanzador APPS (3×3)
+## 7. Lanzador APPS (3×4)
 
 Se abre con **F5 largo** o la píldora **APPS**. Navegación: **ANT./SIG.** (anterior/siguiente
 tile), **ABRIR** (F1), **MENU** (F4), **SALIR** (F5). Tile 1 con **pulsación larga** abre
@@ -234,6 +234,9 @@ directamente **SSTV TX**.
 | 6 | **SOL / BAT.** | Orto/ocaso/grayline + alarma de batería + editor de locator |
 | 7 | **HORA UTC** | Asistente de sincronía del reloj (§20) |
 | 8 | **LOG / USB** | Log QSO en EEPROM, export ADIF y copia/restauración CFG en USB (§19) |
+| 9 | **JTTY** | Teletipo digital para concursos, RX y TX (§25) |
+| 10 | **CONCURSO** | Número de serie, mensajes hechos y CQ de voz (§26) |
+| 11 | **MEMORIAS** | 40 memorias con nombre y escaneo (§27) |
 
 ---
 
@@ -514,6 +517,8 @@ Sin RTC de hardware (D6). Fuentes del reloj (`timesync.c`, `TSRC_*`):
 - Anillo en EEPROM (~3.800 QSO, registros de 32 B con CRC), **escritura solo en RX** (D7).
 - Se anota automáticamente desde FT8/FT4/FT2 (secuenciador con dup-check) con UTC, banda,
   modo, informes y fuente de hora.
+- Los QSO de JTTY se guardan como concurso: en ADIF salen con 599, número enviado (`STX`) y recibido.
+- FT8 y JTTY marcan las estaciones que ya están en el log en esa banda y modo.
 - Exportación **ADIF** (`LOG.ADI`) al pendrive o volcado por CAT.
 
 ---
@@ -605,6 +610,8 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
 | Banda CB + canal + región | Celda «CB» o BAND± · píldora CB (toque/larga = región) |
 | Snap carrier CW | F2 largo (con tune-helper activo) |
 | Macros CW | M1 largo (modo keyer) → F1–F3 |
+| CQ de voz | M1 largo (modo keyer) en fonía → F1–F3 = VOZ1–VOZ3.WAV |
+| JTTY / CONCURSO / MEMORIAS | F5 largo (APPS), última fila |
 | NB on/off | M2 largo |
 | Fuente de audio TX | M3 largo |
 | Espectro: sintonizar / zoom | Toque / toque largo |
@@ -617,3 +624,74 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
 `ADAPTADOR-T1.md`/`PRUEBA-T1.md`/`AUDITORIA-T1.md`, el cerebro `cerebro_mchf_fenix/` y el
 código de `UHSDR/mchf-eclipse/drivers/`. No se ha inventado ninguna función: lo que no
 existe o no está verificado se indica como tal. Ver también [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md).*
+
+---
+
+## 25. JTTY (APPS → JTTY)
+
+JTTY es el modo de WSJT-X 3.2 pensado para sustituir a RTTY en concursos: ocupa 125 Hz, cada mensaje dura unos
+segundos y **no hay turnos ni hace falta poner la hora**. La radio escucha a la vez de 200 a 2700 Hz.
+Frecuencias de dial: 1838, 3575, 7090 y 14090 kHz (las de las pruebas de WSJT-X, pueden cambiar). BAND± salta
+entre ellas; 21090 y 28090 son una propuesta nuestra.
+
+| Tecla | RUN (llamas tú) | S&P (contestas) |
+|---|---|---|
+| **F1** | CQ: «CQ EA2OY CQ» | LLAMAR: tu indicativo |
+| **F2** | Intercambio: «K1ABC 599 041» | «599 041» |
+| **F3** | Guarda el QSO, pasa al número siguiente y envía «TU EA2OY CQ» | Solo guarda el QSO |
+| **F4** | Cambia a S&P. Mantener: pide repetición («AGN?») | Vuelve a RUN |
+| **F5** | SALIR. Transmitiendo: PARAR | Igual |
+
+- **Elegir estación:** gira el mando grande o ENC2, o toca la línea. En RUN, si alguien te contesta cerca de tu
+  frecuencia se elige solo. En S&P tu tono se pone en el de la estación.
+- **ENC3** o tocar el espectro mueve tu tono de transmisión (marca roja).
+- **Colores:** verde, CQ; ámbar, te nombran; gris, ya trabajada en esa banda; rojo, lo que envías tú. El cuadradito
+  verde indica un mensaje que aún está llegando.
+- **Pulsar F1, F2, F3 (en RUN) o mantener F4 transmite.** Nada se envía solo, ni sin indicativo.
+- Número y texto del intercambio se cambian en CONCURSO (§26). Del intercambio recibido se guardan 4 caracteres.
+
+---
+
+## 26. CONCURSO y CQ de voz (APPS → CONCURSO)
+
+**Ajustes:** ENC2 elige la línea y ENC3 la cambia. El mando grande sigue moviendo el dial.
+
+| Ajuste | Qué hace |
+|---|---|
+| Número | El que se envía ahora. F4 pasa al siguiente |
+| Intercambio | Número, o un texto fijo (zona, provincia…) |
+| Texto fijo | Se escribe manteniendo F4; hasta 8 letras y números |
+| Cifras cortas en CW | 0 y 9 se envían como T y N |
+
+**En CW, RTTY y PSK:** F1 = «CQ TEST …», F2 = 599 y el intercambio, F3 = «TU …» y número siguiente. F5 para.
+En CW, el manipulador no puede estar en modo recto.
+
+**En fonía (USB, LSB, AM, FM):** F1, F2 y F3 transmiten **VOZ1.WAV, VOZ2.WAV y VOZ3.WAV** del pendrive.
+
+1. Graba tus mensajes en el ordenador o el móvil como **WAV PCM de 16 bits**, mono o estéreo, de 8 a 48 kHz, con buen volumen.
+2. Cópialos a la **raíz** del pendrive con esos nombres y pon el pendrive en el USB Host.
+3. Pulsa la tecla: la radio transmite el mensaje **una vez** y vuelve a recibir. Pulsarla otra vez lo corta.
+   Si aprietas el PTT, entra el micrófono. El máximo son 60 segundos.
+
+También funciona desde la pantalla principal: **mantén M1** (modo keyer) y F1–F3 son VOZ 1–3.
+
+**Macros del keyer:** donde escribas `#` sale el intercambio, y `#+` pasa al número siguiente.
+
+---
+
+## 27. MEMORIAS (APPS → MEMORIAS)
+
+40 memorias con nombre, frecuencia y modo. Se conservan al apagar y entran en la COPIA CFG.
+
+| Tecla | Pulsar | Mantener |
+|---|---|---|
+| **F1 IR** | Sintoniza la memoria elegida | Incluirla o quitarla del escaneo |
+| **F2 GUARDAR** | Guarda **encima** de la elegida la frecuencia y el modo actuales | — |
+| **F3 NOMBRE** | Editar el nombre (12 caracteres) | Dos veces seguidas: borrar |
+| **F4 SCAN** | Empezar o parar el escaneo | — |
+| **F5** | SALIR | — |
+
+- Mando grande o ENC2 mueve la lista; tocar una línea la elige, y tocarla otra vez la sintoniza.
+- **Escaneo:** recorre las marcadas con SCAN por orden de frecuencia, unos 0,8 s en cada una. Se detiene cuando la señal
+  pasa del **umbral** (ENC3, en dBm) y sigue tras 3 s sin señal. Cualquier tecla, el dial o el PTT lo paran.
+- Si se para en todas, sube el umbral; si no se para nunca, bájalo.

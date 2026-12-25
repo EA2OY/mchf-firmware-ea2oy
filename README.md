@@ -73,6 +73,8 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 | :--- | :--- |
 | 🎛️ **Interfaz nueva** | Estilo Icom, táctil, con tres temas, menú rápido según el modo y lanzador de aplicaciones. |
 | 💬 **FT8 · FT4 · FT2** | Recepción y transmisión en la propia radio, con secuenciador manual, semiautomático o automático. |
+| 🏁 **JTTY y concursos** *(2.8)* | El nuevo teletipo digital de WSJT-X, número de serie automático y CQ de voz desde el pendrive. |
+| 🔖 **Memorias** *(2.8)* | 40 con nombre, y escaneo que se para donde hay señal. |
 | 🖼️ **SSTV y WEFAX** | Recibe imágenes y las guarda en un pendrive. En SSTV también transmite las tuyas, en 6 modos. |
 | 📡 **WSPR y balizas** | WSPR-2 con salto por 9 bandas, y balizas CW, QRSS y FSKCW. |
 | 📝 **NAVTEX, CW y PSK** | Texto decodificado en pantalla, con un decodificador de CW mejorado. |
@@ -91,14 +93,14 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 - Capa gráfica nueva: fuentes DejaVu antialias, temas Oscuro, Alto contraste y Nocturno Rojo.
 - Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F.
 - Plan de bandas IARU R1 sobre el espectro y aviso de TX fuera de banda.
-- Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS 3×3.
+- Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS (3×4 desde la 2.8).
 - Barra de encoders fiel a M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Potencia siempre visible, avisos emergentes estilo Icom (OSD), toasts, mensaje de filtro RX, temperatura/TCXO, selector de banda táctil.
 - Subrayado del paso de sintonía, candado de bloqueo y banda en la cabecera.
 - Franja de texto de los decodificadores RTTY/PSK/CW.
 - Atajos: pulsación larga en el reloj = guardar configuración; F4 largo = TX deshabilitada.
 - Splash de arranque FÉNIX animado: progreso, panel de problemas y aviso de firmware nuevo; tocar = saltar.
-- Teclas: F1 corto = menú rápido, F1 largo = menú técnico, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 corto = MODO+, F5 largo (o toque en APPS) = lanzador 3×3; F5 = SALIR en pantallas secundarias.
+- Teclas: F1 corto = menú rápido, F1 largo = menú técnico, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 corto = MODO+, F5 largo (o toque en APPS) = lanzador APPS; F5 = SALIR en pantallas secundarias.
 - Táctil: tocar para sintonizar (paso según zoom), pulsación larga = zoom.
 - **Banda CB 27 MHz** (B2.7.8): celda en el selector de bandas + parada en BAND±; píldora «CB CHnn EU/US» que sigue al VFO; selector de región EU/US tocando la píldora CB (tabla real FCC 47 CFR 95.963 / CEPT ECC(11)03, 40 canales).
 - **TX «warn-only»** (B2.7.8): los segmentos restringidos (beacon, guard, fuera de banda) mantienen el banner rojo pero **no bloquean** el TX — la decisión es del operador (afecta a FT8/FT4/FT2/WSPR y al Send de SSTV).
@@ -178,6 +180,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 - **2.7.10**: BAND± recorre una lista fija de bandas (160 a 10 m + CB).
 - **2.7.11**: revisión general — tamaño de `bool` distinto entre el núcleo y 11 ficheros, turnos de FT4/FT2, VIS estándar en SSTV, baliza CW/QRSS, salto de bandas WSPR (F1 largo) y comprobación de hora, sin cambio de banda en TX, frecuencias FT2/SSTV/NAVTEX, y FT8 sigue activo tras su menú rápido.
 - **2.7.12**: indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza.
+- **2.8** *(sin publicar)*: JTTY, concurso con CQ de voz, 40 memorias con escaneo e informe de señal de FT8 corregido.
 
 </details>
 
@@ -267,6 +270,8 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 | 🕐 **UTC clock and log** | Synced by hand, FT8, time stations or CAT. About 3,800 QSOs on board, ADIF export. |
 | 🧭 **Field tools** | SWR analyser, FT8 propagation scanner, grey line, battery alarm, CB channels. |
 | 🔧 **Elecraft T1** | Tuner control from the radio. Needs a [MOSFET adapter](docs/ADAPTADOR-T1.md), **not tested yet**. |
+| 🏁 **JTTY and contesting** *(2.8)* | WSJT-X's new digital teletype, automatic serial numbers and voice CQ from a USB stick. |
+| 🔖 **Memories** *(2.8)* | 40 named channels, with a scan that stops on signals. |
 | 🐞 **USB diagnostics** | About 70 commands over the CAT cable and a black box that survives reboots. |
 
 **Install**
@@ -289,14 +294,14 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - New graphics layer: antialiased DejaVu fonts, Dark, High-contrast and Red-Night themes.
 - Icom-style main screen: status bar with pills, large VFO, S/Po/SWR/ALC meter, spectrum, waterfall and F-keys.
 - IARU R1 band plan over the spectrum and out-of-band TX warning.
-- Full technical menu redrawn + contextual 2×4 quick menu + 3×3 APPS launcher.
+- Full technical menu redrawn + contextual 2×4 quick menu + APPS launcher (3×4 since 2.8).
 - Encoder bar faithful to M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Always-visible power, Icom-style OSD pop-up warnings, toasts, RX filter message, temperature/TCXO, touch band selector.
 - Tuning-step underline, lock indicator and band in the header.
 - RTTY/PSK/CW decoder text strip.
 - Shortcuts: long press on the clock = save configuration; F4 long = TX disabled.
 - Animated FÉNIX boot splash: progress, problems panel and new-firmware notice; tap = skip.
-- Keys: F1 short = quick menu, F1 long = technical menu, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 short = MODO+, F5 long (or APPS tap) = 3×3 launcher; F5 = EXIT on secondary screens.
+- Keys: F1 short = quick menu, F1 long = technical menu, F2 = SPLIT, F3 = VFO A/B, F4 = TUNE, F5 short = MODO+, F5 long (or APPS tap) = APPS launcher; F5 = EXIT on secondary screens.
 - Touch: tap to tune (step follows zoom), long press = zoom.
 - **CB 27 MHz band** (B2.7.8): cell in the band selector + BAND± stop; «CB CHnn EU/US» pill following the VFO; EU/US region selector by touching the CB pill (real FCC 47 CFR 95.963 / CEPT ECC(11)03 table, 40 channels).
 - **Warn-only TX** (B2.7.8): restricted segments (beacon, guard, out of band) keep the red banner but **do not block** TX — the decision is the operator's (affects FT8/FT4/FT2/WSPR and SSTV Send).
