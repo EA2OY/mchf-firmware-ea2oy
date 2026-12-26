@@ -14,7 +14,7 @@
 
 #define N (12000 * 4)
 static float g_tx[N], g_f1[N], g_f2[N];
-static uint16_t g_img[320 * 496];
+static uint16_t g_img[320 * 616];
 
 /* instantaneous frequency: quadrature mix to 1700 Hz, 3 ms Hann low-pass (rejects the image), phase step */
 static void inst_freq(const float* s, int n, float* f)
@@ -35,14 +35,15 @@ static void inst_freq(const float* s, int n, float* f)
 
 int main(void)
 {
-    static const int modes[6] = { SSTV_MARTIN_M1, SSTV_MARTIN_M2, SSTV_SCOTTIE_S1, SSTV_SCOTTIE_S2, SSTV_PD90, SSTV_PD120 };
+    static const int modes[] = { SSTV_MARTIN_M1, SSTV_MARTIN_M2, SSTV_SCOTTIE_S1, SSTV_SCOTTIE_S2, SSTV_PD90, SSTV_PD120,
+                                 SSTV_PD50, SSTV_PD160, SSTV_PD180, SSTV_PD240, SSTV_PD290, SSTV_SCOTTIE_DX, SSTV_SC2_180 };
     int fails = 0;
-    for (int m = 0; m < 6; m++) {
+    for (int m = 0; m < (int)(sizeof modes / sizeof modes[0]); m++) {
         int mode = modes[m], w, h;
         sstv_native_size(mode, &w, &h);
         img_t im; im.w = w; im.h = h; im.rgb = malloc((size_t)w * h * 3);
         for (int i = 0; i < w * h; i++) { im.rgb[i*3] = 132; im.rgb[i*3+1] = 65; im.rgb[i*3+2] = 197; }
-        for (int i = 0; i < 320 * 496; i++) { g_img[i] = (uint16_t)((16 << 11) | (16 << 5) | 24); }   /* same flat colour */
+        for (int i = 0; i < 320 * 616; i++) { g_img[i] = (uint16_t)((16 << 11) | (16 << 5) | 24); }   /* same flat colour */
         enc_t e; enc_init(&e, 0.0, 1.0);
         enc_sstv(&e, mode, &im, 1);
         void* mem = malloc(Sstv_TxBytes());

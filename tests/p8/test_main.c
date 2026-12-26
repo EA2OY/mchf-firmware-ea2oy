@@ -7,7 +7,8 @@
  * the 4-pixel text pattern with the chroma-subsampled / fast modes, so they are now relative
  * to the clean decode of the same mode, which already contains the format limits):
  *   clean : whole >= 20 dB and mode auto-selected     30 dB SNR: within 3 dB of clean
- *   15 dB : within 11 dB of clean                     +-200 ppm and fade (rows after fade): within 3 dB of clean
+ *   15 dB : within 11 dB of clean, or 20 dB: the slow modes start from a far better clean picture
+ *                              +-200 ppm and fade (rows after fade): within 3 dB of clean
  *   VIS   : >= 95 % at SNR >= 10 dB (5 dB informational)
  *   WEFAX : clean whole >= 25, 15 dB >= 18, +-200 ppm within 3 dB of clean, stop tone found */
 #include <math.h>
@@ -58,7 +59,7 @@ static void rec_cb(void* ctx, uint16_t y, const uint16_t* rgb, uint16_t w)
     }
 }
 
-static double g_mem_d[5000];
+static double g_mem_d[6500];
 #define g_mem ((uint8_t*)g_mem_d)
 #define G_MEM_BYTES (sizeof g_mem_d)
 
@@ -90,15 +91,18 @@ static uint8_t e6(int v) { return (uint8_t)((v << 2) | (v >> 4)); }
 static void psnr_rows(const rec_t* r, const img_t* ref, int y0, int y1, double out[3])
 {
     double se[3] = { 0, 0, 0 }; long cnt = 0; int y, x, c;
-    int sc = ref->w / 320;
+    double sc = ref->w / 320.0;
     for (y = y0; y < y1 && y < ref->h; y++) {
         for (x = 0; x < 320; x++) {
             uint16_t p = r->got[y] ? r->px[(size_t)y * 320 + x] : 0;
             int d[3];
             d[0] = e5(p >> 11); d[1] = e6((p >> 5) & 63); d[2] = e5(p & 31);
             for (c = 0; c < 3; c++) {
-                double a = 0.0; int k;
-                for (k = 0; k < sc; k++) { a += ref->rgb[((size_t)y * ref->w + x * sc + k) * 3 + c]; }
+                double a = 0.0, x0 = x * sc, x1 = x0 + sc; int k;
+                for (k = (int)x0; k < x1 && k < ref->w; k++) {
+                    double lo = k > x0 ? k : x0, hi = k + 1 < x1 ? k + 1 : x1;
+                    a += (hi - lo) * ref->rgb[((size_t)y * ref->w + k) * 3 + c];
+                }
                 a /= sc;
                 se[c] += (d[c] - a) * (d[c] - a);
             }
@@ -176,7 +180,7 @@ static void test_sstv_mode(int mode)
             add_noise(sig + fs0, (size_t)(fs1 - fs0), 0.7, 0.0);
         }
         if (SC[s].snr > 0.0) { add_noise(sig, n, 0.7, SC[s].snr); }
-        rec_init(&r, 512);
+        rec_init(&r, 640);
         Sstv_Start(g_mem, G_MEM_BYTES, rec_cb, &r);
         feed(sig, n, 1);
         Sstv_Status(&st);
@@ -200,7 +204,7 @@ static void test_sstv_mode(int mode)
                 clean_p = pmin(p);
                 if (pmin(p) < 20.0 || st.mode != mode) { printf("  FAIL"); g_fail++; }
             } else if (SC[s].snr == 30.0) { if (pmin(p) < clean_p - 3.0) { printf("  FAIL"); g_fail++; } }
-            else if (SC[s].snr == 15.0) { if (pmin(p) < clean_p - 11.0) { printf("  FAIL"); g_fail++; } }
+            else if (SC[s].snr == 15.0) { if (pmin(p) < clean_p - 11.0 && pmin(p) < 20.0) { printf("  FAIL"); g_fail++; } }
             else if (SC[s].ppm != 0.0) { if (pmin(p) < clean_p - 3.0) { printf("  FAIL"); g_fail++; } }
         }
         printf("\n");
@@ -224,7 +228,7 @@ static void test_sstv_forced(void)
     enc_silence(&e, 500.0);
     enc_sstv(&e, mode, &src, 0);                 /* no VIS at all */
     enc_silence(&e, 500.0);
-    rec_init(&r, 512);
+    rec_init(&r, 640);
     Sstv_Start(g_mem, G_MEM_BYTES, rec_cb, &r);
     Sstv_ForceMode(mode);
     feed(e.s, e.n, 1);
@@ -244,7 +248,7 @@ static void test_vis(void)
     printf("VIS detection rate (%d trials per cell, SNR in 3 kHz)\n%-11s", T, "");
     for (k = 0; k < 4; k++) { printf("  %2.0f dB", snrs[k]); }
     printf("\n");
-    for (mode = 0; mode < 8; mode++) {
+    for (mode = 0; mode < (int)SSTV_MODE_COUNT; mode++) {
         printf("%-11s", Sstv_ModeName(mode));
         for (k = 0; k < 4; k++) {
             int ok = 0;
@@ -286,7 +290,7 @@ static void test_wefax(void)
         enc_wefax(&e, &src, W[k].lpm, 40, 5000.0);
         enc_silence(&e, 500.0);
         if (W[k].snr > 0.0) { add_noise(e.s, e.n, 0.7, W[k].snr); }
-        rec_init(&r, 512);
+        rec_init(&r, 640);
         if (!Wefax_Start(g_mem, G_MEM_BYTES, rec_cb, &r, (uint8_t)W[k].lpm)) { printf("wefax start failed\n"); g_fail++; }
         feed(e.s, e.n, 0);
         Wefax_Status(&st);
@@ -353,9 +357,10 @@ int main(int argc, char** argv)
     int only = argc > 2 ? atoi(argv[2]) : -1, m;
     printf("Sstv_WorkBytes=%u Wefax_WorkBytes=%u\n", Sstv_WorkBytes(), Wefax_WorkBytes());
     if (!strcmp(what, "sstv") || !strcmp(what, "all")) {
-        for (m = 0; m < 8; m++) { if (only < 0 || only == m) { test_sstv_mode(m); } }
+        for (m = 0; m < (int)SSTV_MODE_COUNT; m++) { if (only < 0 || only == m) { test_sstv_mode(m); } }
         if (only < 0) { test_sstv_forced(); }
     }
+    if (!strcmp(what, "forced")) { test_sstv_forced(); }
     if (!strcmp(what, "vis") || !strcmp(what, "all")) { test_vis(); }
     if (!strcmp(what, "wefax") || !strcmp(what, "all")) { test_wefax(); }
     if (!strcmp(what, "bmp") || !strcmp(what, "all")) { test_bmp(); }

@@ -3,7 +3,7 @@
  * Operator-facing TX screen for the SSTV modulator (sstv_tx.c) fed by the USB
  * BMP streamer (sstv_tx_feed.c):
  *   F1 ARCH.  USB file explorer (directories + 320-wide 24-bit BMPs)
- *   F2 MODO   cycle the 6 TX-capable modes (Martin M1/M2, Scottie S1/S2, PD 90/120)
+ *   F2 MODO   cycle the TX-capable modes (all but Robot)
  *   F3 ENVIAR explicit Send (becomes PARAR while transmitting)
  *   F5 SALIR  leave (restores the pre-digital-mode radio state)
  * In the explorer: M2/M3 or the tuning knob move the cursor, touch opens an entry.
@@ -42,7 +42,7 @@
 
 #define TXS_HDR_Y   0
 #define TXS_HDR_H   18
-#define TXS_MODES   6
+#define TXS_MODES   13
 #define TXS_ENTRIES 10          /* explorer rows (incl. ".." when not at root) */
 #define TXS_REL_MAX 40          /* FatFs path budget: "0:/" + rel must fit mkpath */
 
@@ -50,7 +50,11 @@
 static const int8_t k_tx_modes[TXS_MODES] = {
     (int8_t)SSTV_MARTIN_M1, (int8_t)SSTV_MARTIN_M2,
     (int8_t)SSTV_SCOTTIE_S1, (int8_t)SSTV_SCOTTIE_S2,
-    (int8_t)SSTV_PD90,      (int8_t)SSTV_PD120
+    (int8_t)SSTV_SCOTTIE_DX, (int8_t)SSTV_SC2_180,
+    (int8_t)SSTV_PD50,      (int8_t)SSTV_PD90,
+    (int8_t)SSTV_PD120,     (int8_t)SSTV_PD160,
+    (int8_t)SSTV_PD180,     (int8_t)SSTV_PD240,
+    (int8_t)SSTV_PD290
 };
 
 static struct {

@@ -667,6 +667,7 @@ static struct {
     char         status_msg[20];
     uint8_t      last_pct;
     uint8_t      last_st;
+    char         last_id;          /* first letter of the callsign on the screen */
     bool         bmp_armed;
     bool         bmp_open;
     char         bmp_name[13];
@@ -817,7 +818,9 @@ static void img_start_decoder(void)
         UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_SSTV, f);
         uint32_t ovl_bytes = 0u;
         void* ovl = Overlay_Acquire(OVL_SSTV, &ovl_bytes);
-        Sstv_Start(ovl, ovl_bytes, img_line_cb, NULL);
+        uint32_t sram_bytes = 0u;
+        void* sram = Overlay_GetFtxSram(&sram_bytes);
+        (void)Sstv_StartSplit(ovl, ovl_bytes, sram, sram_bytes, img_line_cb, NULL);
         Sstv_SetClock(UiV2Radio_NowUs);
         Sstv_ForceMode(s_img.forced_sstv_mode);
     } else {
@@ -937,8 +940,15 @@ static void img_update(void)
         Sstv_Step(3000u);
         Sstv_Status_t st;
         Sstv_Status(&st);
+        if (st.id[0] != s_img.last_id) {
+            s_img.last_id = st.id[0];
+            if (st.id[0]) { snprintf(s_img.status_msg, sizeof(s_img.status_msg), "DE %.16s", st.id); }
+            else if (!strncmp(s_img.status_msg, "DE ", 3)) { s_img.status_msg[0] = '\0'; }
+            s_img.dirty_hdr = true;
+        }
         if (st.progress_pct != s_img.last_pct || st.state != s_img.last_st) {
-            if (st.state == SSTV_ST_DONE && s_img.last_st != SSTV_ST_DONE && s_img.bmp_open) {
+            /* with a forced mode there is no DONE: it goes on to look for the next picture */
+            if (((st.state == SSTV_ST_DONE && s_img.last_st != SSTV_ST_DONE) || st.progress_pct < s_img.last_pct) && s_img.bmp_open) {
                 img_close_bmp(true);
             }
             s_img.last_pct = st.progress_pct;

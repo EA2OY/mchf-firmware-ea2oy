@@ -12,7 +12,7 @@
  *   audio ISR / test feed:  Sstv_TxGen(buf, n)   (12 kHz floats, continuous)
  *   Sstv_TxDone() / Sstv_TxPos() for progress.
  *
- * Supported: Martin M1/M2, Scottie S1/S2, PD 90/120 (RX table kinds SK_RGB /
+ * Supported: every mode but Robot 36/72 (RX table kinds SK_RGB /
  * SK_PD).  Robot 36/72 need the separator/parity line layout -> not implemented
  * yet (Sstv_TxStart returns false); see tests/p5/sstv_tx_loopback.c for the
  * PC proof (modulator audio -> unmodified RX -> image compared). */
@@ -34,6 +34,7 @@ typedef struct {
     float  vis_bit_off;    /* VIS bit-cell start, samples after leader-2 end.
                               must be ~[250,460] (RX window tolerance); any other
                               value (e.g. 0 from a memset) falls back to 350. */
+    const char* id;        /* callsign sent after the picture (FSKID). NULL or "": none. Must stay valid */
 } Sstv_TxOpts_t;
 
 uint32_t Sstv_TxBytes(void);                       /* work memory needed (bytes) */

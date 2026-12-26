@@ -18,6 +18,7 @@
 #include "sstv_tx.h"
 #include "sstv.h"
 #include "sstv_modes.h"
+#include "fskid.h"
 #include <math.h>
 #include <string.h>
 
@@ -51,6 +52,7 @@ typedef struct {
     uint16_t rows;
     bool     vis;
     float    amp;
+    const char* id;
     /* timeline (samples, frame t=0 is the first generated sample) */
     float pre;        /* pre-roll end */
     float vis_brk, vis_l2, vis_gap, vis_bits, vis_bitse, vis_stop;
@@ -59,7 +61,8 @@ typedef struct {
     float lo;         /* period content start offset = min(minoff,0)*12 */
     float line0;      /* first sample of the line region (a0 + min(minoff,0)*12) */
     float frame_end;  /* end of the last scan of the last period */
-    float total;      /* frame_end + tail */
+    float id_end;     /* end of the FSKID; frame_end without it */
+    float total;      /* id_end + tail */
     /* run state */
     float t;
     float ph;
@@ -162,6 +165,7 @@ static float tx_freq(sstv_tx_t* c, float t)
         /* else: scans that precede the first anchor (Scottie G/B), below */
     }
     if (t < c->line0)  { return TX_F0; }
+    if (t >= c->frame_end && t < c->id_end) { return Fskid_Tone(c->id, (t - c->frame_end) / 12.0f); }
     if (t >= c->frame_end) { return (t < c->total) ? TX_F0 : 0.0f; }
     {
         float u = t - c->a0;
@@ -216,7 +220,7 @@ static bool tx_start_impl(void* mem, uint32_t bytes, int mode,
     c = (sstv_tx_t*)a;
     memset(c, 0, sizeof(*c));
     c->md = m; c->img = img565; c->prov = prov; c->prov_ctx = prov_ctx;
-    c->rows = rows; c->vis = o.vis; c->amp = o.amp;
+    c->rows = rows; c->vis = o.vis; c->amp = o.amp; c->id = o.id;
     for (k = 0; k < m->nscan; k++) {
         if (m->scan[k].off_ms < minoff) { minoff = m->scan[k].off_ms; }
     }
@@ -246,7 +250,8 @@ static bool tx_start_impl(void* mem, uint32_t bytes, int mode,
     }
     if (c->line0 < c->pre) { c->line0 = c->pre; }
     c->frame_end = c->a0 + (float)(m->periods - 1) * c->T + TX_MS(m->data_end_ms);
-    c->total = c->frame_end + TX_TAIL;
+    c->id_end = c->frame_end + TX_MS(Fskid_Ms(o.id));
+    c->total = c->id_end + TX_TAIL;
     c->t = 0.0f; c->ph = 0.0f;
     g_tx = c;
     return true;

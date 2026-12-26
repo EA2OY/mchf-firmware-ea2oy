@@ -144,11 +144,15 @@ static void scan(enc_t* e, const img_t* im, pixfn f, int y, int npx, int iw, int
 }
 
 typedef struct { const char* name; int vis, w, h; double total_s; } minfo_t;
-static const minfo_t MI[8] = {
+static const minfo_t MI[15] = {
     { "Robot 36", 8, 320, 240, 36.0 },   { "Robot 72", 12, 320, 240, 72.0 },
     { "Martin M1", 44, 320, 256, 114.0 }, { "Martin M2", 40, 320, 256, 58.0 },
     { "Scottie S1", 60, 320, 256, 110.0 }, { "Scottie S2", 56, 320, 256, 71.0 },
-    { "PD 90", 99, 320, 256, 90.0 },     { "PD 120", 95, 640, 496, 126.0 } };
+    { "PD 90", 99, 320, 256, 90.0 },     { "PD 120", 95, 640, 496, 126.0 },
+    { "PD 50", 93, 320, 256, 50.0 },     { "PD 160", 98, 512, 400, 161.0 },
+    { "PD 180", 96, 640, 496, 187.0 },   { "PD 240", 97, 640, 496, 248.0 },
+    { "PD 290", 94, 800, 616, 289.0 },   { "Scottie DX", 76, 320, 256, 269.0 },
+    { "SC2-180", 55, 320, 256, 182.0 } };
 
 void sstv_native_size(int mode, int* w, int* h) { *w = MI[mode].w; *h = MI[mode].h; }
 double sstv_nominal_seconds(int mode) { return MI[mode].total_s; }
@@ -203,6 +207,14 @@ static void line_scottie(enc_t* e, const img_t* im, int y, double sc)
     scan(e, im, Rof, y, 320, 320, 1, sc);
 }
 
+static void line_sc2(enc_t* e, const img_t* im, int y, double sc)
+{
+    enc_tone(e, 1200, 5.5225); enc_tone(e, 1500, 0.5);
+    scan(e, im, Rof, y, 320, 320, 1, sc);
+    scan(e, im, Gof, y, 320, 320, 1, sc);
+    scan(e, im, Bof, y, 320, 320, 1, sc);
+}
+
 static void line_pd(enc_t* e, const img_t* im, int y, double sc)
 {
     int w = im->w;
@@ -227,7 +239,16 @@ void enc_sstv(enc_t* e, int mode, const img_t* im, int with_vis)
     case 5: enc_tone(e, 1200, 9.0);
             for (y = 0; y < im->h; y++) { line_scottie(e, im, y, 88.064); } break;
     case 6: for (y = 0; y < im->h; y += 2) { line_pd(e, im, y, 170.24); } break;
-    default: for (y = 0; y < im->h; y += 2) { line_pd(e, im, y, 121.6); } break;
+    case 7: for (y = 0; y < im->h; y += 2) { line_pd(e, im, y, 121.6); } break;
+    case 13: enc_tone(e, 1200, 9.0);
+            for (y = 0; y < im->h; y++) { line_scottie(e, im, y, 345.6); } break;
+    case 14: for (y = 0; y < im->h; y++) { line_sc2(e, im, y, 235.0); } break;
+    default: {
+        /* milliseconds per pixel: PD50 0.286, PD160 0.382, PD180 0.286, PD240 0.382, PD290 0.286 */
+        static const double px[5] = { 0.286, 0.382, 0.286, 0.382, 0.286 };
+        for (y = 0; y < im->h; y += 2) { line_pd(e, im, y, px[mode - 8] * im->w); }
+        break;
+    }
     }
 }
 

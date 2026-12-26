@@ -19,6 +19,7 @@
 #include "sstv_tx_feed.h"
 #include "sstv_tx.h"
 #include "sstv.h"
+#include "ui_v2_app.h"            /* UiV2_GetCallsign */
 #include "uhsdr_board.h"          /* brings uhsdr_board_config.h (USE_USBDRIVE) */
 #include <string.h>
 #include <stdio.h>
@@ -345,6 +346,7 @@ bool Sstv_TxFeedStartStream(int mode, const char* rel_bmp, uint16_t rows)
     s_opts.amp          = 1.0f;
     s_opts.first_anchor = -1.0f;    /* auto: RX-aligned anchor after VIS */
     s_opts.vis_bit_off  = 0.0f;     /* out of range -> modulator falls back to 350 */
+    s_opts.id           = UiV2_GetCallsign();   /* like MMSSTV: the callsign as tones after the picture */
     if (!Sstv_TxStartProv(s_txmem, (uint32_t)sizeof(s_txmem), mode,
                           feed_row, NULL, rows, &s_opts)) {
         f_close(&s_fil); s_fil_open = false;

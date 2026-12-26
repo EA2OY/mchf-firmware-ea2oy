@@ -1,4 +1,4 @@
-/* EA2OY fork - SSTV receiver (Robot 36/72, Martin M1/M2, Scottie S1/S2, PD90/PD120).
+/* EA2OY fork - SSTV receiver (Robot 36/72, Martin M1/M2, Scottie S1/S2/DX, PD50 to PD290, Wraase SC2-180).
  * Original code, GPLv3.  Float only (no double), no malloc.
  *
  * Usage:
@@ -17,6 +17,7 @@
 typedef enum {
     SSTV_ROBOT36 = 0, SSTV_ROBOT72, SSTV_MARTIN_M1, SSTV_MARTIN_M2,
     SSTV_SCOTTIE_S1, SSTV_SCOTTIE_S2, SSTV_PD90, SSTV_PD120,
+    SSTV_PD50, SSTV_PD160, SSTV_PD180, SSTV_PD240, SSTV_PD290, SSTV_SCOTTIE_DX, SSTV_SC2_180,
     SSTV_MODE_COUNT
 } Sstv_Mode_t;
 
@@ -28,7 +29,7 @@ typedef enum {
     SSTV_ST_DONE        /* last image finished (until the next VIS) */
 } Sstv_State_t;
 
-/* y: image row (0 = top; up to 495 for PD120), width is always 320 */
+/* y: image row (0 = top; up to 615 for PD290), width is always 320 */
 typedef void (*Sstv_LineCb)(void* ctx, uint16_t y, const uint16_t* rgb565, uint16_t width);
 
 typedef struct {
@@ -47,9 +48,13 @@ typedef struct {
     uint16_t    width, height; /* output size */
     uint32_t    image_id;      /* increments at the start of every new image */
     uint32_t    overruns;      /* ISR ring overflows */
+    char        id[18];        /* callsign received after the last picture (FSKID); "" if none */
 } Sstv_Status_t;
 
 uint32_t    Sstv_WorkBytes(void);                    /* work memory needed (bytes) */
+/* The same in two blocks, for the radio: the second one, SSTV_HIST_BYTES, holds the last 1.36 s of signal */
+#define SSTV_HIST_BYTES 32768u
+bool        Sstv_StartSplit(void* mem, uint32_t bytes, void* hist, uint32_t hist_bytes, Sstv_LineCb line_cb, void* ctx);
 bool        Sstv_Start(void* mem, uint32_t bytes, Sstv_LineCb line_cb, void* ctx);
 void        Sstv_Stop(void);
 void        Sstv_IsrRx12k(const float* s, int n);    /* ISR: only copies samples */

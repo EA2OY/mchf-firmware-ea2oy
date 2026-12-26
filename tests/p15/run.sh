@@ -27,6 +27,8 @@ for x in "$F"/ftx.c "$F"/ftx_tx.c "$F"/ftx_msg.c "$F"/ftx_sin.c "$F"/ft8lib/moni
          "$DSP"/TransformFunctions/arm_rfft_fast_init_f32.c "$DSP"/TransformFunctions/arm_cfft_f32.c "$DSP"/TransformFunctions/arm_cfft_radix8_f32.c \
          "$DSP"/CommonTables/arm_common_tables.c "$ROOT"/tests/p5/host_cmsis_shim.c; do FTX="$FTX $(W "$x")"; done
 t answer $CMSIS -FI"$(W "$ROOT/tests/p5/shim/host_cm_prelude.h")" -I"$(W "$CM/Include")" -I"$(W "$F")" -I"$(W "$F/ft8lib")" "$(W "$HERE/test_ftx_answer.c")" $FTX
+SS="$D/sstv"
+t fskid -I"$(W "$SS")" "$(W "$HERE/test_fskid.c")" "$(W "$SS/sstv.c")" "$(W "$SS/sstv_modes.c")" "$(W "$SS/sstv_tx.c")" "$(W "$SS/fm_demod.c")" "$(W "$SS/fskid.c")"
 t dsc -I"$(W "$D/dsc")" "$(W "$HERE/test_dsc.c")" "$(W "$D/dsc/dsc.c")" "$(W "$D/dsc/dsc_text.c")"
 t ibp -I"$(W "$D/wspr")" "$(W "$HERE/test_ibp.c")" "$(W "$D/wspr/ibp.c")"
 for part in 1 2 3; do t wspr$part -DPART=$part $CMSIS -FI"$(W "$ROOT/tests/p5/shim/host_cm_prelude.h")" -I"$(W "$CM/Include")" -I"$(W "$D/wspr")" "$(W "$HERE/test_wspr_rx.c")" "$(W "$D/wspr/wspr_rx.c")" \

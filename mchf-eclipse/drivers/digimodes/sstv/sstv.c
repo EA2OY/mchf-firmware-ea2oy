@@ -8,17 +8,20 @@
 #include "sstv.h"
 #include "sstv_modes.h"
 #include "fm_demod.h"
+#include "fskid.h"
 #include <math.h>
 #include <string.h>
 
 #define FS_HZ          12000.0f
 #define RING_N         2048u
-#define HIST_N         8192u
+#define HIST_N         (SSTV_HIST_BYTES / 2u)     /* a whole line of Scottie DX is 12604 */
+#define ID_WAIT        60000u               /* the callsign may come up to 5 s after the picture */
 #define RING_M         (RING_N - 1u)
 #define HIST_M         (HIST_N - 1u)
 #define MS(x)          ((x) * 12.0f)        /* ms -> samples */
 #define HQ             4.0f                 /* hist units per Hz */
 #define MISS_MAX       12u
+#define HUNT_N         16
 #define COST_SAMPLE_US 3u                   /* cost model when no clock is installed */
 #define COST_LINE_US   1500u
 
@@ -59,6 +62,9 @@ typedef struct {
     float a_frac, e_frac;
     uint32_t m_int;          /* last measured anchor */
     float m_frac;
+    uint32_t hunt_int[HUNT_N];    /* last pulses heard while hunting; 0: none */
+    float hunt_frac[HUNT_N];
+    uint8_t hunt_k;
     float scale;
     uint8_t par_off, have_even;
     uint16_t even_y;
@@ -68,7 +74,10 @@ typedef struct {
     uint8_t  scan[SSTV_MAXSCAN][SSTV_WIDTH];
     uint16_t rows[2][SSTV_WIDTH];
     float    ring[RING_N];
-    int16_t  hist[HIST_N];
+    Fskid_t  id;
+    uint32_t id_left;        /* samples still to listen for the callsign */
+    char     id_call[FSKID_MAX + 1u];
+    int16_t* hist;           /* HIST_N */
 } sstv_t;
 
 static sstv_t* volatile g_s;   /* the only static data: pointer into the work buffer */
@@ -77,7 +86,7 @@ static sstv_t* volatile g_s;   /* the only static data: pointer into the work bu
 enum { VS_LEAD1 = 0, VS_BREAK, VS_LEAD2, VS_WAIT };
 enum { LP_ANCHOR = 0, LP_DATA };
 
-uint32_t Sstv_WorkBytes(void) { return (uint32_t)sizeof(sstv_t) + 8u; }
+uint32_t Sstv_WorkBytes(void) { return (uint32_t)sizeof(sstv_t) + SSTV_HIST_BYTES + 16u; }
 
 const char* Sstv_ModeName(int m)
 {
@@ -262,13 +271,15 @@ static void run_begin(sstv_t* c, int mode, uint32_t t_img, uint8_t hunt)
     c->scale = 1.0f;
     c->par_off = 0u; c->have_even = 0u;
     c->sr_act = 0u; c->sr_new = 0u;
+    memset(c->hunt_int, 0, sizeof c->hunt_int);
     c->e_int = t_img + (uint32_t)MS(m->first_ms);
     c->e_frac = 0.0f;
-    c->image_id++;
+    if (!hunt) { c->image_id++; c->id_left = 0u; c->id_call[0] = '\0'; }     /* hunting: a new image at its first sync */
 }
 
 static void run_end(sstv_t* c, uint8_t finished)
 {
+    if (finished) { Fskid_Begin(&c->id); c->id_left = ID_WAIT; c->id_call[0] = '\0'; }
     c->state = finished ? (uint8_t)SSTV_ST_DONE : (uint8_t)SSTV_ST_IDLE;
     if (c->forced >= 0) {
         /* stay armed: hunt the next sync with the forced mode */
@@ -300,6 +311,36 @@ static void sync_finished(sstv_t* c, uint32_t start, uint32_t end)
     c->sr_new = 1u;
 }
 
+/* Without VIS one pulse says nothing (noise makes them, and so does the callsign after a picture): the image starts when
+ * three come one line apart. Its beginning is still in hist: returns the line of the oldest pulse whose data are there,
+ * and its position; -1: not yet. */
+static int hunt_pulse(sstv_t* c, uint32_t* mi, float* mf)
+{
+    const Sstv_ModeDef_t* m = &Sstv_Modes[c->mode];
+    const float T = MS(m->period_ms), tol = 0.005f * T + 6.0f;
+    uint32_t pi[3];
+    float pf[3];
+    int line = 2, k, i;
+    pi[2] = *mi; pf[2] = *mf;
+    for (k = 1; k >= 0; k--) {
+        for (i = 0; i < HUNT_N; i++) {
+            if (c->hunt_int[i] && fabs_f(pos_diff(pi[k + 1], pf[k + 1], c->hunt_int[i], c->hunt_frac[i]) - T) <= tol) { break; }
+        }
+        if (i == HUNT_N) { break; }
+        pi[k] = c->hunt_int[i]; pf[k] = c->hunt_frac[i];
+    }
+    c->hunt_int[c->hunt_k] = *mi; c->hunt_frac[c->hunt_k] = *mf;
+    c->hunt_k = (uint8_t)((c->hunt_k + 1u) % HUNT_N);
+    if (k >= 0) { return -1; }
+    for (k = 1; k >= 0; k--) {
+        const float before = m->scan[0].off_ms < 0.0f ? MS(-m->scan[0].off_ms) : 0.0f;
+        if ((float)(c->n - pi[k]) + before < (float)HIST_N - 32.0f) { line = k; }
+    }
+    *mi = pi[line]; *mf = pf[line];
+    memset(c->hunt_int, 0, sizeof c->hunt_int);
+    return line;
+}
+
 static void run_anchor(sstv_t* c)
 {
     const Sstv_ModeDef_t* m = &Sstv_Modes[c->mode];
@@ -315,8 +356,14 @@ static void run_anchor(sstv_t* c)
         c->sr_new = 0u;
         pos_add(&mi, &mf, -0.5f * S * c->scale);       /* centre -> start of pulse */
         if (c->hunting) {
-            ai = mi; af = mf; take = 1u;
-            c->m_int = mi; c->m_frac = mf; c->since = 0u;
+            const int k = hunt_pulse(c, &mi, &mf);
+            if (k >= 0) {
+                ai = mi; af = mf; take = 1u;
+                c->idx = (uint16_t)k;
+                c->image_id++;
+                c->sr_new = k < 2 ? 1u : 0u;       /* the pulse just heard belongs to a later line (or to this one) */
+                c->m_int = mi; c->m_frac = mf; c->since = 0u;
+            }
         } else {
             d = pos_diff(mi, mf, c->e_int, c->e_frac);
             if (fabs_f(d) <= W) {
@@ -369,7 +416,7 @@ static void vis_fail(sstv_t* c) { vis_reset(c); if (c->state == SSTV_ST_VIS) { c
 
 static void vis_decode(sstv_t* c)
 {
-    uint8_t bits[9];
+    uint8_t bits[9], strange = 0u;
     float ref, mstart;
     int k, ones = 0, mode;
     uint8_t code = 0u;
@@ -378,9 +425,14 @@ static void vis_decode(sstv_t* c)
     ref = (mstart > 1130.0f && mstart < 1270.0f) ? mstart : 1200.0f;
     for (k = 0; k < 8; k++) {
         float cc = 360.0f * ((float)k + 1.5f);
-        bits[k] = (uint8_t)(hist_mean(c, t0, cc - 96.0f, cc + 96.0f) < ref ? 1u : 0u);
+        float f = hist_mean(c, t0, cc - 96.0f, cc + 96.0f);
+        bits[k] = (uint8_t)(f < ref ? 1u : 0u);
         ones += bits[k];
+        if (f < 1000.0f || f > 1400.0f) { strange = 1u; }
     }
+    /* A grey picture with its line syncs looks like leader, break and leader: in the middle of an image the start bit and
+     * the eight cells must have their tones, or it would begin again and again. */
+    if (c->state == SSTV_ST_RECEIVING && (strange || mstart <= 1130.0f || mstart >= 1270.0f)) { vis_reset(c); return; }
     vis_reset(c);
     if (ones & 1) { return; }                      /* even parity over 7 data bits + parity */
     for (k = 0; k < 7; k++) { code |= (uint8_t)(bits[k] << k); }
@@ -435,6 +487,7 @@ static void process_sample(sstv_t* c, float x)
     float fm = median3(c->f2, c->f1, f);
     int32_t v;
     c->f2 = c->f1; c->f1 = f;
+    if (c->id_left) { c->id_left = Fskid_Hear(&c->id, x, c->id_call) ? 0u : c->id_left - 1u; }
     if (fm < 800.0f) { fm = 800.0f; } else if (fm > 2800.0f) { fm = 2800.0f; }
     v = (int32_t)(fm * HQ);
     c->sum8 += v - (int32_t)c->hist[(c->n - 8u) & HIST_M];
@@ -463,14 +516,23 @@ static void process_sample(sstv_t* c, float x)
 /* ------------------------------------------------------------------ public API */
 bool Sstv_Start(void* mem, uint32_t bytes, Sstv_LineCb line_cb, void* ctx)
 {
+    uintptr_t h = ((uintptr_t)mem + 7u) & ~(uintptr_t)7u;       /* the history first, the rest behind */
+    uint32_t used = (uint32_t)(h - (uintptr_t)mem) + SSTV_HIST_BYTES;
+    if (mem == 0 || bytes < used) { return false; }
+    return Sstv_StartSplit((uint8_t*)mem + used, bytes - used, (void*)h, SSTV_HIST_BYTES, line_cb, ctx);
+}
+
+bool Sstv_StartSplit(void* mem, uint32_t bytes, void* hist, uint32_t hist_bytes, Sstv_LineCb line_cb, void* ctx)
+{
     uintptr_t a = ((uintptr_t)mem + 7u) & ~(uintptr_t)7u;
     sstv_t* c;
     uint32_t pad = (uint32_t)(a - (uintptr_t)mem);
-    if (mem == 0 || bytes < pad + (uint32_t)sizeof(sstv_t)) { return false; }
+    if (mem == 0 || bytes < pad + (uint32_t)sizeof(sstv_t) || hist == 0 || hist_bytes < SSTV_HIST_BYTES) { return false; }
     g_s = 0;
     c = (sstv_t*)a;
     memset(c, 0, sizeof(*c));
     c->cb = line_cb; c->cbctx = ctx;
+    c->hist = (int16_t*)hist;
     c->fullscale = 1.0f;
     c->forced = -1; c->mode = -1;
     c->scale = 1.0f;
@@ -507,6 +569,8 @@ void Sstv_Restart(void)
     c->mode = -1;
     c->state = SSTV_ST_IDLE;
     c->rows_done = 0u;
+    c->id_left = 0u;
+    c->id_call[0] = '\0';
     vis_reset(c);
     if (c->forced >= 0) { run_begin(c, c->forced, 0u, 1u); }
 }
@@ -560,6 +624,7 @@ void Sstv_Status(Sstv_Status_t* st)
     st->forced = (uint8_t)(c->forced >= 0);
     st->image_id = c->image_id;
     st->overruns = c->overruns;
+    memcpy(st->id, c->id_call, sizeof st->id);
     {
         float rms = sqrtf(c->fm.pwr) / c->fullscale;    /* baseband magnitude ~ amplitude / 2 */
         float db = rms > 1e-6f ? 20.0f * log10f(rms * 2.0f) : -120.0f;
