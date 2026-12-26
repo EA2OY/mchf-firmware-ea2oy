@@ -56,8 +56,13 @@ bool monitor_mem_size(const monitor_config_t* cfg, size_t* wf_bytes, size_t* scr
     {
         return false;
     }
+    const size_t rows = (size_t)max_blocks * cfg->time_osr * cfg->freq_osr;
+    if (cfg->pack4 && (size_t)cfg->freq_osr * num_bins > (size_t)m * sizeof(float))
+    {
+        return false; // the row being packed uses the last m floats of the scratch
+    }
     if (wf_bytes)
-        *wf_bytes = (size_t)max_blocks * cfg->time_osr * cfg->freq_osr * num_bins * sizeof(WF_ELEM_T);
+        *wf_bytes = cfg->pack4 ? (rows * num_bins + 1u) / 2u + rows : rows * num_bins * sizeof(WF_ELEM_T);
     if (scratch_bytes)
         *scratch_bytes = (size_t)(nfft + m) * sizeof(float);
     if (table_bytes)
@@ -109,6 +114,7 @@ bool monitor_init(monitor_t* me, const monitor_config_t* cfg, void* wf_mem, void
     wf->freq_osr = cfg->freq_osr;
     wf->block_stride = (cfg->time_osr * cfg->freq_osr * num_bins);
     wf->mag = (WF_ELEM_T*)wf_mem;
+    wf->row_mean = cfg->pack4 ? (uint8_t*)wf_mem + ((size_t)max_blocks * wf->block_stride + 1u) / 2u : NULL;
     wf->protocol = cfg->protocol;
     wf->symbol_period = symbol_period;   /* [EA2OY] FT2 search range scales with it */
 
@@ -243,6 +249,34 @@ static void store_wf(void* c, int src_bin, float re, float im)
         me->max_mag = db;
 }
 
+// [EA2OY] rows of 8 bit cells (one per frequency subdivision) -> 4 bits per cell. All share one mean.
+static void pack_rows(ftx_waterfall_t* wf, int row, const uint8_t* v)
+{
+    const int n = wf->freq_osr * wf->num_bins;
+    uint32_t sum = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        sum += v[i];
+    }
+    const int mean = (int)(sum / (uint32_t)n);
+    for (int k = 0; k < wf->freq_osr; ++k)
+    {
+        wf->row_mean[row + k] = (uint8_t)mean;
+    }
+    uint32_t cell = (uint32_t)row * (uint32_t)wf->num_bins;
+    for (int i = 0; i < n; ++i, ++cell)
+    {
+        const int d = (int)v[i] - (mean - WF_PACK_BELOW);
+        int q = d < 0 ? 0 : (d + WF_PACK_STEP / 2) / WF_PACK_STEP;
+        if (q > 15)
+        {
+            q = 15;
+        }
+        uint8_t* p = &wf->mag[cell >> 1];
+        *p = (cell & 1u) ? (uint8_t)((*p & 0x0Fu) | (uint32_t)(q << 4)) : (uint8_t)((*p & 0xF0u) | (uint32_t)q);
+    }
+}
+
 bool monitor_process_ring(monitor_t* me, const int16_t* ring, uint32_t mask, uint32_t end_pos, uint32_t valid_from)
 {
     // Check if we can still store more waterfall data
@@ -276,11 +310,15 @@ bool monitor_process_ring(monitor_t* me, const int16_t* ring, uint32_t mask, uin
         arm_rfft_fast_f32(&me->rfft, tmp, rows + n2 * m, 0);
     }
 
-    const int block_stride = me->wf.block_stride;
+    const int row = ftx_wf_row(&me->wf, me->wf.num_blocks, me->sub_idx, 0);
     wf_ctx_t w;
     w.me = me;
-    w.base = me->wf.mag + (size_t)me->wf.num_blocks * block_stride + (size_t)me->sub_idx * me->wf.freq_osr * me->wf.num_bins;
+    w.base = me->wf.row_mean ? (WF_ELEM_T*)tmp : me->wf.mag + (size_t)row * me->wf.num_bins;
     combine_bins(me, rows, me->min_bin * me->wf.freq_osr, me->max_bin * me->wf.freq_osr, store_wf, &w);
+    if (me->wf.row_mean)
+    {
+        pack_rows(&me->wf, row, w.base);
+    }
 
     if (++me->sub_idx >= me->wf.time_osr)
     {

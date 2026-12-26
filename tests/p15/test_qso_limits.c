@@ -7,8 +7,8 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 
 static char last[64];
-static int  logs;
-static bool h_queue(const char* m, uint16_t hz, uint8_t p, void* c) { (void)hz; (void)p; (void)c; snprintf(last, sizeof last, "%s", m); return true; }
+static int  logs, busy;
+static bool h_queue(const char* m, uint16_t hz, uint8_t p, void* c) { (void)hz; (void)p; (void)c; if (busy) { return false; } snprintf(last, sizeof last, "%s", m); return true; }
 static void h_cancel(void* c) { (void)c; last[0] = 0; }
 static bool h_log(const QsoRec* r, void* c) { (void)r; (void)c; logs++; return true; }
 static uint64_t h_now(void* c) { (void)c; return 1765700000000ull; }
@@ -126,6 +126,21 @@ int main(void)
             hear(2, "EA2OY K1ABC R-12");
             CHECK(!last[0]);
         }
+
+    /* decoded while the previous message is on the air: the RR73 is sent afterwards, not taken as sent */
+    for (int m = 0; m < 3; m++) {
+        start(modes[m], true, 0);
+        sent(0); hear(0, "EA2OY K1ABC FN42");
+        if (q.manual_ready) { CHECK(FtxQso_SendNext(&q)); }
+        busy = 1;
+        hear(1, "EA2OY K1ABC R-12");
+        busy = 0;
+        FtxQso_OnTxSent(&q, T0 + 60u);                          /* the report that was on the air */
+        CHECK(q.state == FTX_QSO_RR73 && logs == 0);
+        CHECK(modes[m] == FTX_AUTO_MANUAL ? q.manual_ready : (q.tx_armed && !strcmp(last, "K1ABC EA2OY RR73")));
+        sent(4);
+        CHECK(logs == 1);
+    }
 
     /* a new contact in progress has priority */
     contact(true, FTX_AUTO_FULL);

@@ -41,7 +41,8 @@ typedef enum {
     QM_OPT_SSTV_MODE,
     QM_OPT_SSTV_SAVE,
     QM_OPT_DIGI_MODE,
-    QM_OPT_DIGI_AFC
+    QM_OPT_DIGI_AFC,
+    QM_OPT_FTX_FINE
 } QuickMenuOptionId_t;
 
 typedef struct QuickMenuItemDef {

@@ -5,6 +5,7 @@
  * samples into a 16 bit ring. All memory comes from the caller (Ftx_StartEx), no malloc. */
 #include "ftx_internal.h"
 #include "ft8lib/encode.h"
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
 
@@ -18,6 +19,9 @@ static int s_freq_osr_ft4 = FTX_FREQ_OSR_FT4;
 static int s_time_osr_ft2 = FTX_TIME_OSR_FT2;
 static int s_freq_osr_ft2 = FTX_FREQ_OSR_FT2;
 static float s_rx_scale = 32767.0f;
+static bool s_fine = false;
+static char s_my[16], s_dx[16];      /* known text for the second pass */
+static bool s_known_new = true;
 static uint32_t (*s_time_us_cb)(void) = 0;
 
 enum { PH_CAPTURE = 0, PH_SEARCH = 1, PH_DECODE = 2 };
@@ -79,6 +83,25 @@ void Ftx_SetOsr(int time_osr, int freq_osr)
     s_freq_osr_ft8 = s_freq_osr_ft4 = s_freq_osr_ft2 = freq_osr;
 }
 
+void Ftx_SetFine(bool on)
+{
+    s_fine = on;
+}
+
+void Ftx_SetKnown(const char* mycall, const char* dxcall)
+{
+    if (!mycall)
+        mycall = "";
+    if (!dxcall)
+        dxcall = "";
+    if (strncmp(s_my, mycall, sizeof(s_my) - 1u) || strncmp(s_dx, dxcall, sizeof(s_dx) - 1u))
+    {
+        strncpy(s_my, mycall, sizeof(s_my) - 1u);
+        strncpy(s_dx, dxcall, sizeof(s_dx) - 1u);
+        s_known_new = true;
+    }
+}
+
 void Ftx_SetRxScale(float counts_per_unit)
 {
     s_rx_scale = counts_per_unit;
@@ -101,13 +124,19 @@ static bool make_plan(ftx_proto_t p, ftx_plan_t* pl)
     pl->mc.sample_rate = FTX_RX_FS;
     pl->mc.time_osr = (p == FTX_FT2) ? s_time_osr_ft2 : (p == FTX_FT4) ? s_time_osr_ft4 : s_time_osr_ft8;
     pl->mc.freq_osr = (p == FTX_FT2) ? s_freq_osr_ft2 : (p == FTX_FT4) ? s_freq_osr_ft4 : s_freq_osr_ft8;
+    pl->mc.pack4 = (p == FTX_FT8) && s_fine;
+    if (pl->mc.pack4)
+    {
+        pl->mc.time_osr = 2;
+        pl->mc.freq_osr = 1;
+    }
     /* FT2 reuses the FT4 decode path (4-GFSK, Costas 4x4, LDPC 174/91, 87 data symbols);
        only the timing differs (symbol period 0.024 s, slot 3.75 s). */
     pl->mc.protocol = (p == FTX_FT8) ? FTX_PROTOCOL_FT8 : FTX_PROTOCOL_FT4;
     /* [EA2OY] FT2 timing override for the waterfall (monitor derives FT8/FT4 timing from
        the protocol otherwise; pl is not zero-initialized, so set both fields always) */
     pl->mc.symbol_period = (p == FTX_FT2) ? FT2_SYMBOL_PERIOD : 0.0f;
-    pl->mc.slot_time = (p == FTX_FT2) ? FT2_SLOT_TIME : 0.0f;
+    pl->mc.slot_time = (p == FTX_FT2) ? FTX_CAPTURE_S_FT2 : (p == FTX_FT4) ? FTX_CAPTURE_S_FT4 : FTX_CAPTURE_S_FT8;
     if (!monitor_mem_size(&pl->mc, &pl->wf, &pl->scratch, &pl->table))
         return false;
     const float sp = (p == FTX_FT2) ? FT2_SYMBOL_PERIOD : (p == FTX_FT4) ? FT4_SYMBOL_PERIOD : FT8_SYMBOL_PERIOD;
@@ -218,6 +247,9 @@ bool Ftx_StartEx(ftx_proto_t p, void* mem1, uint32_t bytes1, void* mem2, uint32_
     c->lib_proto = pl.mc.protocol;
     c->time_osr = (uint8_t)pl.mc.time_osr;
     c->freq_osr = (uint8_t)pl.mc.freq_osr;
+    c->fine = s_fine ? 1u : 0u;
+    c->slot_used = 1u;
+    s_known_new = true;
     c->rx_scale = s_rx_scale;
     c->ring = ring;
     c->ring_mask = pl.ring_samples - 1u;
@@ -245,6 +277,7 @@ bool Ftx_StartEx(ftx_proto_t p, void* mem1, uint32_t bytes1, void* mem2, uint32_
     c->st.proto = (uint8_t)p;
     c->st.time_osr = c->time_osr;
     c->st.freq_osr = c->freq_osr;
+    c->st.fine = c->fine;
     c->st.blocks_total = (uint16_t)c->mon.wf.max_blocks;
     c->st.waterfall_bytes = (uint32_t)pl.wf;
     c->st.mem_used = (bytes1 - reg[0].left) + (mem2 ? (bytes2 - reg[1].left) : 0u);
@@ -305,8 +338,10 @@ void Ftx_SlotStart(uint32_t slot_utc_s)
     c->pend_utc = slot_utc_s;
     c->pend_pos = c->isr_total;
     c->pend_flag = 1;
+    c->slot_parity = Ftx_SlotParity((ftx_proto_t)c->proto, slot_utc_s);
+    c->slot_used = 0u;
     /* TX parity: a slot of the armed parity starts now */
-    if (c->tx_state == 1 && Ftx_SlotParity(c->proto, slot_utc_s) == c->tx_parity)
+    if (c->tx_state == 1 && c->slot_parity == c->tx_parity)
     {
         c->tx_state = 2;
     }
@@ -354,10 +389,26 @@ static float noise_floor(const ftx_waterfall_t* wf, int bin_lo, int bin_hi)
     uint32_t n = 0;
     for (int b = wf->first_block; b < wf->num_blocks; ++b)
     {
-        const WF_ELEM_T* p = wf->mag + (size_t)b * wf->block_stride;
+        const int row = ftx_wf_row(wf, b, 0, 0);
         for (int i = lo; i < hi; ++i)
-            ++hist[WF_ELEM_MAG_INT(p[i]) & 255];
+            ++hist[ftx_wf_get(wf, row, i)];
         n += (uint32_t)(hi - lo);
+    }
+    if (wf->row_mean)
+    {
+        /* 4 dB cells: each one stands for the 8 levels around it */
+        uint32_t w = 0;
+        uint16_t old[WF_PACK_STEP] = { 0 };
+        for (int i = -WF_PACK_STEP / 2; i < 256; ++i)
+        {
+            const int in = i + WF_PACK_STEP / 2;
+            const uint16_t v = (in < 256) ? hist[in] : 0u;
+            w += v;
+            w -= old[in & (WF_PACK_STEP - 1)];
+            old[in & (WF_PACK_STEP - 1)] = v;
+            if (i >= 0)
+                hist[i] = (uint16_t)((w + WF_PACK_STEP / 2) / WF_PACK_STEP);
+        }
     }
     uint32_t acc = 0;
     int q = 0;
@@ -378,7 +429,6 @@ static int estimate_snr(ftx_ctx_t* c, const ftx_candidate_t* cand, const ftx_mes
         ft8_encode(msg->payload, tones);
 
     const float noise = noise_floor(wf, cand->freq_offset, cand->freq_offset + (ft4 ? 4 : 8));
-    const size_t sub = ((size_t)cand->time_sub * wf->freq_osr + cand->freq_sub) * wf->num_bins;
     float sum = 0.0f;
     int cnt = 0;
     for (int k = ft4 ? 1 : 0; k < (ft4 ? nn - 1 : nn); ++k)
@@ -386,12 +436,12 @@ static int estimate_snr(ftx_ctx_t* c, const ftx_candidate_t* cand, const ftx_mes
         int block = cand->time_offset + k;
         if (block < wf->first_block || block >= wf->num_blocks)
             continue;
-        const WF_ELEM_T* p = wf->mag + (size_t)block * wf->block_stride + sub;
+        const int row = ftx_wf_row(wf, block, cand->time_sub, cand->freq_sub);
         const int bin = cand->freq_offset + tones[k];
         for (int i = bin - 1; i <= bin + 1; ++i)
         {
             if (i >= 0 && i < wf->num_bins)
-                sum += db_to_pow(WF_ELEM_MAG(p[i])) - noise;
+                sum += db_to_pow((float)ftx_wf_get(wf, row, i) * 0.5f - 120.0f) - noise;
         }
         ++cnt;
     }
@@ -465,6 +515,7 @@ static void finish_slot(ftx_ctx_t* c)
     ftx_hash_cleanup(c, 10);
     c->st.decoded = (uint16_t)c->n_work;
     ++c->st.slots_done;
+    c->st.decode_ms = (uint16_t)((c->isr_total - c->cap_end) / (FTX_RX_FS / 1000));
     c->state = FTX_ST_IDLE;
 }
 
@@ -510,8 +561,55 @@ static void begin_capture(ftx_ctx_t* c)
         c->state = FTX_ST_IDLE;
 }
 
+/* text with the known bits of the message: the first n and the message type */
+static void add_known(ftx_ctx_t* c, const char* text, int n)
+{
+    uint8_t payload[FTX_PAYLOAD_LENGTH_BYTES];
+    if (c->n_ap >= FTX_AP_MAX || !Ftx_PackMessage(text, payload) || ((payload[9] >> 3) & 7) != 1)
+        return;                   /* not a standard message (long callsigns): its bits say something else */
+    memset(&c->ap[c->n_ap], 0, sizeof(c->ap[0]));
+    memcpy(c->ap[c->n_ap].bits, payload, 10);
+    for (int i = 0; i < 77; ++i)
+    {
+        if (i < n || i >= 74)
+            c->ap[c->n_ap].mask[i >> 3] |= (uint8_t)(0x80u >> (i & 7));
+    }
+    ++c->n_ap;
+}
+
+static void make_known(ftx_ctx_t* c)
+{
+    char t[40];
+    s_known_new = false;
+    c->n_ap = 0;
+    if (s_my[0] && s_dx[0])
+    {
+        snprintf(t, sizeof(t), "%s %s RR73", s_my, s_dx);
+        add_known(c, t, 58);
+    }
+    if (s_my[0])
+    {
+        snprintf(t, sizeof(t), "%s K1ABC FN42", s_my);
+        add_known(c, t, 29);
+    }
+    add_known(c, "CQ K1ABC FN42", 29);
+}
+
 static void start_search(ftx_ctx_t* c)
 {
+    c->cap_end = c->isr_total;
+    c->st.cut = 0u;
+    if (c->mon.wf.num_blocks - c->mon.wf.first_block < c->mon.wf.max_blocks / 2)
+    {
+        /* our own transmission, or much too late: no message fits, and trying would delay the next slot */
+        c->n_pub = 0;
+        c->state = FTX_ST_IDLE;
+        return;
+    }
+    if (c->fine && s_known_new)
+        make_known(c);
+    memset(c->cand_ok, 0, sizeof(c->cand_ok));
+    c->ap_now = -1;
     ftx_search_init(&c->search, &c->mon.wf, FTX_MAX_CANDIDATES, c->cands, FTX_MIN_SCORE);
     c->state = FTX_ST_SEARCH;
 }
@@ -561,17 +659,43 @@ static bool unit_search(ftx_ctx_t* c)
     return true;
 }
 
+/* the other candidates at the same place are the same signal */
+static void mark_done(ftx_ctx_t* c, const ftx_candidate_t* a)
+{
+    const int t = a->time_offset * c->time_osr + a->time_sub, f = a->freq_offset * c->freq_osr + a->freq_sub;
+    for (int i = 0; i < c->n_cands; ++i)
+    {
+        const ftx_candidate_t* b = &c->cands[i];
+        const int dt = b->time_offset * c->time_osr + b->time_sub - t, df = b->freq_offset * c->freq_osr + b->freq_sub - f;
+        if (dt >= -c->time_osr && dt <= c->time_osr && df >= -c->freq_osr && df <= c->freq_osr)
+            c->cand_ok[i >> 3] |= (uint8_t)(1u << (i & 7));
+    }
+}
+
 /* returns true when the slot is complete */
 static bool unit_decode(ftx_ctx_t* c)
 {
     if (c->dec_phase == DEC_START)
     {
+        while (c->ap_now >= 0 && c->cand_idx < c->n_cands && ((c->cand_ok[c->cand_idx >> 3] >> (c->cand_idx & 7)) & 1))
+            ++c->cand_idx;
         if (c->cand_idx >= c->n_cands)
         {
-            finish_slot(c);
-            return true;
+            if (!c->fine || ++c->ap_now >= (int)c->n_ap)
+            {
+                finish_slot(c);
+                return true;
+            }
+            c->cand_idx = 0;      /* once more with something known: the most precise first */
+            return false;
         }
-        ftx_decode_start(c->dw, &c->mon.wf, &c->cands[c->cand_idx]);
+        if (c->ap_now < 0)
+        {
+            ftx_decode_start(c->dw, &c->mon.wf, &c->cands[c->cand_idx]);
+            c->dw->bp.give_up = c->fine;
+        }
+        else
+            ftx_decode_start_ap(c->dw, &c->mon.wf, &c->cands[c->cand_idx], c->ap[c->ap_now].bits, c->ap[c->ap_now].mask);
         c->dec_phase = DEC_RUN;
     }
     else if (c->dec_phase == DEC_RUN)
@@ -583,8 +707,10 @@ static bool unit_decode(ftx_ctx_t* c)
     {
         ftx_message_t msg;
         ftx_decode_status_t status;
-        if (ftx_decode_finish(c->dw, &c->mon.wf, &msg, &status))
+        if (ftx_decode_finish(c->dw, &c->mon.wf, &msg, &status) &&
+            (c->ap_now < 0 || ftx_decode_agrees(c->dw, c->ap[c->ap_now].mask)))
         {
+            mark_done(c, &c->cands[c->cand_idx]);
             record_result(c, &c->cands[c->cand_idx], &msg);
         }
         ++c->cand_idx;
@@ -593,6 +719,19 @@ static bool unit_decode(ftx_ctx_t* c)
         c->dec_phase = DEC_START;
     }
     return false;
+}
+
+#define LATE_MS(p) ((p) == FTX_FT8 ? FTX_LATE_MS_FT8 : (p) == FTX_FT4 ? FTX_LATE_MS_FT4 : FTX_LATE_MS_FT2)
+
+uint8_t Ftx_State(void)
+{
+    return g_ftx ? g_ftx->state : (uint8_t)FTX_ST_STOPPED;
+}
+
+bool Ftx_RxPending(void)
+{
+    const ftx_ctx_t* c = g_ftx;
+    return c && c->pend_flag && c->state >= FTX_ST_CAPTURE;
 }
 
 bool Ftx_Step(uint32_t budget_us)
@@ -621,7 +760,14 @@ bool Ftx_Step(uint32_t budget_us)
                 c->pend_flag = 0;
                 begin_capture(c);
             }
-            /* SEARCH / DECODE: the new slot starts as soon as the decode is finished */
+            else if (c->isr_total - c->pend_pos > (uint32_t)LATE_MS(c->proto) * (FTX_RX_FS / 1000))
+            {
+                /* SEARCH / DECODE and the new slot is running: no more time for the old one */
+                finish_slot(c);
+                c->st.cut = 1u;
+                slot_done = true;
+                break;
+            }
         }
 
         int phase;

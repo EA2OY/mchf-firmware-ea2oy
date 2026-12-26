@@ -171,6 +171,7 @@ int main(int argc, char** argv)
     uint32_t budget_us = 2000;
     bool keep_hash = false;
     bool verbose = false;
+    const char *mycall = NULL, *dxcall = NULL;
     const char* files[256];
     int nfiles = 0;
 
@@ -178,6 +179,9 @@ int main(int argc, char** argv)
     {
         if (strcmp(argv[i], "-ft4") == 0) proto = FTX_FT4;
         else if (strcmp(argv[i], "-ft2") == 0) proto = FTX_FT2;
+        else if (strcmp(argv[i], "-fine") == 0) Ftx_SetFine(true);
+        else if (strcmp(argv[i], "-call") == 0 && i + 1 < argc) mycall = argv[++i];
+        else if (strcmp(argv[i], "-dx") == 0 && i + 1 < argc) dxcall = argv[++i];
         else if (strcmp(argv[i], "-keep") == 0) keep_hash = true;
         else if (strcmp(argv[i], "-v") == 0) verbose = true;
         else if (strcmp(argv[i], "-osr") == 0 && i + 2 < argc)
@@ -202,6 +206,7 @@ int main(int argc, char** argv)
     }
 
     Ftx_SetOsr(time_osr, freq_osr);
+    Ftx_SetKnown(mycall, dxcall);
     Ftx_SetRxScale(32767.0f);
     Ftx_SetTimeSource(host_now_us);
     uint32_t needed = Ftx_MemNeeded(proto, NULL);

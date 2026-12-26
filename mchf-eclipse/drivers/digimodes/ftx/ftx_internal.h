@@ -52,7 +52,19 @@
 #endif
 #define FTX_TX_PULSE_Q     128    /* gaussian pulse table points per symbol */
 #define FTX_TX_LEVEL_DEFAULT 16000
-#define FTX_TX_MAX_LATE_MS 2000u
+#define FTX_TX_MAX_LATE_MS(p) ((p) == FTX_FT8 ? 2000u : (p) == FTX_FT4 ? 1000u : 700u)
+/* The signals end 13.1 / 5.5 / 3.0 s after the slot boundary: listening until the end of the slot left no time to decode
+ * and answer in the next one. Later signals (clock errors) lose only their last symbols. */
+#ifndef FTX_CAPTURE_S_FT8
+#define FTX_CAPTURE_S_FT8  13.65f
+#endif
+#ifndef FTX_CAPTURE_S_FT4
+#define FTX_CAPTURE_S_FT4  6.25f
+#endif
+#ifndef FTX_CAPTURE_S_FT2
+#define FTX_CAPTURE_S_FT2  3.27f
+#endif
+#define FTX_AP_MAX 3
 
 #define FTX_RX_FS          12000
 #define FTX_TX_FS          48000
@@ -101,6 +113,12 @@ typedef struct
     int      n_cands;
     int      cand_idx;
     uint8_t  dec_phase;
+    uint8_t  fine;
+    int8_t   ap_now;             /* -1: plain pass; else index of the known text being tried */
+    uint8_t  n_ap;
+    struct { uint8_t bits[10], mask[10]; } ap[FTX_AP_MAX];
+    uint8_t  cand_ok[(FTX_MAX_CANDIDATES + 7) / 8];  /* decoded, or on top of a decoded one */
+    uint32_t cap_end;            /* isr_total when the capture ended */
     ftx_decode_work_t* dw;       /* overlays the FFT scratch (only one of them is active at a time) */
     int      wf_bytes;
 
@@ -123,6 +141,8 @@ typedef struct
     uint8_t  tx_pulse_ok;        /* pulse table computed for tx_pulse_proto */
     uint8_t  tx_pulse_proto;
     uint8_t  tx_abort;
+    uint8_t  slot_parity;        /* of the present slot */
+    uint8_t  slot_used;          /* nothing (more) can be sent in the present slot */
     uint8_t  tx_tones[105 + 2];  /* tones padded with the first and last tone */
     uint16_t tx_freq;
     int16_t  tx_level;

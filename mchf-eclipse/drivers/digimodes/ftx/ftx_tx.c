@@ -132,7 +132,10 @@ bool Ftx_QueueTx(const char* msg, uint16_t audio_hz, uint8_t parity)
     c->tx_ramp = c->tx_sps / 8u;
     c->tx_pstep = ((uint32_t)FTX_TX_PULSE_Q << 16) / c->tx_sps;
     c->tx_abort = 0;
-    c->tx_state = TX_ARMED;
+    /* its slot has just begun (the answer to what was decoded a moment ago): still in time */
+    const uint32_t open_ms = FTX_TX_MAX_LATE_MS(c->proto) - 200u;
+    const bool now = !c->slot_used && c->slot_parity == c->tx_parity && (c->isr_total - c->pend_pos) < open_ms * (FTX_RX_FS / 1000);
+    c->tx_state = now ? TX_DUE : TX_ARMED;
     return true;
 }
 
@@ -148,9 +151,10 @@ bool Ftx_TxStart(uint32_t ms_since_slot_start)
     if (!c || (c->tx_state != TX_ARMED && c->tx_state != TX_DUE))
         return false;
 
-    if (ms_since_slot_start > FTX_TX_MAX_LATE_MS)
+    if (ms_since_slot_start > FTX_TX_MAX_LATE_MS(c->proto))
     {
-        c->tx_state = TX_NONE;
+        c->tx_state = TX_ARMED;      /* the next slot of this parity */
+        c->slot_used = 1u;
         return false;
     }
 
@@ -180,6 +184,7 @@ bool Ftx_TxStart(uint32_t ms_since_slot_start)
         c->tx_pfp = c->tx_u * c->tx_pstep;
     }
 
+    c->slot_used = 1u;
     c->tx_state = TX_RUNNING;
     return true;
 }

@@ -11,16 +11,18 @@ extern "C"
 #include <stdbool.h>
 #include "constants.h"
 
-// [EA2OY] resumable belief propagation decoder state (~4.4 kB, keep in work memory)
+// [EA2OY] resumable belief propagation decoder state (~3.3 kB, keep in work memory)
 typedef struct
 {
     const float* codeword;        // 174 log-likelihoods (must stay valid while decoding)
-    float tov[FTX_LDPC_N][3];
-    float toc[FTX_LDPC_M][7];
+    float total[FTX_LDPC_N];      // present belief of every bit
+    float toc[FTX_LDPC_M][7];     // last message of every check to its bits
     uint8_t plain[FTX_LDPC_N];    // hard decision of the last iteration (valid codeword if min_errors == 0)
     int iter;
     int min_errors;
     int done;
+    int last_errors, stuck;       // [EA2OY] give_up: stop when the errors do not go down any more
+    int give_up;
 } bp_state_t;
 
 void bp_init(bp_state_t* st, const float* codeword);

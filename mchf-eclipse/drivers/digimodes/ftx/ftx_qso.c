@@ -226,6 +226,7 @@ static bool arm_tx_now(ftx_qso_t* q)
     } else {
         q->tx_armed = true;
     }
+    q->tx_changed = !q->tx_armed;     /* refused: the previous message is still on the air */
     return q->tx_armed;
 }
 
@@ -564,6 +565,7 @@ void FtxQso_Abort(ftx_qso_t* q)
     q->retries = 0u;
     q->tx_armed = false;
     q->manual_ready = false;
+    q->tx_changed = false;
     q->qso_logged = false;
     q->tx_msg[0] = '\0';
     q->caller_count = 0u;
@@ -824,6 +826,16 @@ void FtxQso_OnTxSent(ftx_qso_t* q, uint32_t slot_utc_s)
     q->retries++;
     if (q->tx_run < 254u) {
         q->tx_run++;
+    }
+    if (q->tx_changed || q->manual_ready) {
+        /* what has been sent is the message of the previous state: this one is still to be sent */
+        q->retries = 0u;
+        q->tx_armed = false;
+        if (q->tx_changed) {
+            (void)arm_tx_now(q);
+        }
+        check_tx_limit(q);
+        return;
     }
     if (q->state == FTX_QSO_RR73 || q->state == FTX_QSO_73) {
         complete_qso(q, slot_utc_s);

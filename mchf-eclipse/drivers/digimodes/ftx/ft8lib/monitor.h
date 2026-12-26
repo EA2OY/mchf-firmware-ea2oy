@@ -32,6 +32,7 @@ typedef struct
        waterfall must be built with FT2_SYMBOL_PERIOD / FT2_SLOT_TIME. */
     float symbol_period;     ///< Symbol period in seconds (0: derive from protocol)
     float slot_time;         ///< Slot duration in seconds (0: derive from protocol)
+    bool pack4;              ///< [EA2OY] 4 bits per waterfall cell (see ftx_wf_get)
 } monitor_config_t;
 
 typedef struct

@@ -78,6 +78,9 @@ typedef struct {
     uint32_t slots_done;
     uint32_t waterfall_bytes;     /* size of the waterfall */
     uint32_t mem_used;            /* total work memory used */
+    uint16_t decode_ms;           /* from the end of the capture to the results, last slot (real time) */
+    uint8_t  cut;                 /* the last slot was cut short: the next one had started (see Ftx_RxPending) */
+    uint8_t  fine;                /* Ftx_SetFine in use */
 } ftx_stats_t;
 
 /* Memory needs: returns total bytes of work memory needed for the protocol with the current OSR
@@ -90,6 +93,11 @@ bool    Ftx_StartEx(ftx_proto_t p, void* mem1, uint32_t bytes1, void* mem2, uint
 
 /* Time/OSR/gain configuration (call before Ftx_Start*, except SetRxScale/SetTimeSource) */
 void    Ftx_SetOsr(int time_osr, int freq_osr);          /* default: FTX_TIME_OSR_*, FTX_FREQ_OSR_* compile time */
+/* Fine reading: FT8 with twice the time steps (4 bits per cell, same memory) and, in all the modes, a second pass that
+ * takes known text as read ("CQ", our callsign, the station of the contact). Needs more processor time. */
+void    Ftx_SetFine(bool on);
+/* What the second pass may expect (NULL or "": nothing). Cheap when nothing has changed. */
+void    Ftx_SetKnown(const char* mycall, const char* dxcall);
 void    Ftx_SetRxScale(float counts_per_unit);           /* audio unit -> int16 counts. 32767 (default): input is +-1.0 full scale */
 void    Ftx_SetTimeSource(uint32_t (*now_us)(void));     /* host/tests; default on target: DWT cycle counter */
 
@@ -100,10 +108,18 @@ void    Ftx_SlotStart(uint32_t slot_utc_s);
 void    Ftx_GetStats(ftx_stats_t* st);
 uint8_t Ftx_Progress(void);                              /* 0..100 within the current slot (capture, search, decode) */
 
+/* The previous slot is still being decoded. It ends by itself at most FTX_LATE_MS_* after the slot boundary, so the
+ * integration waits for it before Ftx_TxStart: the message to send may depend on it. */
+bool    Ftx_RxPending(void);
+uint8_t Ftx_State(void);                                 /* ftx_state_t */
+#define FTX_LATE_MS_FT8   1000u
+#define FTX_LATE_MS_FT4   600u
+#define FTX_LATE_MS_FT2   500u
+
 /* ---- TX ---- */
 /* Ftx_QueueTx packs the message and arms a transmission of the given parity (0: even slots, 1: odd slots,
  * parity = Ftx_SlotParity()). Ftx_TxDue() becomes true when Ftx_SlotStart() reported a slot of that
- * parity: the integration then keys the transmitter and calls Ftx_TxStart(ms elapsed since slot start); from
+ * parity, or at once if such a slot has just begun: the integration then keys the transmitter and calls Ftx_TxStart(ms elapsed since slot start); from
  * then on Ftx_IsrTxSample48k() delivers silence until slot+0.5 s, then the GFSK signal, then zeros. */
 bool    Ftx_TxDue(void);
 bool    Ftx_TxStart(uint32_t ms_since_slot_start);

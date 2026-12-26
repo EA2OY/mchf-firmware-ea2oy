@@ -56,7 +56,7 @@ static const QuickMenuItemDef s_profiles[QM_MODE_COUNT][QUICKMENU_MAX_ITEMS] = {
         { QM_OPT_FTX_PARITY, "TX Slot",        "Toggle Even / Odd transmission slot" },
         { QM_OPT_POWER,      "TX Power",       "Adjust TX output power" },
         { QM_OPT_FILTER,     "RX Filter",      "Select wide 3.2 kHz digital passband" },
-        { QM_OPT_AGC,        "AGC Mode",       "AGC setting for FT8/FT4 RX" },
+        { QM_OPT_FTX_FINE,   "FT8 Decoding",   "FINA reads weaker stations; shows the time it takes" },
         { QM_OPT_THEME,      "UI Theme",       "Switch Dark / High Contrast / Night Red" },
         { QM_OPT_TIME_SYNC,  "UTC Time Sync",  "Align clock seconds (SYNC / DT wizard)" },
     },

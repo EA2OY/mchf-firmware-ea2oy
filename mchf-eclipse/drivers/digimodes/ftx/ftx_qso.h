@@ -112,6 +112,7 @@ typedef struct {
     char            tx_msg[FTX_MSG_LEN];
 
     uint8_t         tx_run;        /* transmissions since the operator last touched the radio */
+    bool            tx_changed;    /* the state moved on while the previous message was on the air */
     bool            limit_hit;     /* stopped by tx_limit: shown until the next touch */
 
     /* Last contact finished with our RR73: he repeats his R-report if he did not get it */

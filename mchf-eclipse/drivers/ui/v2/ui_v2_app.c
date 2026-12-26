@@ -434,6 +434,22 @@ static void ftx_cb_menu(bool sync_requested)
     }
 }
 
+/* Stops the modem and starts it with the present options. The dial is not touched. */
+static void ftx_restart(ftx_proto_t p)
+{
+    Ftx_TxAbort();
+    UiV2Radio_TxStop();
+    Ftx_Stop();
+
+    uint32_t ovl_bytes = 0u, sram_bytes = 0u;
+    void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
+    void* sram = Overlay_GetFtxSram(&sram_bytes);
+    Ftx_SetFine(ts.ea2oy_ft8_fine != 0u);
+    Ftx_StartEx(p, ovl, ovl_bytes, sram, sram_bytes);
+    s_ftx_last_slot = UINT64_MAX;
+    s_ftx_was_tx = false;   /* the aborted message was not sent: do not report it to the sequencer */
+}
+
 static void ftx_cb_mode_changed(ftx_proto_t p)
 {
     Ftx_TxAbort();
@@ -445,15 +461,9 @@ static void ftx_cb_mode_changed(ftx_proto_t p)
     StdFreqMode_t sm = std_mode_for_proto(p);
     uint32_t f = std_freq_for_band(sm, snap.freq_hz);
     UiV2Radio_SaveAndEnterDigiMode(digi_id_for_proto(p), f);
-
-    uint32_t ovl_bytes = 0u, sram_bytes = 0u;
-    void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
-    void* sram = Overlay_GetFtxSram(&sram_bytes);
-    Ftx_StartEx(p, ovl, ovl_bytes, sram, sram_bytes);
     ScreenFtx_State()->freq_hz = f;
     ScreenFtx_State()->proto = p;
-    s_ftx_last_slot = UINT64_MAX;
-    s_ftx_was_tx = false;   /* the aborted message was not sent: do not report it to the sequencer */
+    ftx_restart(p);
 }
 
 static void launch_ftx_now(ftx_proto_t proto)
@@ -468,6 +478,7 @@ static void launch_ftx_now(ftx_proto_t proto)
     uint32_t ovl_bytes = 0u, sram_bytes = 0u;
     void* ovl  = Overlay_Acquire(OVL_FTX, &ovl_bytes);
     void* sram = Overlay_GetFtxSram(&sram_bytes);
+    Ftx_SetFine(ts.ea2oy_ft8_fine != 0u);
     Ftx_StartEx(proto, ovl, ovl_bytes, sram, sram_bytes);
     s_ftx_last_slot = UINT64_MAX;
     s_ftx_was_tx = false;
@@ -1976,6 +1987,7 @@ static void launch_prop_now(void)
     UiV2Radio_Snapshot snap;
     UiV2Radio_GetSnapshot(&snap);
     UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_FT8, std_freq_for_band(STD_MODE_FT8, snap.freq_hz));
+    Ftx_SetFine(ts.ea2oy_ft8_fine != 0u);
     Ftx_StartEx(FTX_FT8, ovl, ovl_bytes, sram, sram_bytes);
     s_ftx_last_slot = UINT64_MAX;
     Screen_Switch(&PropScannerScreen);
@@ -2295,6 +2307,14 @@ static void qm_get_value(void* ctx, QuickMenuMode_t mode, uint16_t opt_id,
         snprintf(val_out, (size_t)val_cap, "%s", FtxQso_AutoName(ScreenFtx_Qso()->cfg.auto_mode));
         *clr_out = MENUV2_CLR_OK;
         break;
+    case QM_OPT_FTX_FINE: {              /* mode, time of the last decoding and whether it was cut short */
+        ftx_stats_t st;
+        Ftx_GetStats(&st);
+        snprintf(val_out, (size_t)val_cap, "%s %u.%us%s", ts.ea2oy_ft8_fine ? "FINA" : "NORMAL",
+                 st.decode_ms / 1000u, (st.decode_ms % 1000u) / 100u, st.cut ? " CORTA" : "");
+        *clr_out = st.cut ? MENUV2_CLR_WARN : MENUV2_CLR_OK;
+        break;
+    }
     case QM_OPT_FTX_PARITY:
         snprintf(val_out, (size_t)val_cap, "%s", ScreenFtx_State()->tx_parity ? "IMPAR" : "PAR");
         break;
@@ -2353,6 +2373,10 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
         ftx_cb_mode_changed(nxt);
         break;
     }
+    case QM_OPT_FTX_FINE:
+        ts.ea2oy_ft8_fine ^= 1u;
+        ftx_restart((ftx_proto_t)ScreenFtx_State()->proto);    /* the waterfall has another shape: start again */
+        break;
     case QM_OPT_FTX_AUTO:    FtxQso_CycleAutoMode(ScreenFtx_Qso()); break;
     case QM_OPT_FTX_PARITY:
         ScreenFtx_State()->tx_parity ^= 1u;
@@ -3019,8 +3043,14 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
         Ftx_SlotStart(slot_utc_s);
     }
 
+    const uint8_t dec_state = Ftx_State();
+    const bool decoding = dec_state == FTX_ST_SEARCH || dec_state == FTX_ST_DECODE;
     if (feed_screen) {
-        if (Ftx_TxDue() && !Ftx_TxActive()) {
+        const ftx_qso_t* q = ScreenFtx_Qso();
+        Ftx_SetKnown(q->cfg.my_call, q->dx_call);
+        /* the previous slot may still be in decoding and change the message: it ends by itself within a second.
+         * The second condition: never wait for ever if the audio stops coming */
+        if (Ftx_TxDue() && !Ftx_TxActive() && (!Ftx_RxPending() || (uint32_t)(utc_ms % slot_len) > FTX_LATE_MS_FT8 + 300u)) {
             /* EA2OY: restricted band-plan segments (beacon/guard/OOB) warn on the main screen
              * but do NOT block FT8/FT4/FT2 TX any more (was: BandPlan_IsTxAllowed gate). */
             if (UiV2Radio_IsTxAllowed(s->freq_hz)) {
@@ -3058,7 +3088,8 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
         if (!tx_now && UiV2_WorkedStep()) { ScreenFtx_RefreshWorked(); }
     }
 
-    if (Ftx_Step(2500u)) {
+    /* more of the processor while there is something to decode: the answer is due in the next slot */
+    if (Ftx_Step(decoding ? 6000u : 2500u)) {
         ftx_decode_t decs[40];
         int n = Ftx_Decodes(decs, 40);
         ftx_stats_t st;

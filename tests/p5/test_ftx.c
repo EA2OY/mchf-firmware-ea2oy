@@ -311,15 +311,15 @@ static void test_late_start_and_budget_zero(void)
      * was running; simulate by feeding 3000 samples (within 4096 ring) with SlotStart at 0,
      * wait - in begin_capture, elapsed = isr_total - slot_mark = 3000 -> first_block = 2! */
     Ftx_SlotStart(0);
+    bool done = false;
     Ftx_IsrRx12k(rx12, 3000);
     for (int pos = 3000; pos < n12; pos += 8)
     {
         int chunk = (n12 - pos < 8) ? (n12 - pos) : 8;
         Ftx_IsrRx12k(rx12 + pos, chunk);
         if ((pos & 127) == 0)
-            Ftx_Step(500);
+            done |= Ftx_Step(500);
     }
-    bool done = false;
     int guard = 0;
     while (!done && guard++ < 50000)
         done = Ftx_Step(0); /* budget_us == 0: 1 unit per call */

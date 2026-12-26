@@ -48,8 +48,31 @@ typedef struct
     WF_ELEM_T* mag;          ///< FFT magnitudes stored as uint8_t[blocks][time_osr][freq_osr][num_bins]
     int block_stride;        ///< Helper value = time_osr * freq_osr * num_bins
     ftx_protocol_t protocol; ///< Indicate if using FT4 or FT8
+    uint8_t* row_mean;       ///< [EA2OY] NULL: one byte per cell. Else 4 bits per cell (mag is the packed array, first
+                             ///< cell in the low nibble) and one mean per row [blocks][time_osr][freq_osr]
     float symbol_period;     ///< [EA2OY] resolved symbol period in seconds (FT2 = 0.024; FT8/FT4 as before)
 } ftx_waterfall_t;
+
+/// [EA2OY] 4 bit cells: 4 dB steps from 6 dB below the mean of their row
+#define WF_PACK_STEP   8
+#define WF_PACK_BELOW  12
+
+/// [EA2OY] Row number of a time/frequency subdivision, and the cell of a row in 0.5 dB units, for both kinds of storage
+static inline int ftx_wf_row(const ftx_waterfall_t* wf, int block, int time_sub, int freq_sub)
+{
+    return (block * wf->time_osr + time_sub) * wf->freq_osr + freq_sub;
+}
+
+static inline int ftx_wf_get(const ftx_waterfall_t* wf, int row, int bin)
+{
+    const uint32_t i = (uint32_t)row * (uint32_t)wf->num_bins + (uint32_t)bin;
+    if (!wf->row_mean)
+    {
+        return wf->mag[i];
+    }
+    const int v = (int)wf->row_mean[row] - WF_PACK_BELOW + WF_PACK_STEP * ((wf->mag[i >> 1] >> ((i & 1u) << 2)) & 15);
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
 
 /// Output structure of ftx_find_sync() and input structure of ftx_decode().
 /// Holds the position of potential start of a message in time and frequency.
@@ -117,6 +140,10 @@ typedef struct
 } ftx_decode_work_t;
 
 void ftx_decode_start(ftx_decode_work_t* work, const ftx_waterfall_t* wf, const ftx_candidate_t* cand);
+/// [EA2OY] a priori knowledge: the message bits set in mask are taken as those of bits (77 bits, first in the MSB, before the
+/// XOR of FT4). ftx_decode_agrees: the rest of the decoded word does not contradict what was received.
+void ftx_decode_start_ap(ftx_decode_work_t* work, const ftx_waterfall_t* wf, const ftx_candidate_t* cand, const uint8_t bits[10], const uint8_t mask[10]);
+bool ftx_decode_agrees(const ftx_decode_work_t* work, const uint8_t mask[10]);
 bool ftx_decode_run(ftx_decode_work_t* work, int max_iterations, int n_iters);
 bool ftx_decode_finish(ftx_decode_work_t* work, const ftx_waterfall_t* wf, ftx_message_t* message, ftx_decode_status_t* status);
 
