@@ -154,7 +154,7 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 ## 🆕 Lo nuevo de la 2.9
 
-- **FT8 que lee más.** La nueva lectura **Fina** saca 758 mensajes donde la Normal saca 584, con las mismas grabaciones en el PC. Viene **apagada**: no sabemos aún si a la radio le da tiempo. Se enciende en el menú rápido de FT8, página 2, y ahí mismo ves lo que tarda.
+- **FT8 que lee más.** La nueva lectura **Fina** saca 758 mensajes donde la Normal saca 584, con las mismas grabaciones en el PC. Viene **apagada**: no sabemos aún si a la radio le da tiempo. Se enciende en **EA2OY Settings → Lectura FT8**, o dentro de FT8 **manteniendo F1** (página 2), donde también ves lo que tarda. Ojo: en FT8, F1 corto es **CQ y transmite**.
 - **Ayudas de FT8.** Colores para países nuevos, estaciones que vigilas y ya trabajadas; CQ dirigido, búsqueda de frecuencia libre y modo Hound. Contestar solo a un CQ también se puede, pero hay que encenderlo cada vez.
 - **Tres aplicaciones para escuchar**, en la segunda página de APPS: **WSPR RX**, **balizas NCDXF** y **DSC** de barcos.
 - **SSTV con 7 modos más.** Al acabar la imagen **se transmite tu indicativo**, si lo tienes puesto.
@@ -251,7 +251,7 @@ Hecho para la **mcHF v0.6** (STM32F407). En otras versiones de la radio no está
 | **Espectro** | Sintonizar | Zoom |
 | **Reloj** | Poner en hora | **Guardar la configuración** |
 
-En las demás pantallas, **F5 siempre es SALIR**.
+En las demás pantallas, **F5 siempre es SALIR** y las otras teclas cambian: en FT8, **F1 corto llama CQ (transmite)** y F1 largo abre el menú rápido.
 
 ## 📚 Manuales
 
@@ -329,7 +329,7 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 **USB keyboard:** text goes out only when you press Enter, and **Esc stops transmitting**. F1–F5 act as the radio's own keys, and F4 is TUNE. A powered hub is safer.
 
-**New in 2.9:** FT8 *fine decoding* reads 758 messages where normal reads 584 on the same PC test recordings. It is **off by default** because its speed on the radio is still unknown: turn it on from the FT8 quick menu, page 2, which also shows the time it takes. SSTV now **transmits your callsign** after each picture, if set. FT8, FT4 and FT2 stop after 20 unattended transmissions.
+**New in 2.9:** FT8 *fine decoding* reads 758 messages where normal reads 584 on the same PC test recordings. It is **off by default** because its speed on the radio is still unknown: turn it on in **EA2OY Settings → Lectura FT8**, or inside FT8 by **holding F1** (page 2), which also shows the time it takes. Careful: in FT8 a short F1 press is **CQ and transmits**. SSTV now **transmits your callsign** after each picture, if set. FT8, FT4 and FT2 stop after 20 unattended transmissions.
 
 **Set your callsign:** hold **F1** → **EA2OY Settings** → **Indicativo**. FT8/FT4/FT2, WSPR and the beacon will not transmit without it. If you are updating, check it: a saved **EA2OY** is kept, so change it unless that is you.
 
