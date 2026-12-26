@@ -68,6 +68,9 @@ void Tools_SwrStop(void);
 void Tools_SwrStep(uint32_t dt_ms);
 void Tools_SwrSetPoints(const uint16_t* swr_x100, uint8_t count); /* for tests/presets */
 const ToolsSwrState* Tools_SwrState(void);
+/* What the antenna needs to have its minimum at want_hz: centimetres for each half of a dipole, or for a quarter-wave
+ * vertical (71.25 / MHz metres). > 0: longer. */
+int32_t Tools_SwrWireCm(uint32_t min_hz, uint32_t want_hz);
 
 /* ================================================================ 2. FT8 Prop Scanner */
 

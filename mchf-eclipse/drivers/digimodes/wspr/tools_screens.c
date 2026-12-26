@@ -392,6 +392,52 @@ static void swr_draw_header(void)
     Widget_PillState(GFX_SCR_W - pw - 4, 2, 15, st_txt, &Gfx_Font10, st_pill, t->panel);
 }
 
+int32_t Tools_SwrWireCm(uint32_t min_hz, uint32_t want_hz)
+{
+    if (min_hz < 100000u || want_hz < 100000u) { return 0; }
+    const float d = 7.125e9f / (float)want_hz - 7.125e9f / (float)min_hz;
+    return (int32_t)(d < 0.0f ? d - 0.5f : d + 0.5f);
+}
+
+/* the minimum between the measured points: parabola through the lowest one and its neighbours */
+static uint32_t swr_true_min(void)
+{
+    const uint8_t i = swr_st.min_idx;
+    if (i == 0u || i + 1u >= swr_st.npoints) { return swr_st.min_freq_hz; }
+    const float a = swr_st.swr_x100[i - 1u], b = swr_st.swr_x100[i], c = swr_st.swr_x100[i + 1u];
+    const float den = a - 2.0f * b + c;
+    if (a < 100.0f || c < 100.0f || den <= 0.0f) { return swr_st.min_freq_hz; }
+    const float step = (float)(swr_st.span_max_hz - swr_st.span_min_hz) / (float)(swr_st.npoints - 1u);
+    return (uint32_t)((float)swr_st.min_freq_hz + 0.5f * (a - c) / den * step);
+}
+
+/* The wire advice for the frequency of the cursor. False if the curve does not say anything */
+static bool swr_wire_text(char* out, size_t cap)
+{
+    uint16_t worst = 0u;
+    char f[12];
+    if (swr_st.mode != TOOLS_SWR_DONE || swr_st.min_swr_x100 < 100u) { return false; }
+    for (uint8_t i = 0u; i < swr_st.npoints; i++) { if (swr_st.swr_x100[i] > worst) { worst = swr_st.swr_x100[i]; } }
+    if (worst < swr_st.min_swr_x100 + 20u) {
+        snprintf(out, cap, "Curva plana: no dice si sobra o falta hilo");
+        return true;
+    }
+    const uint32_t want = swr_point_freq(swr_st.cursor_idx);
+    const bool edge = swr_st.min_idx == 0u || swr_st.min_idx + 1u >= swr_st.npoints;
+    const int32_t cm = Tools_SwrWireCm(swr_true_min(), want);
+    fmt_mhz_khz(f, sizeof f, want);
+    if (swr_st.cursor_idx == swr_st.min_idx) {
+        snprintf(out, cap, edge ? "Minimo fuera de la banda. Lleva el cursor adonde lo quieres" : "Minimo aqui. Lleva el cursor adonde lo quieres");
+    } else if (edge) {
+        snprintf(out, cap, "Para %s: %s mas de %ld cm cada brazo", f, cm < 0 ? "ACORTA" : "ALARGA", (long)(cm < 0 ? -cm : cm));
+    } else if (cm == 0) {
+        snprintf(out, cap, "Para %s: esta en su sitio", f);
+    } else {
+        snprintf(out, cap, "Para %s: %s %ld cm cada brazo (o vertical)", f, cm < 0 ? "ACORTA" : "ALARGA", (long)(cm < 0 ? -cm : cm));
+    }
+    return true;
+}
+
 static void swr_draw_info(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -428,6 +474,8 @@ static void swr_draw_info(void)
     } else if (swr_st.mode == TOOLS_SWR_ABORTED) {
         snprintf(line, sizeof line, "T1 Aborted: %s",
                  swr_st.limiter.state == T1_LIM_ABORT_SWR ? "High SWR" : "Timeout");
+    } else if (swr_wire_text(line, sizeof line)) {
+        /* written */
     } else {
         char lo[12], hi[12];
         fmt_mhz_khz(lo, sizeof lo, swr_st.span_min_hz);

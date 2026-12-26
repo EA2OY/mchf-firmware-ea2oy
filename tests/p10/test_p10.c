@@ -472,6 +472,13 @@ static void test_screens_and_renders(void)
     CHECK(Screen_OnTouch(110, 100, false));
     Screen_Update();
     save_ppm("swr_analyzer");
+    /* wire: minimum at 14.0, wanted at 14.2: 508.9 - 501.8 = 7 cm shorter each arm; and a dipole for 7.1 instead of 3.65 */
+    CHECK(Tools_SwrWireCm(14000000u, 14200000u) == -7);
+    CHECK(Tools_SwrWireCm(3800000u, 3650000u) == 77);
+    CHECK(Tools_SwrWireCm(0u, 3650000u) == 0);
+    Screen_OnEnc(2u, 12);
+    Screen_Update();
+    save_ppm("swr_wire");
 
     /* Trigger T1 TUNE via F3 softkey and render live T1 tune state. */
     CHECK(Screen_OnKey(TEST_F3, false));
