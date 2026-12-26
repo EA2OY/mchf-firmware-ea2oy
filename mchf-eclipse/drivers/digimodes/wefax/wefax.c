@@ -1,7 +1,7 @@
 /* EA2OY fork - WEFAX receiver core. Original code, GPLv3.
  *
  * demod (shared Sfm) -> median3 -> (a) Goertzel on the demodulated stream for the
- * 300 Hz start / 450 Hz stop signals, (b) 8-sample mean for phasing pulse detection,
+ * 300 Hz start / 450 Hz stop signals, (b) 32-sample mean for phasing pulse detection,
  * (c) streaming integration of 320 pixel windows per line on a line grid whose
  * period is refined from the phasing pulses. */
 #include "wefax.h"
@@ -13,6 +13,7 @@
 #define RING_N    2048u
 #define RING_M    (RING_N - 1u)
 #define GBLK      800u            /* Goertzel block: 300 Hz = 20 cycles, 450 Hz = 30 cycles */
+#define BOX_N     32u             /* power of two */
 #define HOLD_N    3u
 #define LOCK_N    6u
 #define COST_SAMPLE_US 3u
@@ -32,7 +33,7 @@ typedef struct {
     Sfm_t fm;
     float f1, f2;
     uint32_t n;
-    float bx[8]; float bsum; uint8_t bxi;
+    float bx[BOX_N]; float bsum; uint8_t bxi;
     /* Goertzel */
     float c300, c450;
     float a1, a2, b1, b2, en;
@@ -44,8 +45,12 @@ typedef struct {
     uint8_t state, stop_seen;
     uint32_t image_id;
     /* pulse finder */
-    uint8_t black_act; uint32_t bl_start; uint8_t bl_gap;
-    float bl_sw, bl_sx;             /* depth weighted centroid accumulators of the black run */
+    struct {                        /* [0] black pulse on white lines, [1] white pulse on black lines */
+        uint8_t act, gap;
+        uint32_t start;
+        float sw, sx;               /* depth weighted centroid accumulators of the run */
+    } run[2];
+    uint8_t white_pulse;            /* polarity of the last pulse taken */
     uint32_t pc_first_i; float pc_first_f;
     uint32_t pc_last_i; float pc_last_f;
     uint8_t pc_n, pc_new;
@@ -142,7 +147,7 @@ static float chain_period(const wefax_t* w);
 static void line_done(wefax_t* w, uint32_t start)
 {
     if (w->state == WEFAX_PHASING) {
-        /* phasing line: black pulse at the start (about 5 %), the rest white */
+        /* phasing line: a pulse at the start (about 5 %), the rest the other colour */
         float Lp = 0.05f * w->P;
         float pc = pos_diff(w->pc_last_i, w->pc_last_f, start, w->lfrac);
         float rest = 0.0f;
@@ -150,7 +155,7 @@ static void line_done(wefax_t* w, uint32_t start)
         int pulse_ok;
         for (k = 20u; k < WEFAX_WIDTH; k++) { rest += (float)w->row[k]; }
         rest /= (float)(WEFAX_WIDTH - 20u);
-        pulse_ok = (pc > 0.0f && pc < 0.2f * w->P + Lp) && rest > 185.0f;
+        pulse_ok = (pc > 0.0f && pc < 0.2f * w->P + Lp) && (w->white_pulse ? rest < 70.0f : rest > 185.0f);
         if (pulse_ok) {
             float per = chain_period(w);
             w->ph_lines++;
@@ -248,24 +253,27 @@ static void pulse_found(wefax_t* w, uint32_t cen_i, float cen_f)
     }
 }
 
-static void black_tracker(wefax_t* w, float bm)
+/* Both kinds of phasing lines are on the air: a white pulse on black lines (Australia's BoM: white 25 ms,
+ * black 475 ms; fldigi's normal case) and the inverse. up to 2.8 only the second was known. */
+static void pulse_tracker(wefax_t* w, float bm, uint8_t k)
 {
     float Lp = 0.05f * w->P0;
-    if (bm < 1900.0f) {
-        float wt = 1900.0f - bm;
-        if (!w->black_act) { w->black_act = 1u; w->bl_start = w->n - 1u; w->bl_sw = 0.0f; w->bl_sx = 0.0f; }
-        w->bl_sw += wt;
-        w->bl_sx += wt * (float)(w->n - 1u - w->bl_start);
-        w->bl_gap = 0u;
-    } else if (w->black_act) {
-        if (++w->bl_gap >= 6u) {
-            uint32_t end = w->n - 1u - w->bl_gap;
-            float len = (float)(end - w->bl_start + 1u);
-            w->black_act = 0u;
-            if (len > 0.5f * Lp && len < 1.6f * Lp && w->bl_sw > 0.0f &&
+    float wt = k ? bm - 1900.0f : 1900.0f - bm;
+    if (wt > 0.0f) {
+        if (!w->run[k].act) { w->run[k].act = 1u; w->run[k].start = w->n - 1u; w->run[k].sw = 0.0f; w->run[k].sx = 0.0f; }
+        w->run[k].sw += wt;
+        w->run[k].sx += wt * (float)(w->n - 1u - w->run[k].start);
+        w->run[k].gap = 0u;
+    } else if (w->run[k].act) {
+        if (++w->run[k].gap >= 6u) {
+            uint32_t end = w->n - 1u - w->run[k].gap;
+            float len = (float)(end - w->run[k].start + 1u);
+            w->run[k].act = 0u;
+            if (len > 0.5f * Lp && len < 1.6f * Lp && w->run[k].sw > 0.0f &&
                 (w->state == WEFAX_START_TONE || w->state == WEFAX_PHASING)) {
-                uint32_t ci = w->bl_start; float cf = 0.0f;
-                pos_add(&ci, &cf, w->bl_sx / w->bl_sw - 3.5f);   /* centroid, minus boxcar delay */
+                uint32_t ci = w->run[k].start; float cf = 0.0f;
+                pos_add(&ci, &cf, w->run[k].sx / w->run[k].sw - 0.5f * (float)(BOX_N - 1u));   /* centroid, minus boxcar delay */
+                w->white_pulse = k;
                 pulse_found(w, ci, cf);
             }
         }
@@ -308,10 +316,10 @@ static void process_sample(wefax_t* w, float x)
     w->f2 = w->f1; w->f1 = f;
     if (fm < 1000.0f) { fm = 1000.0f; } else if (fm > 2800.0f) { fm = 2800.0f; }
     w->n++;
-    /* 8 sample mean */
+    /* mean over 2.7 ms (the pulses last 25 ms or more); 8 samples lost the pulses below 8 dB */
     w->bsum += fm - w->bx[w->bxi];
-    w->bx[w->bxi] = fm; w->bxi = (uint8_t)((w->bxi + 1u) & 7u);
-    bm = w->bsum * 0.125f;
+    w->bx[w->bxi] = fm; w->bxi = (uint8_t)((w->bxi + 1u) & (BOX_N - 1u));
+    bm = w->bsum * (1.0f / (float)BOX_N);
     /* Goertzel on the demodulated frequency */
     d = fm - 1900.0f;
     s0 = d + w->c300 * w->a1 - w->a2; w->a2 = w->a1; w->a1 = s0;
@@ -319,7 +327,8 @@ static void process_sample(wefax_t* w, float x)
     w->en += d * d;
     if (++w->gcnt >= GBLK) { goertzel_block(w); }
 
-    black_tracker(w, bm);
+    pulse_tracker(w, bm, 0u);
+    pulse_tracker(w, bm, 1u);
     if (w->grid && (w->state == WEFAX_PHASING || w->state == WEFAX_IMAGE)) { pixel_sample(w, fm); }
 }
 
@@ -341,8 +350,8 @@ bool Wefax_Start(void* mem, uint32_t bytes, Wefax_LineCb line_cb, void* ctx, uin
     w->f1 = w->f2 = 1900.0f;
     {
         uint8_t i;
-        for (i = 0; i < 8u; i++) { w->bx[i] = 1900.0f; }
-        w->bsum = 8.0f * 1900.0f;
+        for (i = 0; i < BOX_N; i++) { w->bx[i] = 1900.0f; }
+        w->bsum = (float)BOX_N * 1900.0f;
     }
     w->c300 = 2.0f * cosf(2.0f * 3.14159265f * 20.0f / (float)GBLK);
     w->c450 = 2.0f * cosf(2.0f * 3.14159265f * 30.0f / (float)GBLK);

@@ -36,6 +36,7 @@
 #define CCIR_LF         0x6Cu
 #define CCIR_CR         0x78u
 
+#define NV_HIST 256
 typedef struct {
     uint8_t code;
     char    ltr;
@@ -133,6 +134,12 @@ typedef struct {
     uint8_t  prev_n[7], prev_i[7];
 
     bool     locked;
+    float ev[7][2];              /* EA2OY: how well each bit phase (and polarity) fits, always tracked */
+    float hist[NV_HIST];         /* EA2OY: last soft bits, to read them again after changing phase */
+    uint32_t hist_n;
+    float adv[7];                /* EA2OY: words won by each phase against the locked one */
+    float lock_ok;
+    int replay;
     bool     inverted;
     int      lock_phase;
     int      bit_mod;
@@ -282,7 +289,6 @@ static void reset_sync_state(NavtexWs* W)
     memset(N.prev_i, 0, sizeof(N.prev_i));
     N.locked = false;
     N.lock_phase = 0;
-    N.bit_mod = 0;
     N.bad_slots = 0;
     N.cur_word = 0;
     N.cur_bit_idx = 0;
@@ -527,7 +533,7 @@ static void on_slot_received(NavtexWs* W, uint8_t word, const float soft[7])
     N.slot_qual[ci] = q;
 
     if (valid) { N.bad_slots = 0; }
-    else if (++N.bad_slots >= 20)
+    else if (++N.bad_slots >= 20 || (N.slot_idx >= 28u && N.ev[N.lock_phase][N.inverted ? 1 : 0] < 0.38f))   /* EA2OY: random words give 0.27 */
     {
         reset_sync_state(W);
         DigiText_PutStatus(NAVTEX_EVT_SYNC, 0);
@@ -552,6 +558,7 @@ static void on_slot_received(NavtexWs* W, uint8_t word, const float soft[7])
         {
             N.par_votes[dx_p] += 2;
         }
+        if (N.par_votes[0] + N.par_votes[1] > 40) { N.par_votes[0] /= 2; N.par_votes[1] /= 2; }     /* EA2OY: forget old votes */
         if (N.par_votes[0] >= 4 && N.par_votes[0] > N.par_votes[1] + 2) { N.dx_parity = 0; }
         else if (N.par_votes[1] >= 4 && N.par_votes[1] > N.par_votes[0] + 2) { N.dx_parity = 1; }
 
@@ -613,9 +620,78 @@ static void on_slot_received(NavtexWs* W, uint8_t word, const float soft[7])
     N.slot_idx++;
 }
 
+static void locked_bit(NavtexWs* W, float soft)
+{
+    /* Locked: assemble 7-bit character LSB-first */
+    const float s_adj = N.inverted ? -soft : soft;
+    const uint8_t bit = (s_adj >= 0.0f) ? 1u : 0u;
+    N.cur_word = (uint8_t)((N.cur_word >> 1) | (bit << 6));
+    N.cur_soft[N.cur_bit_idx] = s_adj;
+    if (++N.cur_bit_idx == 7)
+    {
+        N.cur_bit_idx = 0;
+        on_slot_received(W, N.cur_word, N.cur_soft);
+        N.cur_word = 0;
+    }
+}
+
+/* EA2OY: during phasing (or in noise) the first phase that looks right can be the wrong one, and random words are valid often
+ * enough to stay there for a whole message. Every phase keeps being compared; a clearly better one takes over and the last
+ * bits are read again with it. Called when a word of phase p has just ended. */
+static void watch_phase(NavtexWs* W, int p)
+{
+    uint8_t w = 0;
+    for (int i = 0; i < 7; i++)
+    {
+        w = (uint8_t)((w >> 1) | ((N.hist[(N.hist_n - 7u + (uint32_t)i) % NV_HIST] >= 0.0f) ? 0x40u : 0u));
+    }
+    for (int inv = 0; inv < 2; inv++)
+    {
+        const uint8_t v = inv ? (uint8_t)(w ^ 0x7Fu) : w;
+        const float ok = (popcount7(v) == 4u && W->ccir_lut[v] >= 0) ? 1.0f : 0.0f;
+        N.ev[p][inv] += (ok - N.ev[p][inv]) * (1.0f / 16.0f);
+        if (inv == (N.inverted ? 1 : 0))
+        {
+            if (p == N.lock_phase) { N.lock_ok = ok; }
+            N.adv[p] += ok - N.lock_ok;
+            if (N.adv[p] < 0.0f || p == N.lock_phase || !N.locked) { N.adv[p] = 0.0f; }
+        }
+    }
+    if (!N.locked || N.hist_n < NV_HIST) { return; }
+    /* one bit off, most words are still valid: the average is not enough, count who fails more */
+    const bool wins = N.adv[p] >= 4.0f && N.ev[p][N.inverted ? 1 : 0] > 0.75f;
+    const int inv = wins ? (N.inverted ? 1 : 0) : (N.ev[p][1] > N.ev[p][0] && N.inv_cfg != 0) || N.inv_cfg == 1;
+    if ((p == N.lock_phase && inv == (N.inverted ? 1 : 0)) || (!wins && (N.ev[p][inv] < 0.75f ||
+        N.ev[N.lock_phase][N.inverted ? 1 : 0] > 0.60f || N.ev[p][inv] < N.ev[N.lock_phase][N.inverted ? 1 : 0] + 0.30f))) { return; }
+    N.lock_phase = p;
+    memset(N.adv, 0, sizeof(N.adv));
+    N.inverted = inv != 0;
+    N.bad_slots = 0;
+    N.cur_word = 0;
+    N.cur_bit_idx = 0;
+    N.slot_idx = 0;
+    memset(N.slot_valid, 0, sizeof(N.slot_valid));
+    N.dx_parity = -1;
+    N.par_votes[0] = 0;
+    N.par_votes[1] = 0;
+    N.figs = false;
+    N.replay = 1;
+}
+
 static void on_bit(NavtexWs* W, float soft)
 {
     const uint8_t b_raw = (soft >= 0.0f) ? 1u : 0u;
+    const int phase = N.bit_mod;
+
+    N.hist[N.hist_n++ % NV_HIST] = soft;
+    watch_phase(W, phase);
+    if (N.replay)
+    {
+        N.replay = 0;
+        N.bit_mod = (N.bit_mod + 1) % 7;
+        for (uint32_t i = NV_HIST / 7u * 7u; i && N.locked; i--) { locked_bit(W, N.hist[(N.hist_n - i) % NV_HIST]); }
+        return;
+    }
 
     if (!N.locked)
     {
@@ -681,17 +757,8 @@ static void on_bit(NavtexWs* W, float soft)
         return;
     }
 
-    /* Locked: assemble 7-bit character LSB-first */
-    const float s_adj = N.inverted ? -soft : soft;
-    const uint8_t bit = (s_adj >= 0.0f) ? 1u : 0u;
-    N.cur_word = (uint8_t)((N.cur_word >> 1) | (bit << 6));
-    N.cur_soft[N.cur_bit_idx] = s_adj;
-    if (++N.cur_bit_idx == 7)
-    {
-        N.cur_bit_idx = 0;
-        on_slot_received(W, N.cur_word, N.cur_soft);
-        N.cur_word = 0;
-    }
+    N.bit_mod = (N.bit_mod + 1) % 7;
+    locked_bit(W, soft);
 }
 
 static void process_iq1200(NavtexWs* W, float zi, float zq)
@@ -777,14 +844,15 @@ static void process_iq1200(NavtexWs* W, float zi, float zq)
     N.bit_ph += 1.0f;
     if ((N.prev_soft > 0.0f && soft <= 0.0f) || (N.prev_soft < 0.0f && soft >= 0.0f))
     {
-        if (fabsf(N.prev_soft - soft) > 0.25f * N.sig_env)
+        if (fabsf(N.prev_soft - soft) > 0.12f * N.sig_env)
         {
             const float denom = fabsf(N.prev_soft) + fabsf(soft) + 1e-12f;
             const float frac = fabsf(N.prev_soft) / denom;
             float err = (N.bit_ph - 1.0f + frac) - (0.5f * (float)NV_SPB);
+            if (err < -5.4f) { err = 3.0f; }           /* EA2OY: half a bit away: always leave on the same side, or it stays there */
             if (err > 3.0f) { err = 3.0f; }
             if (err < -3.0f) { err = -3.0f; }
-            N.bit_ph -= 0.20f * err;
+            N.bit_ph -= 0.10f * err;
         }
     }
     N.prev_soft = soft;

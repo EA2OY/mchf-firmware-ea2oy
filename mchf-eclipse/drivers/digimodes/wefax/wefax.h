@@ -3,7 +3,7 @@
  *
  * Signal: FM subcarrier, 1500 Hz = black, 2300 Hz = white (1900 Hz centre, +-400 Hz).
  * Start signal: subcarrier alternating black/white at 300 Hz (about 5 s); then the
- * phasing lines (5 % black pulse at the start of every line, rest white); then the
+ * phasing lines (5 % pulse at the start of every line: black on white or white on black); then the
  * image, 1809 logical pixels per line (IOC 576 * pi), then the stop signal (450 Hz
  * black/white alternation).  Each line is delivered as 320 RGB565 (grey) pixels. */
 #ifndef WEFAX_H
