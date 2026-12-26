@@ -479,6 +479,22 @@ static void test_screens_and_renders(void)
     Screen_OnEnc(2u, 12);
     Screen_Update();
     save_ppm("swr_wire");
+    /* SPAN: the old curve must not mix with the new frequencies */
+    CHECK(Screen_OnKey(TEST_F2, false));
+    CHECK(Tools_SwrState()->mode == TOOLS_SWR_IDLE && Tools_SwrState()->min_swr_x100 == 0u && Tools_SwrState()->swr_x100[5] == 0u);
+    Screen_Update();
+    save_ppm("swr_span");
+    /* minimum outside what was swept; the whole band again */
+    CHECK(Screen_OnKey(TEST_F2, false)); CHECK(Screen_OnKey(TEST_F2, false)); CHECK(Screen_OnKey(TEST_F2, false));
+    {
+        uint16_t p[TOOLS_SWR_MAX_POINTS];
+        const uint8_t n = Tools_SwrState()->npoints;
+        for (uint8_t i = 0; i < n; i++) { p[i] = (uint16_t)(150u + 5u * i); }
+        Tools_SwrSetPoints(p, n);
+        Screen_OnEnc(2u, -100); Screen_Update(); save_ppm("swr_edge0");
+        Screen_OnEnc(2u, 100);  Screen_Update(); save_ppm("swr_edge1");
+        CHECK(Tools_SwrState()->mode == TOOLS_SWR_DONE);
+    }
 
     /* Trigger T1 TUNE via F3 softkey and render live T1 tune state. */
     CHECK(Screen_OnKey(TEST_F3, false));

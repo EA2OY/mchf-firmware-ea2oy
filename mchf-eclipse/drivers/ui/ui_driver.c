@@ -6735,6 +6735,10 @@ static void UiAction_PlayKeyerBtnN(int8_t n)
 			char expanded[KEYER_MACRO_LEN + 24];
 			uint8_t next = 0;
 			const char* wrong = Msg_Expand((const char*)pmacro, expanded, (int)sizeof(expanded), ts.dmod_mode == DEMOD_CW, &next);
+			if (!wrong && ts.dmod_mode != DEMOD_CW && strlen(expanded) >= MSG_OUT)
+			{
+				wrong = "Texto demasiado largo";    // the mark that ends the transmission would not fit in the buffer
+			}
 			if (wrong)
 			{
 				UiV2_Toast(wrong);

@@ -427,7 +427,7 @@ static bool swr_wire_text(char* out, size_t cap)
     const int32_t cm = Tools_SwrWireCm(swr_true_min(), want);
     fmt_mhz_khz(f, sizeof f, want);
     if (swr_st.cursor_idx == swr_st.min_idx) {
-        snprintf(out, cap, edge ? "Minimo fuera de la banda. Lleva el cursor adonde lo quieres" : "Minimo aqui. Lleva el cursor adonde lo quieres");
+        snprintf(out, cap, edge ? "Minimo fuera del barrido. Cursor adonde lo quieres" : "Minimo aqui. Lleva el cursor adonde lo quieres");
     } else if (edge) {
         snprintf(out, cap, "Para %s: %s mas de %ld cm cada brazo", f, cm < 0 ? "ACORTA" : "ALARGA", (long)(cm < 0 ? -cm : cm));
     } else if (cm == 0) {
@@ -625,8 +625,15 @@ static void swr_handle_softkey(int idx)
         Tools_SwrStartSweep();
         break;
     case 1:
+        if (swr_st.mode == TOOLS_SWR_SWEEPING || swr_st.mode == TOOLS_SWR_T1_TUNING) { break; }
         swr_st.span_mode = (uint8_t)((swr_st.span_mode + 1u) % 4u);
         swr_recompute_span();
+        /* the measured curve belongs to the old span: nothing to say until the next sweep */
+        memset(swr_st.swr_x100, 0, sizeof swr_st.swr_x100);
+        swr_st.min_swr_x100 = 0u;
+        swr_st.min_freq_hz  = 0u;
+        swr_st.min_idx      = 0u;
+        swr_st.mode         = TOOLS_SWR_IDLE;
         swr_dirty_graph = true;
         swr_dirty_info  = true;
         break;
