@@ -1,11 +1,12 @@
-/* EA2OY fork - one-line text editor with the encoders, for short names. GPLv3. */
+/* EA2OY fork - text editor with the encoders: short names and prepared texts. GPLv3. */
 #ifndef TEXT_EDIT_H
 #define TEXT_EDIT_H
 #include <stdbool.h>
 #include "screen.h"
 #include "usb_kbd.h"
 
-#define TEXT_EDIT_MAX 12
+#define TEXT_EDIT_MAX  60
+#define TEXT_EDIT_NAME 12      /* up to here one row of big boxes; longer texts, rows of 20 and more signs */
 
 /* Opens the editor. On GUARDAR calls done(text) (trailing blanks removed) and goes to return_to. done returns
  * false if the text is not valid: the editor stays open. slash_only: letters, digits and "/" only, no blanks. */

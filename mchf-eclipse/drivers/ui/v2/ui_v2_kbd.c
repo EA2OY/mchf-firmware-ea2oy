@@ -22,6 +22,7 @@
 #include "station_id.h"
 #include "text_edit.h"
 #include "text_tx.h"
+#include "screen_texts.h"
 #include "tools_screens.h"
 #include "ui_v2_app.h"
 #include "ui_v2_radio.h"
@@ -110,7 +111,7 @@ static void main_text(const usbkbd_key_t* k)
 /* These screens key the radio themselves and their key SALIR ends it in the right order */
 static bool keys_itself(const Screen* cs)
 {
-    return cs == &FtxScreen || cs == &Jtty_Screen || cs == &Contest_Screen || cs == &Voice_Screen || cs == &SstvTx_Screen
+    return cs == &FtxScreen || cs == &Jtty_Screen || cs == &Contest_Screen || cs == &Texts_Screen || cs == &Voice_Screen || cs == &SstvTx_Screen
         || cs == &WsprBeacon_Screen || cs == &SwrAnalyzerScreen || cs == &PropScannerScreen;
 }
 

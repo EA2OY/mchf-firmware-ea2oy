@@ -45,6 +45,7 @@
 #include "psk_afc.h"
 #include "wspr.h"
 #include "listen_apps.h"
+#include "screen_texts.h"
 #include "beacon.h"
 #include "elecraft_t1.h"
 #include "tools_screens.h"
@@ -2065,7 +2066,7 @@ const Screen CallGridEditor_Screen = {
 
 /* ================================================================ Apps Launcher (pages of 3x4 tiles) */
 
-#define APP_COUNT 15
+#define APP_COUNT 16
 #define APP_PAGE  12
 #define APP_PAGES ((APP_COUNT + APP_PAGE - 1) / APP_PAGE)
 #define APP_TILE_Y(row) (22 + (row) * 44)
@@ -2093,6 +2094,7 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "WSPR RX",      "Quien se oye",   "Descifra WSPR: estacion, dB y distancia" },
     { "BALIZAS",      "NCDXF 14-28",    "18 balizas: que bandas estan abiertas" },
     { "DSC",          "Barcos MF/HF",   "Llamadas digitales maritimas y socorro" },
+    { "TEXTOS",       "CW RTTY PSK",    "Textos preparados con los dos indicativos" },
 };
 
 static struct {
@@ -2239,6 +2241,9 @@ static void apps_launch(int idx)
         Screen_Switch(&DigiTextView_Screen);
         break;
     }
+    case 15:
+        Screen_Switch(&Texts_Screen);
+        break;
     default:
         break;
     }
@@ -3389,6 +3394,7 @@ void UiV2_Init(void)
     SstvTx_RegisterTouch();
     JttyScreen_RegisterTouch();
     ContestScreen_RegisterTouch();
+    TextsScreen_RegisterTouch();
     VoiceScreen_RegisterTouch();
     MemScreen_RegisterTouch();
     TextEdit_RegisterTouch();

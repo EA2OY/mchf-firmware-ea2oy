@@ -18,11 +18,13 @@ static struct {
     const Screen* ret;
 } E;
 
-static const char k_chars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-.+";
+static const char k_chars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-.+?!@&#=:";
+
+static int n_chars(void) { return E.slash_only ? 38 : E.len <= TEXT_EDIT_NAME ? 41 : (int)sizeof(k_chars) - 1; }   /* up to "/", to "+", all */
 
 static void step_char(int d)
 {
-    const int n = E.slash_only ? 38 : (int)sizeof(k_chars) - 1;       /* up to "/" */
+    const int n = n_chars();
     const char* p = E.buf[E.cur] ? strchr(k_chars, E.buf[E.cur]) : k_chars;
     int i = p ? (int)(p - k_chars) : 0;
     i = ((i + d) % n + n) % n;
@@ -34,7 +36,12 @@ static void step_char(int d)
 
 static void move(int d) { E.fresh = false; E.cur = ((E.cur + d) % E.len + E.len) % E.len; E.dirty = true; }
 
-static int box_x(int i) { return 160 - (E.len * 25 - 3) / 2 + i * 25; }
+/* box i: position and size */
+static void box(int i, int* x, int* y, int* w, int* h)
+{
+    if (E.len <= TEXT_EDIT_NAME) { *x = 160 - (E.len * 25 - 3) / 2 + i * 25; *y = 76; *w = 22; *h = 34; return; }
+    *x = 10 + i % 20 * 15; *y = 40 + i / 20 * 28; *w = 14; *h = 24;
+}
 
 static void te_draw(void)
 {
@@ -47,11 +54,14 @@ static void te_draw(void)
         const bool sel = i == E.cur;
         const uint16_t bg = sel ? t->accent : t->panel_alt;
         const char ch[2] = { E.buf[i] ? E.buf[i] : ' ', '\0' };
-        Gfx_RRectAA(box_x(i), 76, 22, 34, 4, bg, t->panel);
-        Gfx_Text(box_x(i) + 11, 84, ch, &Gfx_Font16, sel ? t->on_accent : t->text, bg, GFX_ALIGN_CENTER);
+        int x, y, w, h;
+        box(i, &x, &y, &w, &h);
+        Gfx_RRectAA(x, y, w, h, E.len <= TEXT_EDIT_NAME ? 4 : 2, bg, t->panel);
+        Gfx_Text(x + w / 2, y + (w > 14 ? 8 : 5), ch, w > 14 ? &Gfx_Font16 : &Gfx_Font12, sel ? t->on_accent : t->text, bg, GFX_ALIGN_CENTER);
     }
-    Gfx_Text(160, 134, "ENC2: Mover cursor   ENC3: Cambiar caracter", &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_CENTER);
-    if (E.bad) { Gfx_Text(160, 154, "Texto no valido", &Gfx_Font10, t->warn, t->panel, GFX_ALIGN_CENTER); }
+    Gfx_Text(160, E.len > TEXT_EDIT_NAME ? 142 : 134, "ENC2: Mover cursor   ENC3: Cambiar caracter", &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_CENTER);
+    if (E.len > TEXT_EDIT_NAME) { Gfx_Text(160, 125, "@ tu indic.  ! el suyo  & tu locator  # numero", &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_CENTER); }
+    if (E.bad) { Gfx_Text(160, 158, "Texto no valido", &Gfx_Font10, t->warn, t->panel, GFX_ALIGN_CENTER); }
     static const char* const sk[WIDGET_SOFTKEY_COUNT] = { "GUARDAR", "CAR -", "CAR +", "BORRAR", "SALIR" };
     Widget_SoftKeys(sk, 0u, &Gfx_Font10);
     E.dirty = false;
@@ -95,7 +105,9 @@ static bool te_touch(int x, int y, bool hold)
         return i >= 0 && i < WIDGET_SOFTKEY_COUNT && te_key(kmap[i], hold);
     }
     for (int i = 0; i < E.len; i++) {
-        if (y >= 70 && y < 116 && x >= box_x(i) && x < box_x(i) + 25) { E.cur = i; E.dirty = true; return true; }
+        int bx, by, w, h;
+        box(i, &bx, &by, &w, &h);
+        if (y >= by - 3 && y < by + h + 3 && x >= bx && x < bx + w + 1) { E.cur = i; E.dirty = true; return true; }
     }
     return false;
 }
@@ -135,7 +147,7 @@ bool TextEdit_OnUsbKey(const usbkbd_key_t* k)
     if (k->usage == UK_ENTER || k->usage == UK_KP_ENTER) { return k->repeat || te_key(BUTTON_F1_PRESSED, false); }
     char ch = k->ch >= 'a' && k->ch <= 'z' ? (char)(k->ch - 32) : k->ch == ',' ? '.' : k->ch;
     const char* p = ch ? strchr(k_chars, ch) : NULL;
-    if (!p || (E.slash_only && (p == k_chars || p - k_chars >= 38))) { ch = '\0'; }
+    if (!p || p - k_chars >= n_chars() || (E.slash_only && p == k_chars)) { ch = '\0'; }
     if (TextEdit_TypeKey(E.buf, E.len, &E.cur, &E.fresh, k, ch)) { E.bad = false; E.dirty = true; }
     return true;
 }

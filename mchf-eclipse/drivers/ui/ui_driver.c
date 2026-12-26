@@ -73,6 +73,7 @@
 #include "ftx.h"
 #include "screen_jtty.h"
 #include "contest.h"
+#include "msgs.h"
 #include "voice_tx.h"
 #include "voice_rec.h"
 #include "ui_v2_kbd.h"
@@ -6730,9 +6731,16 @@ static void UiAction_PlayKeyerBtnN(int8_t n)
 		pmacro = ( uint8_t* )ts.keyer_mode.macro[n];
 		if (*pmacro != '\0') // If there is a macro
 		{
-			/* EA2OY: "#" is the contest exchange, "#+" goes to the next number */
+			/* EA2OY: "#" is the contest exchange, "#+" goes to the next number, "@" "!" "&": see msgs.h */
 			char expanded[KEYER_MACRO_LEN + 24];
-			if (Contest_Expand((const char*)pmacro, expanded, (int)sizeof(expanded), ts.dmod_mode == DEMOD_CW))
+			uint8_t next = 0;
+			const char* wrong = Msg_Expand((const char*)pmacro, expanded, (int)sizeof(expanded), ts.dmod_mode == DEMOD_CW, &next);
+			if (wrong)
+			{
+				UiV2_Toast(wrong);
+				return;
+			}
+			if (next)
 			{
 				Contest_Advance();
 			}

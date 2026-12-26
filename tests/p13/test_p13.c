@@ -30,6 +30,8 @@
 #include "screen_ftx.h"
 #include "ui_v2_kbd.h"
 #include "text_tx.h"
+#include "msgs.h"
+#include "screen_texts.h"
 #include "tools_screens.h"
 #include "sstv_tx_screen.h"
 #include "audio_driver.h"
@@ -89,6 +91,10 @@ uint32_t RadioManagement_GetTXDialFrequency(void) { return df.tune_new; }
 void     RadioManagement_Request_TxOn(void) { n_tx_on++; if (!refuse_tx) { on_air = true; } }
 int32_t  DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t s) { size_t n = strlen(digi); (void)s; digi[n] = (char)c; digi[n + 1] = 0; return 0; }
 void     DigiModes_TxBufferReset(void) { digi[0] = 0; }
+void     UiV2_OperatorHere(void) {}
+static int n_eeprom; static char grid[8] = "IN91";
+uint16_t ConfigStorage_CopyArray2Serial(uint32_t a, const uint8_t* b, uint16_t n) { CHECK(a == 0x1000u && b == ts.keyer_mode.macro[0] && n == 600u); n_eeprom++; return 0; }
+const char* UiV2_GetGrid(void) { return grid; }
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool     Board_PttDahLinePressed(void) { return ptt; }
 void     RadioManagement_Request_TxOff(void) { n_tx_off++; on_air = 0; }
@@ -396,6 +402,38 @@ static void test_contest_screen(void)
     const uint32_t f = df.tune_new; Screen_OnEnc(UIV2_ENCFREQ, -3); CHECK(df.tune_new == f - 300u);
 }
 
+static void ukey(uint8_t u, char c, int mod);
+static void utype(const char* s);
+
+static void test_texts_screen(void)
+{
+    char o[MSG_OUT + 1]; uint8_t next;
+    TextsScreen_RegisterTouch(); ts.dmod_mode = DEMOD_CW; ts.cw_keyer_mode = 0; Contest_SetUseText(false); Contest_SetCut(false); Contest_SetSerial(12); digi[0] = 0;
+    CHECK(Msg_Expand("! DE @", o, sizeof o, true, &next) && !strcmp(o, "___ DE EA2OY"));
+    Msg_SetHis("K1ABC");
+    CHECK(!Msg_Expand("! DE @ LOC & NR # #+", o, sizeof o, true, &next) && next && !strcmp(o, "K1ABC DE EA2OY LOC IN91 NR 012 "));
+    CHECK(Msg_Expand("@@@@", o, 8, true, NULL) && !strcmp(o, "EA2OYEA")); CHECK(!Msg_Expand("@73", o, 8, true, NULL) && !strcmp(o, "EA2OY73"));
+    grid[0] = 0; CHECK(Msg_Expand("&", o, sizeof o, true, NULL)); strcpy(grid, "IN91"); Msg_SetHis("");
+    Screen_Switch(&Texts_Screen); tick(6);
+    key(BUTTON_F1_PRESSED); CHECK(on_air && !strcmp(digi, "CQ CQ CQ DE EA2OY EA2OY EA2OY K ")); tick(6);
+    key(BUTTON_F1_PRESSED); CHECK(!on_air && !digi[0]); tick(6);
+    Screen_OnEnc(UIV2_ENC2, 1); key(BUTTON_F1_PRESSED); CHECK(!on_air && Screen_Current() != &Texts_Screen);     /* asks for his call */
+    ukey(0x0E, 'k', 0); ukey(0x1E, '1', 0); ukey(0x04, 'a', 0); ukey(0x05, 'b', 0); ukey(UK_ENTER, 0, 0);
+    CHECK(Screen_Current() == &Texts_Screen && !strcmp(Msg_His(), "K1AB"));
+    ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = UIV2_DIGI_RTTY;
+    key(BUTTON_F1_PRESSED); CHECK(on_air && !strcmp(digi, "K1AB DE EA2OY EA2OY K\x04")); on_air = false; tick(6);
+    key(BUTTON_F3_PRESSED); CHECK(Screen_Current() == &Texts_Screen);                    /* the ready-made ones are not edited */
+    Screen_OnEnc(UIV2_ENC2, -1); Screen_OnEnc(UIV2_ENC2, -1); CHECK(Screen_Current() == &Texts_Screen);
+    key(BUTTON_F1_PRESSED); CHECK(!on_air);                                              /* TEXTO 3 is empty */
+    key(BUTTON_F3_PRESSED); utype("! mi antena es un dipolo, 73 @ #+"); tick(1); save("p13_textos_editor"); ukey(UK_ENTER, 0, 0);
+    CHECK(Screen_Current() == &Texts_Screen && n_eeprom == 1 && !strcmp((char*)ts.keyer_mode.macro[2], "! MI ANTENA ES UN DIPOLO. 73 @ #+"));
+    tick(6); save("p13_textos");
+    key(BUTTON_F1_PRESSED); CHECK(on_air && !strcmp(digi, "K1AB MI ANTENA ES UN DIPOLO. 73 EA2OY \x04") && Contest_Get()->serial == 13u);
+    Screen_Switch(&Main); CHECK(!on_air);                                                /* leaving ends the transmission */
+    ts.dmod_mode = DEMOD_USB; Screen_Switch(&Texts_Screen); key(BUTTON_F1_PRESSED); CHECK(!on_air); Screen_Switch(&Main);
+    memset(ts.keyer_mode.macro, 0, sizeof ts.keyer_mode.macro);
+}
+
 static void test_mem_screen(void)
 {
     LogStor_HostReset(0x20000u, 128u);
@@ -592,7 +630,7 @@ int main(int argc, char** argv)
 {
     if (argc > 1) { snprintf(outdir, sizeof outdir, "%s", argv[1]); }
     test_contest(); test_adif(); test_wav(); test_memories();
-    test_jtty_screen(); test_contest_screen(); test_mem_screen(); test_voice(); test_kbd();
+    test_jtty_screen(); test_contest_screen(); test_mem_screen(); test_voice(); test_kbd(); test_texts_screen();
     printf("p13: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

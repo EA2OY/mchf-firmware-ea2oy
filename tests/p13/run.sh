@@ -13,7 +13,7 @@ cmd //c "$(w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -wd4244 -wd4305
   "$(w "$HERE/test_p13.c")" "$(w "$ROOT/sim/lcd_sim.c")" \
   "$(w "$D/ui/v2/gfx.c")" "$(w "$D/ui/v2/gfx_theme.c")" "$(w "$D/ui/v2/widgets.c")" "$(w "$D/ui/v2/gfx_fonts_gen.c")" "$(w "$D/ui/v2/screen.c")" "$(w "$D/ui/v2/text_edit.c")" \
   "$(w "$D/contest/contest.c")" "$(w "$D/contest/voice_wav.c")" "$(w "$D/contest/screen_contest.c")" \
-  "$(w "$D/contest/voice_tx.c")" "$(w "$D/contest/voice_rec.c")" "$(w "$D/contest/screen_voice.c")" "$(w "$D/contest/text_tx.c")" \
+  "$(w "$D/contest/voice_tx.c")" "$(w "$D/contest/voice_rec.c")" "$(w "$D/contest/screen_voice.c")" "$(w "$D/contest/text_tx.c")" "$(w "$D/contest/msgs.c")" "$(w "$D/contest/screen_texts.c")" \
   "$(w "$D/ui/v2/ui_v2_kbd.c")" "$(w "$D/usb/host/fenix/usb_kbd.c")" \
   "$(w "$D/memories/memories.c")" "$(w "$D/memories/screen_memories.c")" \
   "$(w "$D/digimodes/jtty/screen_jtty.c")" "$(w "$D/digimodes/jtty/jtty_codec.c")" "$(w "$D/digimodes/common/station_id.c")" "$(w "$D/timesync/timesync_util.c")" \
