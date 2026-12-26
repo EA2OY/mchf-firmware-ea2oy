@@ -42,6 +42,7 @@ void UiV2_OpenLogUsb(void);
 void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to);
 void UiV2_ReturnToMain(void);
 bool UiV2_OnMainScreen(void);
+void UiV2_OperatorHere(void);     /* any key, dial or touch */
 bool UiV2_StopOwnTx(void);                           /* ends the T1 carrier of the main screen or the FT8 under a menu; false if neither */
 bool UiV2_OnUsbKeyEditor(const usbkbd_key_t* k);     /* callsign and locator editor; false if not on the screen */
 

@@ -11,6 +11,10 @@
 #define FTX_QSO_DUP_MAX       768   /* worked stations remembered (4 bytes each): filled from the QSO log */
 #define FTX_QSO_MAX_CALLERS   8
 #define FTX_QSO_DEFAULT_RETRY 5u
+#define FTX_QSO_DEFAULT_TX_LIMIT 20u  /* transmissions in a row with nobody touching the radio */
+#define FTX_QSO_NO_TX_LIMIT   255u
+#define FTX_QSO_RR73_REPEATS  2u      /* RR73 sent again when the other station did not get it */
+#define FTX_QSO_RR73_SLOTS    6u      /* ... heard within this many receive slots */
 
 typedef enum {
     FTX_AUTO_MANUAL = 0,
@@ -70,6 +74,7 @@ typedef struct {
     bool           use_rrr;        /* false = RR73 (default), true = RRR -> 73 */
     bool           dup_check;      /* true = skip already-worked callsigns */
     uint8_t        max_retries;    /* 0 -> FTX_QSO_DEFAULT_RETRY */
+    uint8_t        tx_limit;       /* 0 -> FTX_QSO_DEFAULT_TX_LIMIT, FTX_QSO_NO_TX_LIMIT = none */
 } ftx_qso_cfg_t;
 
 typedef struct {
@@ -106,6 +111,15 @@ typedef struct {
     bool            qso_logged;
     char            tx_msg[FTX_MSG_LEN];
 
+    uint8_t         tx_run;        /* transmissions since the operator last touched the radio */
+    bool            limit_hit;     /* stopped by tx_limit: shown until the next touch */
+
+    /* Last contact finished with our RR73: he repeats his R-report if he did not get it */
+    char            last_call[16];
+    int8_t          last_sent, last_rcvd;
+    uint8_t         last_band, last_mode, last_parity;
+    uint8_t         last_repeats, last_slots;
+
     /* Worked stations: ring of call + band + mode hashes */
     uint32_t        dups[FTX_QSO_DUP_MAX];
     uint16_t        dup_count;
@@ -127,6 +141,9 @@ typedef struct {
 void FtxQso_Init(ftx_qso_t* q, const ftx_qso_cfg_t* cfg, const ftx_qso_hooks_t* hooks);
 void FtxQso_SetConfig(ftx_qso_t* q, const ftx_qso_cfg_t* cfg);
 void FtxQso_SetTxAudioHz(ftx_qso_t* q, uint16_t hz);
+
+/* The operator used a key, a dial or the screen: the count of unattended transmissions starts again */
+void FtxQso_Touched(ftx_qso_t* q);
 
 void FtxQso_StartCq(ftx_qso_t* q);
 bool FtxQso_ReplyTo(ftx_qso_t* q, const ftx_decode_t* dec);

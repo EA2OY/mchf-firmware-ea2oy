@@ -131,6 +131,7 @@ void UiV2Kbd_OnKey(const usbkbd_key_t* k)
 {
     static const uint8_t fkeys[5] = { BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED };
     if (!UiV2_IsActive()) { return; }
+    UiV2_OperatorHere();
     check_line();
     const Screen* cs = Screen_Current();
     const bool on_main = UiV2_OnMainScreen();

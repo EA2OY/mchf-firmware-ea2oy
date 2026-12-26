@@ -288,8 +288,63 @@ static void build_qso_record(const ftx_qso_t* q, uint32_t utc_s, QsoRec* rec)
     }
 }
 
+static void forget_last(ftx_qso_t* q)
+{
+    q->last_call[0] = '\0';
+    q->last_repeats = 0u;
+    q->last_slots = 0u;
+}
+
+/* our RR73 went out: remember him in case he did not get it */
+static void remember_last(ftx_qso_t* q)
+{
+    if (!calls_equal(q->last_call, q->dx_call)) {
+        copy_upper(q->last_call, sizeof(q->last_call), q->dx_call);
+        q->last_repeats = 0u;
+    }
+    q->last_sent = q->rst_sent;
+    q->last_rcvd = q->rst_rcvd;
+    q->last_parity = q->tx_parity;
+    q->last_band = current_band(q);
+    q->last_mode = current_mode(q);
+    q->last_slots = FTX_QSO_RR73_SLOTS;
+}
+
+static bool is_last(const ftx_qso_t* q, const char* call)
+{
+    return q->last_slots > 0u && q->last_band == current_band(q) && q->last_mode == current_mode(q)
+           && calls_equal(q->last_call, call);
+}
+
+/* RRR, RR73 and 73 end a contact: they never open one */
+static bool opens_qso(const ftx_parsed_msg_t* p)
+{
+    return p->extra_kind != FTX_EX_RRR && p->extra_kind != FTX_EX_RR73 && p->extra_kind != FTX_EX_73;
+}
+
+/* nobody has touched the radio for tx_limit transmissions: everything stops. The pending log entry stays. */
+static void check_tx_limit(ftx_qso_t* q)
+{
+    if (q->cfg.tx_limit != FTX_QSO_NO_TX_LIMIT && q->tx_run >= q->cfg.tx_limit) {
+        FtxQso_Abort(q);
+        q->tx_run = 0u;
+        q->limit_hit = true;
+    }
+}
+
+void FtxQso_Touched(ftx_qso_t* q)
+{
+    if (q) {
+        q->tx_run = 0u;
+        q->limit_hit = false;
+    }
+}
+
 static void complete_qso(ftx_qso_t* q, uint32_t slot_utc_s)
 {
+    if (q->state == FTX_QSO_RR73 && q->dx_call[0]) {
+        remember_last(q);
+    }
     if (!q->qso_logged && q->dx_call[0]) {
         q->qso_logged = true;
         q->qso_completed_count++;
@@ -394,6 +449,7 @@ void FtxQso_Init(ftx_qso_t* q, const ftx_qso_cfg_t* cfg, const ftx_qso_hooks_t* 
         q->cfg.tx_audio_hz = 1500u;
         q->cfg.dup_check = true;
         q->cfg.max_retries = FTX_QSO_DEFAULT_RETRY;
+        q->cfg.tx_limit = FTX_QSO_DEFAULT_TX_LIMIT;
     }
 }
 
@@ -409,6 +465,9 @@ void FtxQso_SetConfig(ftx_qso_t* q, const ftx_qso_cfg_t* cfg)
     q->cfg.cq_parity &= 1u;
     if (q->cfg.max_retries == 0u) {
         q->cfg.max_retries = FTX_QSO_DEFAULT_RETRY;
+    }
+    if (q->cfg.tx_limit == 0u) {
+        q->cfg.tx_limit = FTX_QSO_DEFAULT_TX_LIMIT;
     }
 }
 
@@ -428,6 +487,8 @@ void FtxQso_StartCq(ftx_qso_t* q)
     if (!q || !q->cfg.my_call[0]) {
         return;
     }
+    FtxQso_Touched(q);
+    forget_last(q);
     q->state = FTX_QSO_CQ;
     q->dx_call[0] = '\0';
     q->dx_grid[0] = '\0';
@@ -453,6 +514,8 @@ bool FtxQso_ReplyTo(ftx_qso_t* q, const ftx_decode_t* dec)
         return false;
     }
 
+    FtxQso_Touched(q);
+    forget_last(q);
     uint8_t rx_parity = slot_parity_for(q->cfg.proto, dec->slot_utc_s);
     copy_upper(q->dx_call, sizeof(q->dx_call), p.from_call);
     copy_upper(q->dx_grid, sizeof(q->dx_grid), p.grid);
@@ -483,6 +546,7 @@ bool FtxQso_SendNext(ftx_qso_t* q)
     if (!q || q->state == FTX_QSO_IDLE) {
         return false;
     }
+    FtxQso_Touched(q);
     return arm_tx_now(q);
 }
 
@@ -491,6 +555,7 @@ void FtxQso_Abort(ftx_qso_t* q)
     if (!q) {
         return;
     }
+    forget_last(q);
     q->state = FTX_QSO_IDLE;
     q->dx_call[0] = '\0';
     q->dx_grid[0] = '\0';
@@ -571,6 +636,10 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
     ftx_parsed_msg_t best_caller_msg;
     memset(&best_caller_msg, 0, sizeof(best_caller_msg));
 
+    if (q->last_slots > 0u && rx_parity != q->last_parity) {
+        q->last_slots--;
+    }
+    bool last_repeats_report = false;
     bool matched_active_dx = false;
     ftx_parsed_msg_t active_dx_msg;
     int8_t active_dx_snr = -24;
@@ -586,7 +655,9 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
                 matched_active_dx = true;
                 active_dx_msg = p;
                 active_dx_snr = decs[i].snr;
-            } else {
+            } else if (is_last(q, p.from_call) && p.extra_kind == FTX_EX_R_REPORT) {
+                last_repeats_report = true;     /* already in the log: never a new contact */
+            } else if (opens_qso(&p)) {
                 if (!(q->cfg.dup_check && FtxQso_IsDuplicate(q, p.from_call, band, mode))) {
                     record_caller_cand(q, &p, decs[i].snr, rx_parity);
                     if (best_caller_idx < 0 || decs[i].snr > decs[best_caller_idx].snr) {
@@ -596,6 +667,21 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
                 }
             }
         }
+    }
+
+    if (last_repeats_report && (q->state == FTX_QSO_IDLE || q->state == FTX_QSO_CQ) &&
+        q->last_repeats < FTX_QSO_RR73_REPEATS) {
+        q->last_repeats++;
+        copy_upper(q->dx_call, sizeof(q->dx_call), q->last_call);
+        q->dx_grid[0] = '\0';
+        q->rst_sent = q->last_sent;
+        q->rst_rcvd = q->last_rcvd;
+        q->tx_parity = q->last_parity;
+        q->retries = 0u;
+        q->qso_logged = true;
+        q->state = FTX_QSO_RR73;
+        prepare_or_arm_tx(q);
+        return;
     }
 
     if (q->state == FTX_QSO_IDLE) {
@@ -736,6 +822,9 @@ void FtxQso_OnTxSent(ftx_qso_t* q, uint32_t slot_utc_s)
         return;
     }
     q->retries++;
+    if (q->tx_run < 254u) {
+        q->tx_run++;
+    }
     if (q->state == FTX_QSO_RR73 || q->state == FTX_QSO_73) {
         complete_qso(q, slot_utc_s);
     } else if (q->cfg.auto_mode != FTX_AUTO_MANUAL) {
@@ -744,6 +833,7 @@ void FtxQso_OnTxSent(ftx_qso_t* q, uint32_t slot_utc_s)
     } else {
         q->tx_armed = false;
     }
+    check_tx_limit(q);
 }
 
 void FtxQso_Tick(ftx_qso_t* q)

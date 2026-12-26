@@ -97,6 +97,7 @@ typedef struct {
     bool            cq_only;
     bool            log_blocked;
     bool            no_call;
+    bool            limit_hit;
     char            tx_msg[FTX_MSG_LEN];
 } txbar_snap_t;
 
@@ -263,6 +264,7 @@ static txbar_snap_t make_txbar_snap(void)
     s.cq_only = qso.cfg.cq_only;
     s.log_blocked = qso.last_log_blocked_time;
     s.no_call = (qso.cfg.my_call[0] == '\0');
+    s.limit_hit = qso.limit_hit;
     snprintf(s.tx_msg, sizeof(s.tx_msg), "%s", qso.tx_msg);
     return s;
 }
@@ -497,6 +499,8 @@ static void draw_tx_bar(const txbar_snap_t* s)
     char msg_line[48];
     if (s->tx_msg[0]) {
         snprintf(msg_line, sizeof(msg_line), "TX > %s", s->tx_msg);
+    } else if (s->limit_hit) {
+        snprintf(msg_line, sizeof(msg_line), "PARADO: %u TX SIN TOCAR LA RADIO", (unsigned)qso.cfg.tx_limit);
     } else if (s->no_call) {
         snprintf(msg_line, sizeof(msg_line), "SIN INDICATIVO: pulsa CQ para ponerlo");
     } else {
@@ -505,7 +509,7 @@ static void draw_tx_bar(const txbar_snap_t* s)
     char hz_buf[12];
     snprintf(hz_buf, sizeof(hz_buf), "%uHz", (unsigned)s->tx_audio_hz);
 
-    uint16_t msg_col = (s->no_call && !s->tx_msg[0]) ? t->warn
+    uint16_t msg_col = ((s->no_call || s->limit_hit) && !s->tx_msg[0]) ? t->warn
                        : s->tx_active ? t->tx
                        : (s->tx_armed ? t->text : t->text_dim);
     Gfx_TextFixedField(4, Y_TXBAR + 1, 252, msg_line, &Gfx_Font10, msg_col, t->panel, GFX_ALIGN_LEFT);

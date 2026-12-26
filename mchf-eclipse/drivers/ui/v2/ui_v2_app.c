@@ -3447,11 +3447,18 @@ static bool UiV2_BandStep(bool up)
     return true;
 }
 
+/* somebody is in front of the radio: FT8's count of unattended transmissions starts again */
+void UiV2_OperatorHere(void)
+{
+    if (s_ftx_open) { FtxQso_Touched(ScreenFtx_Qso()); }
+}
+
 bool UiV2_OnKey(uint8_t key, bool hold)
 {
     if (!s_uiv2_active) {
         return false;
     }
+    UiV2_OperatorHere();
     if (VoiceTx_Repeating()) {          /* any key ends a repeated voice message, and does nothing else */
         VoiceTx_Stop();
         UiV2_Toast("REPETICION PARADA");
@@ -3519,6 +3526,7 @@ bool UiV2_OnEnc(uint8_t enc, int delta)
     if (!s_uiv2_active || delta == 0) {
         return false;
     }
+    UiV2_OperatorHere();
     const Screen* cs = Screen_Current();
     if (cs == &MainScreen) {
         return false; /* MainScreen uses UHSDR native encoder handlers */
@@ -3542,6 +3550,7 @@ bool UiV2_OnTouch(int x, int y, bool hold)
     if (!s_uiv2_active) {
         return false;
     }
+    UiV2_OperatorHere();
     if (VoiceTx_Repeating()) { VoiceTx_Stop(); UiV2_Toast("REPETICION PARADA"); return true; }
     return Screen_OnTouch(x, y, hold);
 }
