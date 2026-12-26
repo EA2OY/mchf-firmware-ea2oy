@@ -4,11 +4,11 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D45 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D50 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** **Beta 2.8** (rama `ea2oy`, `bc7ecfa5`): JTTY, concurso, mensajes de voz grabados en la radio, memorias con escaneo, teclado USB y hub (D39–D45). La anterior es la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
+**Estado:** **Beta 2.9** (rama `ea2oy`, `3ec0dc0a`): mejoras traídas de LINCE 7300 (D46–D50). Anterior: **Beta 2.8** (rama `ea2oy`, `bc7ecfa5`): JTTY, concurso, mensajes de voz grabados en la radio, memorias con escaneo, teclado USB y hub (D39–D45). Antes, la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
 [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
@@ -128,6 +128,9 @@ Datos medidos/confirmados en la unidad real y presupuesto de RAM: neurona
   Feed **streaming** BMP fila-a-fila desde FatFs (~1,9 kB cache; imagen completa 160–310 kB
   no cabe en 192 kB) → modulator → ring → ISR 48k TX. Loopback PC (RX intacto recupera la
   imagen, 0 failures; err medio 0.35–1.27/255) y stream loopback PASSED; RAM ~6,5 kB .bss.
+- **2.9:** SSTV pasa a 15 modos en RX y 13 en TX, con FSKID (`fskid.c`); `Sstv_StartSplit` recibe dos memorias (historial en el
+  bloque de 40 kB). `DigitalMode_LISTEN` (12) alimenta WSPR RX, balizas y DSC desde `Listen_IsrRx12k` (`listen_apps.c`).
+  FT8: `Ftx_SetFine` (2×1 con cascada de 4 bits) y `ftx_ops.c` (países, vigiladas, hueco libre).
 - **WEFAX** RX (LPM 60/90/120), **NAVTEX/SITOR-B** (4209,5 kHz, dial 4207,8; cobertura RX sin verificar),
   **CW2** (decodificador CW mejorado), **WSPR-2** (TX 4-FSK + scheduler multibanda) y
   **baliza CW/QRSS/FSKCW** (`beacon.c`), **PSK con AFC** y vista de texto común
@@ -228,9 +231,9 @@ lo soporta sin cambios (el FW no lee los botones de los encoders, solo A/B).
 - `drivers/ui/ui_configuration.c` → `ConfigEntryInfo[]` (~61 entradas):
   `{ tipo, EEPROM_LOC, &var, default, min, max }`; acceso `UiConfiguration_GetEntry(id)`
   (`ui_configuration.h`); carga `UiConfiguration_LoadEepromValues(...)`.
-- Variables de configuración UHSDR: índices **0–442**, incluidas las **EA2OY 432–442**
+- Variables de configuración UHSDR: índices **0–447**, incluidas las **EA2OY 432–447**
   (jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro
-  centrado, T1 seguir banda, resistencias DATA/TUNE, TUNE por transistor; `FENIX.md` §4).
+  centrado, T1 seguir banda, resistencias DATA/TUNE, TUNE por transistor, teclado, lectura FT8, CQ dirigido, frecuencia libre, turno del CQ; `FENIX.md` §4).
 - Menús: **EA2OY Settings** (indicativo, locator, jack KEY, tema, pico central, espectro
   centrado, ancho espectro, calibrar fondo, alarma batería, log/USB, ADIF, copia/restaura
   CFG) y **Elecraft T1** (`ui_menu_structure.c`, grupos `MENU_EA2OY` y `t1Group`).
@@ -242,7 +245,7 @@ lo soporta sin cambios (el FW no lee los botones de los encoders, solo A/B).
 
 | Zona | Uso |
 |---|---|
-| 0–442 | Variables de configuración UHSDR (incl. EA2OY 432–442) |
+| 0–447 | Variables de configuración UHSDR (incl. EA2OY 432–447) |
 | 0x1000–0x1257 | Macros del keyer (UHSDR) |
 | 0x1280–0x177F | 40 memorias con nombre (32 B cada una) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
@@ -250,6 +253,7 @@ lo soporta sin cambios (el FW no lee los botones de los encoders, solo A/B).
 | 0x18C0–0x18DF | Concurso: número, texto y opciones (`EOC1`) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz (D19) |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`, pico central) |
+| 0x1B20–0x1BE5 | Estaciones vigiladas en FT8 (`EOW1`) |
 | 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |
 | 0x1C00–0x1FFF | Caja negra: 8 fallos/cuelgues de 128 B (D28) |
 | 0x2000+ | Log de QSO: superblocks A/B + anillo de registros de 32 B (`qso_log.h`) |
@@ -288,8 +292,8 @@ sh tools/build-arm.sh [-j N] [clean]
 - RAM real tras cualquier cambio: `arm-none-eabi-size build-f4/fw-mchf.elf` +
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
-- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.8
-  = `aff45a2dd2160146ff6b1a92680c9f61`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
+- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.9
+  = `de46433114036edc0ddc9f17dc2f1e63`; 2.8 = `aff45a2dd2160146ff6b1a92680c9f61`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
 
 ---
 
@@ -325,9 +329,8 @@ Números medidos (neurona 04; no estimar — verificar con `nm`/`size` + `calc_r
   2×2 = 193 kB. FT2 1×1 = 37,6 kB; 2×1 = 56 kB.
 - **Muros:**
   - **2×2 imposible:** 193 kB de trabajo > 192 kB total del chip.
-  - **FT8+ 2×1 dedicado bloqueado:** la cascada a 2×1 mide **72,8 kB y necesita UNA región
-    contigua**; la mayor disponible es 40 kB; la RAM liberada dispersa (NR+mmb+libre ~30 kB)
-    no la forma (`FT8-PLUS-DISENO.md`).
+  - **2×1: resuelto en la 2.9** (D46). A 8 bits la cascada pedía 72,8 kB seguidos; con 4 bits por celda cabe en los
+    72 kB de siempre, sin quitar nada a otros modos.
   - **JS8Call RX no cabe** en el F407 (> overlay 72 kB, RAM).
   - **FreeDV se eliminó (D2) justo para dar RAM/flash a FT8/SSTV** (`NO_FREEDV`; el fuente
     queda en el repo y se reactiva con `EXTRACFLAGS=-DWITH_FREEDV`, solo queda fuera de los
@@ -344,7 +347,9 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 | Configuración | Recall | RAM |
 |---|---|---|
 | EA2OY OSR 1×1 (default firmware) | 590/1289 (45,8 %) | 65,7 kB |
-| EA2OY OSR 2×1 | 780/1289 (60,5 %) | 102 kB |
+| **2.9, lectura Normal** | 584/1289 (45,3 %) | 72 kB |
+| **2.9, lectura Fina** (2×1, 4 bits) | 758/1289 (58,8 %) | 72 kB |
+| EA2OY OSR 2×1 (8 bits, solo PC) | 780/1289 (60,5 %) | 102 kB |
 | EA2OY OSR 2×2 | 910/1289 (70,6 %) | 193 kB |
 | ft8_lib original 2×2 (upstream) | 933/1289 (72,4 %) | — |
 
@@ -358,7 +363,7 @@ Corpus `third_party/ft8_lib/test/wav` (~46 WAV, 1289 mensajes de referencia WSJT
 
 ---
 
-## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D45)
+## 7. Decisiones clave (resumen de `FENIX.md` §2, D1–D50)
 
 Registro autoritativo: **`FENIX.md` §2** (tabla completa #/decisión/por qué/alternativas).
 Las más relevantes para entender el firmware actual:
@@ -418,6 +423,8 @@ upstream se ha eliminado** más allá de FreeDV.
 | `tests/p5/sstv_tx_loopback.c` + `sstv_tx_stream_loopback.c` | Loopback SSTV TX (RX intacto recupera la imagen, 0 failures; cadena completa con auto-VIS desde FatFs) |
 | `tests/p12` | JTTY: códec contra 4042 mensajes de WSJT-X, receptor con señales reales y transmisor en bucle |
 | `tests/p13` | Concurso, WAV, memorias, escaneo, ADIF y las pantallas JTTY, CONCURSO y MEMORIAS |
+| `tests/p15` | Lo nuevo de la 2.9: FT8 (Hound, países, hueco libre), WSPR RX, balizas, DSC y FSKID. `run.sh <parte>` ejecuta solo esa |
+| `tests/p5/eval_corpus.py` | Corpus FT8 entero con las opciones de `wav_decode` (`-fine`) |
 | `tests/p5/eval_snr.py` | Informe de señal de FT8/FT4/FT2 frente a la SNR real |
 | `tests/p1..p11` | gfx, UI v2 (p2: PASSED tras G1–G4), menús, keyer, timesync (143/143), log, SSTV (p8), CW/digitext (p9), tools (p10), instrumentación (p11) |
 | `tests/fenix_iq96/` | Diseño + test del filtro halfband 96 kHz |

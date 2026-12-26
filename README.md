@@ -1,12 +1,12 @@
 <div align="center">
 
-<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
+<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
 
 # FÉNIX · firmware para la M0NKA mcHF
 
 **FT8, SSTV, WSPR y una pantalla estilo Icom en tu mcHF. Sin ordenador y sin cambiar una sola pieza.**
 
-[![Descargar la Beta 2.8](https://img.shields.io/badge/Beta%202.8-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8)
+[![Descargar la Beta 2.9](https://img.shields.io/badge/Beta%202.9-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9)
 [![Manual de usuario](https://img.shields.io/badge/Manual-PDF-12b8d0?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/MANUAL-USUARIO.pdf)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Invítame%20a%20un%20café-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/ea2oy)
 
@@ -21,7 +21,7 @@
 </div>
 
 > [!WARNING]
-> **Es una beta.** La 2.8 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
+> **Es una beta.** La 2.9 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
 > Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose): es la mejor ayuda que puedes dar.
 
 La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y que muchos nos montamos en casa. **FÉNIX** le da una segunda vida: toma [UHSDR](https://github.com/df8oe/UHSDR), le pone una interfaz nueva y mete dentro los modos digitales que antes pedían un portátil al lado. Tu menú, tu configuración y tu calibración de UHSDR se conservan.
@@ -76,12 +76,14 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 | | |
 | :--- | :--- |
 | 🎛️ **Interfaz nueva** | Estilo Icom, táctil, con tres temas, menú rápido según el modo y lanzador de aplicaciones. |
-| 💬 **FT8 · FT4 · FT2** | Recepción y transmisión en la propia radio, con secuenciador manual, semiautomático o automático. |
+| 💬 **FT8 · FT4 · FT2** | Recepción y transmisión en la propia radio, con secuenciador manual, semiautomático o automático. Lectura fina y avisos de países nuevos *(2.9)*. |
+| 👂 **WSPR RX, balizas y DSC** *(2.9)* | Quién te llega en WSPR, qué balizas NCDXF se oyen y las llamadas de los barcos. |
+| ✍️ **TEXTOS** *(2.9)* | Mensajes preparados para CW, RTTY y PSK, con los indicativos ya puestos. |
 | 🎙️ **CQ de voz** *(2.8)* | Grábalo en la propia radio, como en las Icom, y repítelo con la pausa que quieras. |
 | ⌨️ **Teclado USB y hub** *(2.8)* | Teclado y pendrive a la vez: escribe la frecuencia, el indicativo o el texto en CW, RTTY, PSK y JTTY. |
 | 🏁 **JTTY y concursos** *(2.8)* | El nuevo teletipo digital de WSJT-X, número de serie automático y mensajes hechos. |
 | 🔖 **Memorias** *(2.8)* | 40 con nombre, y escaneo que se para donde hay señal. |
-| 🖼️ **SSTV y WEFAX** | Recibe imágenes y las guarda en un pendrive. En SSTV también transmite las tuyas, en 6 modos. |
+| 🖼️ **SSTV y WEFAX** | Recibe imágenes y las guarda en un pendrive. En SSTV también transmite las tuyas, en 13 modos. |
 | 📡 **WSPR y balizas** | WSPR-2 con salto por 9 bandas, y balizas CW, QRSS y FSKCW. |
 | 📝 **NAVTEX, CW y PSK** | Texto decodificado en pantalla, con un decodificador de CW mejorado. |
 | 🕐 **Hora UTC sin reloj** | Se sincroniza a mano, con FT8, con emisoras horarias (RWM, WWV) o por CAT. |
@@ -99,7 +101,7 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 - Capa gráfica nueva: fuentes DejaVu antialias, temas Oscuro, Alto contraste y Nocturno Rojo.
 - Pantalla principal estilo Icom: barra de estado con píldoras, VFO grande, medidor S/Po/SWR/ALC, espectro, cascada y teclas F.
 - Plan de bandas IARU R1 sobre el espectro y aviso de TX fuera de banda.
-- Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS (3×4 desde la 2.8).
+- Menú técnico completo redibujado + menú rápido contextual 2×4 + lanzador APPS (3×4 desde la 2.8, dos páginas desde la 2.9).
 - Barra de encoders fiel a M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Potencia siempre visible, avisos emergentes estilo Icom (OSD), toasts, mensaje de filtro RX, temperatura/TCXO, selector de banda táctil.
 - Subrayado del paso de sintonía, candado de bloqueo y banda en la cabecera.
@@ -125,9 +127,12 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 **Modos digitales y decodificadores**
 - **FT8/FT4** RX/TX a pantalla completa: secuenciador manual, semiautomático y automático, prefijos DXCC (cty.dat), distancia y rumbo.
+- **Ayudas de FT8** (B2.9): lectura fina opcional, países nuevos, hasta 16 estaciones vigiladas, filtro de CQ nuevos, CQ dirigido, frecuencia libre, contestar a un CQ (apagado de fábrica) y Hound. Límite de 20 transmisiones desatendidas.
+- **WSPR RX**, **balizas NCDXF** (18 balizas, 5 bandas) y **DSC** marino (B2.9): solo reciben.
+- **TEXTOS** (B2.9): seis hechos y tres propios de hasta 60 caracteres para CW, RTTY y PSK; `@`, `!`, `&` y `#` se cambian por tu indicativo, el otro, tu locator y el número.
 - **FT2** RX+TX (B2.7.8): FT4 a doble velocidad de símbolo (slot de 3,75 s); la píldora de protocolo cicla FT8 → FT4 → FT2.
-- **SSTV** RX (VIS + 8 modos Robot/Martin/Scottie/PD) y **WEFAX** RX, con guardado BMP en pendrive.
-- **SSTV TX** (B2.7.8): APPS tile 1 con pulsación larga → pantalla propia con explorador del pendrive (BMP 320 px de ancho validados), 6 modos (Martin M1/M2, Scottie S1/S2, PD 90/120) y envío **explícito** (F3 ENVIAR; durante la TX pasa a PARAR): la radio nunca se teclea sola.
+- **SSTV** RX (VIS + 15 modos Robot/Martin/Scottie/PD/SC2-180) y **WEFAX** RX, con guardado BMP en pendrive.
+- **SSTV TX** (B2.7.8): APPS tile 1 con pulsación larga → pantalla propia con explorador del pendrive (BMP 320 px de ancho validados), 13 modos (los 7 nuevos son de la B2.9, que además envía tu indicativo al acabar la imagen) y envío **explícito** (F3 ENVIAR; durante la TX pasa a PARAR): la radio nunca se teclea sola.
 - **JTTY** (B2.8): recepción de toda la banda de audio y transmisión, con CONCURSO (número de serie, mensajes hechos).
 - **CQ de voz** (B2.8): tres mensajes de hasta 90 s grabados en la radio o en el PC; pausa de 1 a 15 s y nivel de 10 a 200 %.
 - **NAVTEX / SITOR-B**, decodificador **CW mejorado (CW2)**, **PSK con AFC** y vista de texto.
@@ -139,7 +144,7 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 - **40 memorias con nombre** y escaneo con umbral (B2.8).
 - Reloj UTC por software: asistente SYNC, corrección por DT de FT8, marcador de minuto de RWM/WWV, hora por CAT.
 - Log de QSO en EEPROM (~3.800 registros), exportación ADIF, copia y restauración de configuración en pendrive USB, volcado por CAT.
-- Analizador de ROE, escáner de propagación FT8, salida/puesta de sol, alarma de batería.
+- Analizador de ROE, con cuánto alargar o acortar el hilo (B2.9), escáner de propagación FT8, salida/puesta de sol, alarma de batería.
 - **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0), con limitación en lazo cerrado a 1 W (0,5–2 W). **Requiere adaptador con MOSFET en la línea TUNE** ([`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md)): conectado directamente, el T1 se bloquea (su entrada TUNE está referida a su pila de 9 V). F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú propio **«Elecraft T1»**: modo del jack, potencia, TUNE por transistor (B2.7.7), seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1`. Protocolo según manual rev B (B2.7.3): TUNE de 600 ms y petición de banda de 50 ms contestada desde la interrupción. Prueba: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md), diagnóstico: [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md).
 - Instrumentación en *System Info*: heap, pila máxima, márgenes, carga de CPU, bucle principal.
 - **Modo debug por USB** (B2.7→B2.7.6): ~70 comandos de consulta, control, captura, autodiagnóstico, TX de pruebas y emergencia; caja negra que sobrevive al reinicio (**también a reinicios por watchdog**); reinicio automático tras fallo grave con protección contra bucles (modo seguro a partir del 3.º, parada en el 5.º); marca 0x55 del bootloader en cada reinicio provocado; programa PC `tools/fenix_dbg.py`. Se entra escribiendo `hello` en el puerto COM del CAT. Probado en radio (auditoría 2.7.2: sin cuelgues ni fugas). Uso y diseño: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
@@ -147,7 +152,21 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 </details>
 
-## 🆕 Lo nuevo de la 2.8
+## 🆕 Lo nuevo de la 2.9
+
+- **FT8 que lee más.** La nueva lectura **Fina** saca 758 mensajes donde la Normal saca 584, con las mismas grabaciones en el PC. Viene **apagada**: no sabemos aún si a la radio le da tiempo. Se enciende en el menú rápido de FT8, página 2, y ahí mismo ves lo que tarda.
+- **Ayudas de FT8.** Colores para países nuevos, estaciones que vigilas y ya trabajadas; CQ dirigido, búsqueda de frecuencia libre y modo Hound. Contestar solo a un CQ también se puede, pero hay que encenderlo cada vez.
+- **Tres aplicaciones para escuchar**, en la segunda página de APPS: **WSPR RX**, **balizas NCDXF** y **DSC** de barcos.
+- **SSTV con 7 modos más.** Al acabar la imagen **se transmite tu indicativo**, si lo tienes puesto.
+- **TEXTOS** para CW, RTTY y PSK: seis hechos y tres tuyos, con los indicativos y el locator ya rellenos.
+- **El analizador de ROE** calcula cuánto alargar o acortar el hilo. Es una aproximación: corta siempre de menos.
+- **Más seguro:** FT8, FT4 y FT2 dejan de transmitir tras 20 transmisiones seguidas sin que toques nada.
+
+**Lo que más nos ayuda saber:** cuántos segundos tarda la lectura Fina con la banda llena, y si sale «CORTA». [Cuéntanoslo](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+
+[Manual, apartados 8.1, 9, 12, 29 y 30](docs/MANUAL-USUARIO.pdf) · [Historial de cambios](CHANGELOG.md)
+
+### De la 2.8
 
 - **CQ de voz grabado en la radio.** APPS → CONCURSO → Mensajes de voz: tres mensajes de hasta 90 segundos, con medidor y escucha. Pulsación corta, una vez; **mantener, se repite** hasta que toques algo.
 - **Teclado USB, también en un hub con el pendrive.** El texto sale solo al pulsar Enter, y **Esc para la transmisión**. Ojo: F1–F5 son las teclas de la radio, y F4 es TUNE. Mejor un hub con alimentación propia.
@@ -203,6 +222,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 - **2.7.11**: revisión general — tamaño de `bool` distinto entre el núcleo y 11 ficheros, turnos de FT4/FT2, VIS estándar en SSTV, baliza CW/QRSS, salto de bandas WSPR (F1 largo) y comprobación de hora, sin cambio de banda en TX, frecuencias FT2/SSTV/NAVTEX, y FT8 sigue activo tras su menú rápido.
 - **2.7.12**: indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza.
 - **2.8**: CQ de voz grabado en la radio, teclado USB y hub, JTTY, concurso, 40 memorias con escaneo e informe de señal de FT8 corregido.
+- **2.9**: lectura fina y ayudas de FT8, WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS y largo del hilo en el analizador.
 
 </details>
 
@@ -210,14 +230,14 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 
 Hecho para la **mcHF v0.6** (STM32F407). En otras versiones de la radio no está probado.
 
-1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.8/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
+1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.9/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
 2. Con la radio **apagada**, pon el pendrive en el USB Host.
 3. Mantén **BAND−** y pulsa **POWER**. El bootloader graba el firmware.
 4. El primer arranque se queda 10 segundos en «Firmware change detected». Es normal; un toque lo salta.
 
 **¿Quieres volver atrás?** El bootloader guarda tu firmware anterior en el pendrive como `fw-mchf.old`. En la release también hay un `.dfu`, por si prefieres grabarlo por DFU.
 
-<sub>MD5 de <code>fw-mchf.bin</code>: <code>aff45a2dd2160146ff6b1a92680c9f61</code></sub>
+<sub>MD5 de <code>fw-mchf.bin</code>: <code>de46433114036edc0ddc9f17dc2f1e63</code></sub>
 
 ## ⌨️ Teclas en un minuto
 
@@ -269,9 +289,9 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 **FÉNIX is custom firmware for the M0NKA mcHF v0.6: FT8, SSTV, WSPR and an Icom-style screen, with no computer and no hardware changes.** It builds on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR) and keeps its menu, configuration and calibration.
 
 > [!WARNING]
-> **This is a beta.** 2.8 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+> **This is a beta.** 2.9 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
-**[⬇️ Download Beta 2.8](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.8)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
+**[⬇️ Download Beta 2.9](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
 
 <table>
 <tr>
@@ -285,8 +305,10 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 | | |
 | :--- | :--- |
 | 🎛️ **New interface** | Icom style, touch, three themes, per-mode quick menu and app launcher. |
-| 💬 **FT8 · FT4 · FT2** | Receive and transmit on the radio itself, with manual, semi-automatic or automatic sequencing. |
-| 🖼️ **SSTV and WEFAX** | Receives pictures and saves them to a USB stick. SSTV also transmits yours, in 6 modes. |
+| 💬 **FT8 · FT4 · FT2** | Receive and transmit on the radio itself, with manual, semi-automatic or automatic sequencing. Fine decoding and new-country alerts *(2.9)*. |
+| 👂 **WSPR RX, beacons and DSC** *(2.9)* | Who you hear on WSPR, which NCDXF beacons get through, and ship calls. |
+| ✍️ **Prepared texts** *(2.9)* | CW, RTTY and PSK messages with both callsigns filled in. |
+| 🖼️ **SSTV and WEFAX** | Receives pictures and saves them to a USB stick. SSTV also transmits yours, in 13 modes. |
 | 📡 **WSPR and beacons** | WSPR-2 with 9-band hopping, plus CW, QRSS and FSKCW beacons. |
 | 📝 **NAVTEX, CW and PSK** | Decoded text on screen, with an improved CW decoder. |
 | 🕐 **UTC clock and log** | Synced by hand, FT8, time stations or CAT. About 3,800 QSOs on board, ADIF export. |
@@ -300,12 +322,14 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 **Install**
 
-1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.8/fw-mchf.bin)** to the root of a FAT32 USB stick.
+1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.9/fw-mchf.bin)** to the root of a FAT32 USB stick.
 2. With the radio **off**, plug the stick into the USB Host port.
 3. Hold **BAND−** and press **POWER**.
 4. The first boot waits 10 seconds on "Firmware change detected". That is normal; tap to skip.
 
 **USB keyboard:** text goes out only when you press Enter, and **Esc stops transmitting**. F1–F5 act as the radio's own keys, and F4 is TUNE. A powered hub is safer.
+
+**New in 2.9:** FT8 *fine decoding* reads 758 messages where normal reads 584 on the same PC test recordings. It is **off by default** because its speed on the radio is still unknown: turn it on from the FT8 quick menu, page 2, which also shows the time it takes. SSTV now **transmits your callsign** after each picture, if set. FT8, FT4 and FT2 stop after 20 unattended transmissions.
 
 **Set your callsign:** hold **F1** → **EA2OY Settings** → **Indicativo**. FT8/FT4/FT2, WSPR and the beacon will not transmit without it. If you are updating, check it: a saved **EA2OY** is kept, so change it unless that is you.
 
@@ -320,7 +344,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - New graphics layer: antialiased DejaVu fonts, Dark, High-contrast and Red-Night themes.
 - Icom-style main screen: status bar with pills, large VFO, S/Po/SWR/ALC meter, spectrum, waterfall and F-keys.
 - IARU R1 band plan over the spectrum and out-of-band TX warning.
-- Full technical menu redrawn + contextual 2×4 quick menu + APPS launcher (3×4 since 2.8).
+- Full technical menu redrawn + contextual 2×4 quick menu + APPS launcher (3×4 since 2.8, two pages since 2.9).
 - Encoder bar faithful to M1–M3 (AF/STG/CMP, RF/NB/NR/NOT/PEAK/BAS/TRE/SHF, RIT/WPM/PSK/MIC/LIN).
 - Always-visible power, Icom-style OSD pop-up warnings, toasts, RX filter message, temperature/TCXO, touch band selector.
 - Tuning-step underline, lock indicator and band in the header.
@@ -346,9 +370,12 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 
 **Digital modes and decoders**
 - **FT8/FT4** RX/TX full screen: manual, semi-automatic and automatic sequencer, DXCC prefixes (cty.dat), distance and bearing.
+- **FT8 aids** (B2.9): optional fine decoding, new countries, up to 16 watched stations, new-CQ filter, directed CQ, free TX frequency, CQ answering (off by default) and Hound. At most 20 unattended transmissions.
+- **WSPR receive**, **NCDXF beacons** (18 beacons, 5 bands) and marine **DSC** (B2.9): receive only.
+- **TEXTOS** (B2.9): six ready-made and three own texts up to 60 characters for CW, RTTY and PSK; `@`, `!`, `&` and `#` become your callsign, theirs, your locator and the number.
 - **FT2** RX+TX (B2.7.8): FT4 at double symbol rate (3.75 s slot); the protocol pill cycles FT8 → FT4 → FT2.
-- **SSTV** RX (VIS + 8 Robot/Martin/Scottie/PD modes) and **WEFAX** RX, saving BMP to USB stick.
-- **SSTV TX** (B2.7.8): APPS tile 1 long press → own screen with USB stick explorer (320 px-wide BMPs validated), 6 modes (Martin M1/M2, Scottie S1/S2, PD 90/120) and **explicit** send (F3 SEND; becomes PARAR during TX): the radio is never keyed automatically.
+- **SSTV** RX (VIS + 15 Robot/Martin/Scottie/PD/SC2-180 modes) and **WEFAX** RX, saving BMP to USB stick.
+- **SSTV TX** (B2.7.8): APPS tile 1 long press → own screen with USB stick explorer (320 px-wide BMPs validated), 13 modes (7 of them new in B2.9, which also sends your callsign after the picture) and **explicit** send (F3 SEND; becomes PARAR during TX): the radio is never keyed automatically.
 - **JTTY** (B2.8): full-passband receive and transmit, with contest serials and ready-made messages.
 - **Voice keyer** (B2.8): three messages up to 90 s recorded on the radio or a PC; 1–15 s pause, 10–200 % level.
 - **NAVTEX / SITOR-B**, improved **CW decoder (CW2)**, **PSK with AFC** and text view.
@@ -360,7 +387,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **40 named memories** with threshold scan (B2.8).
 - Software UTC clock: SYNC assistant, FT8 DT correction, RWM/WWV minute mark, CAT time.
 - QSO log in EEPROM (~3,800 records), ADIF export, configuration backup/restore to USB stick, CAT dump.
-- SWR analyser, FT8 propagation scanner, sunrise/sunset, battery alarm.
+- SWR analyser, with how much to lengthen or shorten the wire (B2.9), FT8 propagation scanner, sunrise/sunset, battery alarm.
 - **Elecraft T1** via the KEY jack (tip = DATA = PE1, ring = TUNE = PE0), closed-loop limited to 1 W (0.5–2 W). **Requires a MOSFET adapter on the TUNE line** ([`docs/ADAPTADOR-T1.md`](docs/ADAPTADOR-T1.md)): connected directly, the T1 locks up (its TUNE input is referenced to its internal 9 V battery). F4 = TUNE (carrier after the pulse, until ROE stable for 2 s or 10 s). Own **«Elecraft T1»** menu: jack mode, power, TUNE by transistor (B2.7.7), follow band (No/Touch/Pressed), send band, bypass, responses, DATA/TUNE line, last pulse, DATA and TUNE resistors. Debug command `t1`. Protocol per manual rev B (B2.7.3): 600 ms TUNE and 50 ms band request answered from the interrupt. Test: [`docs/PRUEBA-T1.md`](docs/PRUEBA-T1.md), diagnostics: [`docs/AUDITORIA-T1.md`](docs/AUDITORIA-T1.md). *(Spanish)*
 - Instrumentation in *System Info*: heap, max stack, margins, CPU load, main loop.
 - **USB debug mode** (B2.7→B2.7.6): ~70 commands for query, control, capture, self-diagnosis, test TX and emergency; black box surviving reboots (**including watchdog restarts**); automatic restart after a serious fault with loop protection (safe mode from the 3rd, stop at the 5th); 0x55 bootloader mark on every firmware-initiated restart; PC program `tools/fenix_dbg.py`. Enter by typing `hello` on the CAT COM port. Radio-tested (2.7.2 audit: no hangs, no leaks). Usage and design: [`docs/FENIX-DEBUG.md`](docs/FENIX-DEBUG.md).
@@ -394,6 +421,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **2.7.11**: general review — `bool` size mismatch between the core and 11 files, FT4/FT2 slot parity, standard SSTV VIS, CW/QRSS beacon, WSPR band hopping (F1 long) and time check, no band change during TX, FT2/SSTV/NAVTEX frequencies, FT8 kept behind its quick menu.
 - **2.7.12**: callsign and locator are empty by default; no FT8/FT4/FT2, WSPR or beacon TX until the callsign is set.
 - **2.8**: voice keyer recorded on the radio, USB keyboard and hub, JTTY, contest messages, 40 named memories with scan, corrected FT8 signal reports.
+- **2.9**: FT8 fine decoding and aids, WSPR receive, NCDXF beacons, DSC, 7 more SSTV modes with callsign, prepared texts and wire length in the SWR analyser.
 
 </details>
 

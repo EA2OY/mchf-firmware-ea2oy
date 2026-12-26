@@ -11,6 +11,24 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
+## [Beta 2.9] — 2026-12-26 · commit `3ec0dc0a`
+
+Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
+
+### Añadido / Added
+- **Lectura FT8 fina** (de fábrica apagada): 758 de 1289 mensajes del corpus frente a 584 / optional **fine FT8 decoding** (off by default): 758 of 1289 corpus messages instead of 584.
+- La lectura Normal pasa de 590 (2.8) a 584: acaba antes para contestar en su turno / normal decoding goes from 590 (2.8) to 584, because it ends earlier so answers go out in their slot.
+- **FT8**: países nuevos, estaciones vigiladas, filtro de CQ nuevos, CQ dirigido, frecuencia de TX libre, responder a un CQ (apagado de fábrica) y Hound / new countries, watch list, new-CQ filter, directed CQ, free TX frequency, CQ answering (off by default) and Hound mode.
+- **WSPR RX**, **balizas NCDXF** y **DSC** / **WSPR receive**, **NCDXF beacons** and **DSC**.
+- **SSTV**: PD50, PD160, PD180, PD240, PD290, Scottie DX y SC2-180, e indicativo tras la imagen (FSKID) / seven more modes and the callsign after the picture (FSKID).
+- **TEXTOS**: textos preparados en CW, RTTY y PSK / prepared texts for CW, RTTY and PSK.
+- **Analizador de ROE**: cuánto alargar o acortar el hilo / **SWR analyzer**: how much to lengthen or shorten the wire.
+
+### Corregido / Fixed
+- FT8: límite de 20 transmisiones desatendidas, RR73 repetido si hace falta y respuesta en su turno / 20 unattended transmissions at most, RR73 repeated when needed, answers in the right slot.
+- SSTV: una imagen gris reiniciaba la recepción, y el modo forzado borraba la imagen acabada / a grey picture restarted reception, and forced mode erased the finished picture.
+- WEFAX: fase con pulso blanco. NAVTEX: engancha con cualquier fase de bit / WEFAX white phasing pulse; NAVTEX locks on any bit phase.
+
 ## [Beta 2.8] — 2026-12-25 · commit `bc7ecfa5`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.

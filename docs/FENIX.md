@@ -34,6 +34,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.11 | `987b7a14` | Compilada (revisión general: `bool` de 4/1 bytes, turnos FT4/FT2, VIS de SSTV, baliza, WSPR, frecuencias y más; `AUDIT-FENIX-2.7.11.md`) |
 | Beta 2.7.12 | `08c83bff` | Compilada (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
 | Beta 2.8 | `bc7ecfa5` | Compilada (JTTY, concurso, CQ de voz grabado en la radio y con repetición, teclado USB y hub, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
+| Beta 2.9 | `3ec0dc0a` | Publicada el 2026-12-26 (mejoras traídas de LINCE 7300: lectura FT8 fina, países nuevos, vigilar, CQ dirigido, frecuencia libre, Hound; WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS, largo del hilo). MD5 `de46433114036edc0ddc9f17dc2f1e63` |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -99,6 +100,13 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | NAVTEX / SITOR-B, decodificador CW mejorado (CW2), PSK con AFC, vista de texto | B1 (P9) | `drivers/digimodes/navtex/`, `cw2/`, `common/` | Probado PC |
 | Baliza WSPR-2 con salto de bandas, baliza CW/QRSS | B1 (P10) | `drivers/digimodes/wspr/` | Probado PC |
 | Al entrar en un modo digital: USB + filtro ancho + NR y notch apagados, Banda± salta a las frecuencias estándar; al salir se restaura | B1 (P12) | `ui_v2_app.c` | Probado radio (sin antena) |
+| **Lectura FT8 fina** (menú «Lectura FT8», de fábrica Normal): búsqueda 2×1 y ayuda con el indicativo propio y el contacto en curso | B2.9 | `ftx.c`, `ft8lib/` | Probado PC: corpus 758 de 1289 en Fina y 584 en Normal (590 en la 2.8: ahora acaba antes para contestar en su turno); 0 falsos en 200 turnos de ruido. **Tiempo en la radio sin medir** |
+| **FT8: ayudas al operador**: país nuevo o nuevo en la banda, estaciones vigiladas, filtro de CQ nuevos, CQ dirigido, frecuencia de TX libre, responder a un CQ, Hound | B2.9 | `ftx_ops.c`, `ftx_qso.c`, `screen_ftx.c`, `ui_v2_app.c` | Probado PC |
+| **WSPR RX** en 9 bandas, con salto | B2.9 | `drivers/ui/v2/listen_apps.c`, `digimodes/wspr/wspr_rx*` | Probado PC: 8 de 8 a −26 dB, 6 de 8 a −28 dB, 0 falsos |
+| **Balizas NCDXF** (18 balizas en 5 bandas, dB, distancia y rumbo) | B2.9 | `listen_apps.c` | Probado PC: 18 de 18 a −12 dB, 9 de 18 a −15 dB |
+| **DSC** marítimo (6 canales), con el texto de la llamada | B2.9 | `digimodes/dsc/`, `common/digitext_view.c` | Probado PC: 10 de 10 a −3 dB, 7 de 10 a −6 dB, 0 falsas en 200 s |
+| **SSTV**: PD50, PD160, PD180, PD240, PD290, Scottie DX y SC2-180 (RX y TX, además Martin, Scottie, PD90 y PD120), e **indicativo tras la imagen** (FSKID) en los dos sentidos | B2.9 | `sstv_modes.c`, `fskid.c` | Probado PC: FSKID 40 de 40 hasta −6 dB |
+| WEFAX: fase con pulso blanco; NAVTEX: vigila todas las fases de bit | B2.9 | `wefax.c`, `navtex/` | Probado PC |
 
 ### 1.4 Hora, log y herramientas
 | Función | Desde | Código | Comprobado |
@@ -110,6 +118,8 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | **Grabar los CQ de voz en la radio**, en RX y sin PTT: medidor, ganancia de micro, escuchar y borrar | B2.8 | `drivers/contest/voice_rec.c`, `screen_voice.c`, `Codec_MicInRx` | Probado PC; el nivel real del micro, no |
 | **Teclado USB, pendrive o hub con los dos**: teclas de la radio, frecuencia, editores, JTTY y texto en CW/RTTY/PSK con Enter; distribución española o US | B2.8 | `drivers/usb/host/fenix/`, `ui_v2_kbd.c` | Probado PC (bus simulado, `tests/p14`) |
 | **40 memorias con nombre y escaneo** con umbral en dBm | B2.8 | `drivers/memories/` | Probado PC |
+| **TEXTOS**: 6 textos hechos y 3 propios (las macros del keyer) para CW, RTTY y PSK, con `@` `!` `&` `#` | B2.9 | `contest/msgs.c`, `screen_texts.c` | Probado PC |
+| **Largo del hilo** en el analizador: cuánto alargar o acortar para la frecuencia del cursor | B2.9 | `tools_screens.c` | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
 | **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0) **con adaptador de MOSFET en TUNE** (`ADAPTADOR-T1.md`), limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú **Elecraft T1**: modo del jack, potencia, TUNE por transistor, seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1` | B1 (P10), B2.7.3 → B2.7.7 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, `ui_menu*.c` | Conexión directa probada en radio: **el T1 se bloquea**. Adaptador sin probar |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
@@ -166,12 +176,19 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D43 | Sustituye en parte a D40. Los mensajes de voz **se graban en la radio** y **mantener la tecla los repite** | Pedido por el usuario y comparado con Icom: se tomó mantener = repetir, la pausa, el límite de 10 min y el medidor sin PTT; se añadió el PTT bloqueado al grabar y conservar el mensaje viejo hasta tener el nuevo. Repetir exige una pulsación larga, y lo para cualquier acción del operador o cualquier error | Auto Monitor en TX (el único códec lleva I/Q en TX: se escucha en RX); 8 memorias |
 | D44 | Hub y teclado llevan un controlador propio (`usb_hub.c`, con sus canales de control); la librería de ST sigue atendiendo el pendrive, con su dirección prestada por el hub | La librería maneja un solo aparato. Así FatFs y la clase MSC no cambian, y no se usa memoria dinámica | Reescribir la librería; varias instancias de `USBH_HandleTypeDef` (comparten el puerto) |
 | D45 | Con teclado, escribir **no transmite**: el texto sale con Enter. F1–F5 equivalen a las teclas de la radio. Esc para la TX, salvo en las pantallas que transmiten por su cuenta, que reciben su tecla SALIR | Antes, F1 del teclado ponía la radio en TX. Cada pantalla sabe cerrar su transmisión en orden | Enviar letra a letra |
+| D46 | La lectura fina 2×1 usa una cascada de **4 bits** en los mismos 72 kB, y viene **apagada** | A 8 bits necesitaba 72,8 kB seguidos y no los hay. Apagada porque el tiempo en el F407 no está medido: el menú rápido lo enseña y dice «CORTA» si no acaba | Sacar memoria de otras funciones (`FT8-PLUS-DISENO.md`) |
+| D47 | FT8 desatendido: 20 transmisiones como mucho. Responder a un CQ solo si se enciende, solo en AUTO; cualquier parada lo apaga y no se guarda | Igual que LINCE: nada transmite sin que el operador lo haya pedido | Dejarlo guardado |
+| D48 | WSPR RX, balizas y DSC usan un modo digital nuevo **solo de recepción** (`DigitalMode_LISTEN` = 12): el PTT da silencio | Una sola toma de audio para los tres y sin RAM estática nueva | Un modo por aplicación |
+| D49 | El historial de SSTV (32 kB) va al bloque de 40 kB | Las líneas de hasta 1,05 s no caben con el resto en el overlay | Dejar fuera los modos largos |
+| D50 | Los textos propios son las tres macros del keyer, sin EEPROM nueva. Un texto con un dato que falta **no se envía** | No sale nada a medias al aire | Zona nueva en la EEPROM |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
 ## 3. Limitaciones conocidas y pendientes
 
+- **Sin probar en la radio, 2.9:** toda. Lo primero, en RX: FT8 fina con la banda llena, mirando el tiempo en el menú rápido («CORTA» = no le da tiempo). Montículo libre ≈ 8 kB.
+- **Límites de la 2.9:** el aviso de país nuevo depende del log de la radio. El largo del hilo es una aproximación para dipolo de media onda o vertical de cuarto de onda. Hound no sigue solo la frecuencia de la DXpedición: hay que poner su dial.
 - **Sin probar en la radio:** toda la 2.8 (en JTTY, mirar con el comando de debug `jtty` que `dropped` no crezca), la 2.7.12 (indicativo vacío y editor), toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
   - carga de CPU y margen heap/pila;
   - lectura de dBm sin antena (a 96 kHz sale de bins de 375 Hz);
@@ -197,14 +214,15 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–443) | Incluye las EA2OY 432–443: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor, distribución del teclado USB |
-| 0x1000–0x1257 | Macros del keyer (UHSDR) |
+| Variables de configuración UHSDR (0–447) | Incluye las EA2OY 432–447: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor, distribución del teclado USB, lectura FT8, CQ dirigido, frecuencia libre, turno del CQ |
+| 0x1000–0x1257 | Macros del keyer (UHSDR); también los textos 1 a 3 de TEXTOS |
 | 0x1280–0x177F | 40 memorias con nombre de 32 B (`M`, CRC) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |
 | 0x1880–0x1899 | Indicativo y locator (`EOY1`) |
 | 0x18C0–0x18DF | Concurso: número, texto y opciones (`EOC1`, CRC) |
 | 0x18F0 | Marcador de arranque seguro de 96 kHz |
 | 0x1900–0x1B1F | Perfil del fondo del espectro (`DCP1`) |
+| 0x1B20–0x1BE5 | Estaciones vigiladas en FT8 (`EOW1`, CRC) |
 | 0x1BF0–0x1BF7 | Prueba de escritura de `selftest` (se restaura el contenido) |
 | 0x1C00–0x1FFF | Historial de la caja negra: 8 fallos o cuelgues de 128 B |
 | 0x2000–0x1FFFF | Log de QSO (anillo) |

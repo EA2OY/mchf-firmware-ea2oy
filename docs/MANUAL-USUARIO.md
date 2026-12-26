@@ -6,7 +6,8 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.8** (rama `ea2oy`): JTTY (§25), concurso y mensajes de voz grabados en la radio (§26),
+**Estado del firmware:** **Beta 2.9** (rama `ea2oy`): FT8 con lectura fina y ayudas (§8.1), siete modos más de
+SSTV (§9), WSPR RX, balizas y DSC (§29), TEXTOS (§30) y largo del hilo (§12). De la **Beta 2.8**: JTTY (§25), concurso y mensajes de voz grabados en la radio (§26),
 memorias con escaneo (§27) y teclado USB con hub (§28). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
 
@@ -218,9 +219,9 @@ escriben su texto en la franja bajo la cascada.
 
 ---
 
-## 7. Lanzador APPS (3×4)
+## 7. Lanzador APPS (dos páginas)
 
-Se abre con **F5 largo** o la píldora **APPS**. Navegación: **ANT./SIG.** (anterior/siguiente
+Se abre con **F5 largo** o la píldora **APPS**. Toca **PAG. 1/2 >** arriba a la derecha para ver la segunda página. Navegación: **ANT./SIG.** (anterior/siguiente
 tile), **ABRIR** (F1), **MENU** (F4), **SALIR** (F5). Tile 1 con **pulsación larga** abre
 directamente **SSTV TX**.
 
@@ -238,6 +239,10 @@ directamente **SSTV TX**.
 | 9 | **JTTY** | Teletipo digital para concursos, RX y TX (§25) |
 | 10 | **CONCURSO** | Número de serie, mensajes hechos y CQ de voz (§26) |
 | 11 | **MEMORIAS** | 40 memorias con nombre y escaneo (§27) |
+| 12 | **WSPR RX** | Recibe WSPR (§29.1) |
+| 13 | **BALIZAS** | Balizas NCDXF: qué bandas están abiertas y hacia dónde (§29.2) |
+| 14 | **DSC** | Llamadas digitales de barcos en onda corta (§29.3) |
+| 15 | **TEXTOS** | Textos preparados para CW, RTTY y PSK (§30) |
 
 ---
 
@@ -259,7 +264,7 @@ Si la TX se corta a medias, aparece «TX INTERRUMPIDA».
 | F1 | **CQ** (iniciar/abortar); **larga** = menú FT / SYNC |
 | F2 | **RESPON.** (envía el siguiente de la cola; o responde al decodificado seleccionado) |
 | F3 | **AUTO**: cicla MANUAL → SEMI → AUTO (el secuenciador responde solo) |
-| F4 | **SOLO CQ** (filtra la lista a stations que llamando CQ) |
+| F4 | Filtro de la lista: **todo → solo CQ → CQ NUEVOS** (los que aún no has trabajado) |
 | F5 | **SALIR** (aborta y restaura el estado anterior) |
 
 **Frecuencias estándar (BAND± salta entre ellas):**
@@ -276,10 +281,33 @@ Durante la transmisión, BAND± no hace nada.
 timesync (§20).
 
 **Expectativa honesta de decodificación:** en el corpus de referencia WSJT-X el firmware
-(FT8 1×1 por límite de RAM) decodifica **590/1289 (45,8 %)**; el ft8_lib original en 2×2
+decodifica **584/1289 (45 %)** en lectura Normal y **758/1289 (59 %)** en Fina; el ft8_lib original en 2×2
 alcanza 933/1289 (72,4 %). En señales débiles recibirás **menos** decodificaciones que con
 WSJT-X; no es un fallo (`RESULTADOS-FT8-OSR.md`, `FENIX.md` §3). El modo debug permite ver
 los últimos decodificados (`ftx list`).
+
+### 8.1 Ayudas de la 2.9
+
+**Colores de la lista:** fila entera en color de aviso = estación vigilada; país en vídeo inverso = país nunca
+trabajado; país en color = nuevo en esta banda; fila apagada = ya trabajada. Salen del log de la radio.
+
+**Menú rápido (F1 largo), dos páginas:**
+
+| Opción | Qué hace |
+|---|---|
+| Directed CQ | A quién llamas: TODOS, DX, EU, NA, SA, AF, AS, OC, POTA, SOTA, WWFF, IOTA, QRP o TEST |
+| TX Slot | Turno PAR o IMPAR para tu CQ |
+| Free Frequency | **AUTO** busca un hueco libre al empezar cada contacto. **FIJA** la dejas tú (de fábrica) |
+| Answer CQs | En modo AUTO, la radio contesta sola a un CQ. **Transmite sin que pulses nada**: se enciende cada vez, para a las 20 transmisiones y cualquier parada lo apaga |
+| Watch Station | CAMB. añade o quita la estación elegida; − o + abre el editor para escribir un indicativo o un prefijo (EA8, 3Y). Hasta 16 |
+| Hound Mode (página 2) | Para llamar a una DXpedición que trabaja como Fox. Pon tú su frecuencia de dial |
+| FT8 Decoding (página 2) | **NORMAL** o **FINA**, y lo que tardó la última lectura |
+
+**Lectura Fina:** lee estaciones más débiles, pero da más trabajo al procesador. Pruébala primero **en recepción** y con la
+banda llena: si en el menú rápido aparece **CORTA** a menudo, no le da tiempo; vuelve a Normal. También está en EA2OY
+Settings → «Lectura FT8». El cambio se aplica al abrir FT8.
+
+En cualquier modo, tras **20 transmisiones seguidas sin que toques nada**, la radio deja de transmitir.
 
 ---
 
@@ -287,7 +315,8 @@ los últimos decodificados (`ftx list`).
 
 ### 9.1 RX (SSTV y WEFAX)
 
-**Entrar:** APPS tile 1. Detecta **VIS automáticamente** (Robot/Martin/Scottie/PD, 8 modos).
+**Entrar:** APPS tile 1. Detecta **VIS automáticamente**: Robot, Martin, Scottie (también DX), PD 50 a 290 y SC2-180,
+15 modos. Si la otra estación manda su indicativo tras la imagen, sale en la barra como «DE …».
 
 | Tecla | Acción |
 |---|---|
@@ -306,7 +335,7 @@ el envío es explícito.
 | Tecla | Acción |
 |---|---|
 | F1 | **ARCH.** — explorador del pendrive USB (directorios + BMP de **320 px de ancho, 24 bits, sin comprimir**; se valida la cabecera) |
-| F2 | **MODO** — cicla los 6 modos TX: Martin M1/M2, Scottie S1/S2, PD 90/120 (Robot 36/72 aún no) |
+| F2 | **MODO** — cicla los 13 modos TX: todos menos Robot 36/72 |
 | F3 | **ENVIAR** (explícito; durante la TX pasa a «PARAR») |
 | F5 | SALIR (restaura el estado previo) |
 
@@ -315,6 +344,8 @@ Detalles: la imagen se **streaming** fila a fila desde el pendrive (una imagen c
 una estación receptora en auto-VIS elige el modo sola. El Send está gated por
 `UiV2Radio_IsTxAllowed()` + plan de bandas (**warn-only**: segmento restringido avisa pero
 permite). Pendiente de confirmar en radio: tasa en tiempo real y RAM (~6,5 kB .bss).
+
+**Tu indicativo** se envía solo al acabar la imagen (FSKID, como MMSSTV), si lo tienes puesto.
 
 **Requisitos:** pendrive USB con el BMP (320 px de ancho, 24 bits) y antena puesta.
 
@@ -355,6 +386,10 @@ Si estás en CW, la vista inicia en modo CW; en PSK, en PSK31. F5 = SALIR.
 ## 12. Herramientas (APPS 4–8)
 
 - **ANALIZ. ROE**: barrido de ROE con 1 W de driv + control del T1 (§15).
+  Al acabar el barrido, mueve el cursor a la frecuencia donde quieres el mínimo: abajo dice cuántos centímetros **alargar o
+  acortar cada brazo** del dipolo (o una vertical de cuarto de onda). Es aproximado: corta menos de lo que dice y mide otra
+  vez. «MAS DE» indica que el mínimo está fuera de lo barrido: abre el SPAN si no estás en la banda entera, o corrige y mide otra vez. Al cambiar el SPAN
+  se borra la curva: hay que barrer de nuevo. **El barrido transmite.**
 - **PROPAG. FT8**: escáner de propagación FT8 en 10 bandas (sintoniza y mide).
 - **SOL / BAT.**: efemérides (orto, ocaso, grayline), alarma de batería y edición del
   locator (Maidenhead) usado por FT8/WSPR/SOL.
@@ -615,8 +650,10 @@ pulsación larga en el reloj/tensión** (o el atajo nativo al salir de menús se
 | Macros CW | M1 largo (modo keyer) → F1–F3 |
 | CQ de voz | M1 largo (modo keyer) en fonía → F1–F3 = VOZ 1–3; mantener = repetir |
 | Grabar un CQ de voz | APPS → CONCURSO → Mensajes de voz (§26) |
+| Texto preparado en CW/RTTY/PSK | APPS → TEXTOS (§30) |
 | Teclado USB | Esc para la TX; tabla completa en §28 |
 | JTTY / CONCURSO / MEMORIAS | F5 largo (APPS), última fila |
+| WSPR RX / BALIZAS / DSC / TEXTOS | F5 largo (APPS), segunda página |
 | NB on/off | M2 largo |
 | Fuente de audio TX | M3 largo |
 | Espectro: sintonizar / zoom | Toque / toque largo |
@@ -753,3 +790,52 @@ Necesita tu indicativo guardado y, en CW, que el manipulador no esté en modo re
 
 **JTTY:** escribe el mensaje y Enter. **Indicativo, locator, memorias y texto de concurso:** se escriben directamente;
 Enter guarda y Esc sale. Dejar una tecla apretada nunca repite una transmisión.
+
+---
+
+## 29. Escuchar: WSPR RX, BALIZAS y DSC
+
+Las tres **solo reciben**. WSPR RX y BALIZAS necesitan la hora puesta y, si falta, abren antes el asistente.
+
+### 29.1 WSPR RX
+
+Escucha turnos de 2 minutos y luego lee: las estaciones aparecen unos segundos después de acabar el turno, con hora, dB,
+indicativo, locator, potencia y distancia. **BANDA+** cambia entre 160 y 10 m, **SALTO** cambia de banda en cada turno,
+**BORRAR** vacía la lista y **TX** abre la pantalla de transmitir WSPR (§11).
+
+### 29.2 BALIZAS
+
+18 balizas repartidas por el mundo transmiten por turnos en 14100, 18110, 21150, 24930 y 28200 kHz. La tabla enseña los dB con
+que llega cada una en cada banda, y la distancia y el rumbo de la que toca ahora. **5 BANDAS** las recorre todas en unos
+15 minutos; **BANDA+** se queda en una.
+
+### 29.3 DSC
+
+Llamadas digitales entre barcos y costeras: quién llama, a quién y para qué, también las de socorro. BAND± cambia de
+canal: 2187,5, 4207,5, 6312, 8414,5, 12577 y 16804,5 kHz. El dial marca 1700 Hz menos.
+
+---
+
+## 30. TEXTOS (APPS → TEXTOS)
+
+Textos preparados para CW, RTTY y PSK. Pon antes el modo y la frecuencia.
+
+| Tecla | Qué hace |
+|---|---|
+| F1 ENVIAR | **Transmite** el texto elegido. En antena, lo para |
+| F2 SU INDIC. | Indicativo de la otra estación |
+| F3 ESCRIBIR | Escribe TEXTO 1, 2 o 3 (los otros seis no se cambian) |
+| F4 NUM +1 | Siguiente número de concurso |
+| F5 | Sale. En antena, para |
+
+ENC2, ENC3 o un toque eligen el texto; tocar nunca transmite. Al escribir, estos signos se cambian por su dato:
+
+| Signo | Se envía |
+|---|---|
+| `@` | Tu indicativo |
+| `!` | El de la otra estación |
+| `&` | Tu locator |
+| `#` | El intercambio de CONCURSO; `#+` pasa además al número siguiente |
+
+Si falta un dato, el texto no se envía y la radio dice cuál. TEXTO 1 a 3 son las macros del keyer: también salen con F1–F3
+en la pantalla principal (mantén M1). En CW, el manipulador no puede estar en modo recto.

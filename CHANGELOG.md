@@ -11,7 +11,7 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
-## [Beta 2.9] — sin publicar / unreleased
+## [Beta 2.9] — 2026-12-26 · commit `3ec0dc0a`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
 
