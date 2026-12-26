@@ -50,7 +50,7 @@ static const DigiTextView_Theme default_theme = {
 };
 
 static const char* const mode_names[DTV_MODE_COUNT] = {
-    "CW", "NAVTEX", "PSK31", "PSK63", "PSK125", "RTTY"
+    "CW", "NAVTEX", "PSK31", "PSK63", "PSK125", "RTTY", "DSC"
 };
 
 static struct {
@@ -359,7 +359,8 @@ static void draw_header(void)
     /* SNR */
     char snr_str[16];
     const int snr_i = (int)(V.snr_db + (V.snr_db >= 0.0f ? 0.5f : -0.5f));
-    snprintf(snr_str, sizeof(snr_str), "SNR %d dB", snr_i);
+    if (V.mode == DTV_MODE_DSC) { snprintf(snr_str, sizeof(snr_str), "CAL. %d%%", snr_i); }   /* how clean the bits are */
+    else                        { snprintf(snr_str, sizeof(snr_str), "SNR %d dB", snr_i); }
     Gfx_Text(138, 5, snr_str, V.font_sm, th->text_dim, th->panel, GFX_ALIGN_LEFT);
 
     /* Lock / Hold pills on the right */

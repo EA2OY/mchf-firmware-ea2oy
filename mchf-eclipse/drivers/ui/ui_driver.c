@@ -1653,6 +1653,9 @@ void UiDriver_DisplayDemodMode()
 		case DigitalMode_NAVTEX:
 			txt = "NAVT";
 			break;
+		case DigitalMode_LISTEN:
+			txt = "RX";
+			break;
 		case DigitalMode_WSPR:
 			txt = "WSPR";
 			break;

@@ -40,6 +40,7 @@ drivers/memories \
 drivers/digimodes/sstv \
 drivers/digimodes/wefax \
 drivers/digimodes/navtex \
+drivers/digimodes/dsc \
 drivers/digimodes/cw2 \
 drivers/digimodes/wspr \
 drivers/log \

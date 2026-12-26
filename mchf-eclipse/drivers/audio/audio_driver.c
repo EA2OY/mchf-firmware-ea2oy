@@ -56,6 +56,7 @@
 #include "sstv.h"
 #include "wefax.h"
 #include "navtex.h"
+#include "listen_apps.h"
 #include "cw2.h"
 #include "psk_afc.h"
 #include "tsig_detect.h"
@@ -2656,6 +2657,9 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
                 break;
             case DigitalMode_NAVTEX:
                 Navtex_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
+                break;
+            case DigitalMode_LISTEN:
+                Listen_IsrRx12k(a_buffer[0], (int)blockSizeDecim);
                 break;
             default:
                 break;

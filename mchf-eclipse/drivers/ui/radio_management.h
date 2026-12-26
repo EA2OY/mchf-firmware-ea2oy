@@ -300,6 +300,7 @@ typedef enum
     DigitalMode_BEACON,
     DigitalMode_FT2,      /* FT2 = FT4 at double rate (same HF bands); appended: keeps EEPROM values stable */
     DigitalMode_JTTY,     /* RTTY-style contest mode of WSJT-X 3.2; appended too */
+    DigitalMode_LISTEN,   /* receive-only applications: WSPR RX, beacons, DSC (listen_apps.c) */
     DigitalMode_Num_Modes
 } digital_modes_t;
 

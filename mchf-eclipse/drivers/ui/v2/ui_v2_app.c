@@ -44,6 +44,7 @@
 #include "navtex.h"
 #include "psk_afc.h"
 #include "wspr.h"
+#include "listen_apps.h"
 #include "beacon.h"
 #include "elecraft_t1.h"
 #include "tools_screens.h"
@@ -64,7 +65,7 @@
 
 /* EEPROM areas (FENIX.md, section 4) must not overlap: callsign 0x1880, contest 0x18C0, 96k mark 0x18F0 */
 _Static_assert(EA2OY_CFG_EEPROM_ADDR + 32u <= CONTEST_EE_ADDR && CONTEST_EE_ADDR + 32u <= 0x18F0u, "EEPROM map");
-_Static_assert((int)UIV2_DIGI_JTTY == (int)DigitalMode_JTTY, "digital mode numbers");
+_Static_assert((int)UIV2_DIGI_JTTY == (int)DigitalMode_JTTY && (int)UIV2_DIGI_LISTEN == (int)DigitalMode_LISTEN, "digital mode numbers");
 
 static bool s_uiv2_active;
 /* Empty from the factory: each operator sets their own, and FT8/WSPR/beacon do not transmit until then. */
@@ -79,7 +80,9 @@ typedef enum {
     PEND_FT4,
     PEND_FT2,
     PEND_WSPR,
-    PEND_PROP
+    PEND_PROP,
+    PEND_WSPR_RX,
+    PEND_IBP
 } PendingApp_t;
 static PendingApp_t s_pending_app;
 static uint32_t     s_pend_freq;           /* dial to come back to: the wizard may tune to RWM / WWV */
@@ -94,7 +97,8 @@ typedef enum {
     STD_MODE_SSTV,
     STD_MODE_WSPR,
     STD_MODE_NAVTEX,
-    STD_MODE_JTTY
+    STD_MODE_JTTY,
+    STD_MODE_DSC
 } StdFreqMode_t;
 
 /* ftx protocol -> standard-frequency mode / digital-mode id (FT8/FT4 unchanged; FT2 added) */
@@ -138,6 +142,11 @@ static const uint32_t k_wspr_freqs[] = {
 };
 /* USB dial: channel (4209.5 kHz) minus the 1700 Hz centre the decoder listens at */
 static const uint32_t k_navtex_freqs[] = { 4207800u };
+/* DSC distress and safety channels: 2187.5, 4207.5, 6312, 8414.5, 12577 and 16804.5 kHz */
+static const uint32_t k_dsc_freqs[] = {
+    2187500u - DSC_CENTRE_HZ, 4207500u - DSC_CENTRE_HZ, 6312000u - DSC_CENTRE_HZ,
+    8414500u - DSC_CENTRE_HZ, 12577000u - DSC_CENTRE_HZ, 16804500u - DSC_CENTRE_HZ
+};
 
 typedef struct {
     const uint32_t* freqs;
@@ -155,6 +164,7 @@ static StdFreqTable get_std_table(StdFreqMode_t m)
     case STD_MODE_WSPR:   return (StdFreqTable){ k_wspr_freqs,    9u, 4u };
     case STD_MODE_NAVTEX: return (StdFreqTable){ k_navtex_freqs,  1u, 0u };
     case STD_MODE_JTTY:   return (StdFreqTable){ k_jtty_freqs,    6u, 3u };
+    case STD_MODE_DSC:    return (StdFreqTable){ k_dsc_freqs,     6u, 3u };
     default:              return (StdFreqTable){ NULL,            0u, 0u };
     }
 }
@@ -221,8 +231,11 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
     if (cs == &SstvTx_Screen) {
         return STD_MODE_SSTV;
     }
-    if (cs == &WsprBeacon_Screen) {
+    if (cs == &WsprBeacon_Screen || cs == &WsprRx_Screen) {
         return STD_MODE_WSPR;
+    }
+    if (cs == &DigiTextView_Screen && DigiTextView_Mode() == DTV_MODE_DSC) {
+        return STD_MODE_DSC;
     }
     if (cs == &DigiTextView_Screen && DigiTextView_Mode() == DTV_MODE_NAVTEX) {
         return STD_MODE_NAVTEX;
@@ -292,6 +305,7 @@ static const char* demod_pill_text(const UiV2Radio_Snapshot* s)
         case UIV2_DIGI_SSTV:   return "SSTV";
         case UIV2_DIGI_WEFAX:  return "WFAX";
         case UIV2_DIGI_NAVTEX: return "NAVT";
+        case UIV2_DIGI_LISTEN: return "RX";
         case UIV2_DIGI_WSPR:   return "WSPR";
         case UIV2_DIGI_BEACON: return "BCN";
         default:               return s->digi_lsb ? "DIG-L" : "DIG-U";
@@ -1455,9 +1469,11 @@ static void wiz_finish_check(void)
         if (p == PEND_FT8)      { launch_ftx_now(FTX_FT8); }
         else if (p == PEND_FT4) { launch_ftx_now(FTX_FT4); }
         else if (p == PEND_FT2) { launch_ftx_now(FTX_FT2); }
-        else if (p == PEND_WSPR || p == PEND_PROP) {
+        else if (p == PEND_WSPR || p == PEND_PROP || p == PEND_WSPR_RX || p == PEND_IBP) {
             UiV2Radio_RestoreSavedMode();
             if (p == PEND_WSPR) { Screen_Switch(&WsprBeacon_Screen); }
+            else if (p == PEND_WSPR_RX) { Screen_Switch(&WsprRx_Screen); }
+            else if (p == PEND_IBP)     { Screen_Switch(&Ibp_Screen); }
             else                { launch_prop_now(); }
         }
         else                    { UiV2Radio_RestoreSavedMode(); UiV2_ReturnToMain(); }
@@ -2037,9 +2053,11 @@ const Screen CallGridEditor_Screen = {
     .on_enc    = cg_on_enc
 };
 
-/* ================================================================ Apps Launcher (3x4 grid) */
+/* ================================================================ Apps Launcher (pages of 3x4 tiles) */
 
-#define APP_COUNT 12
+#define APP_COUNT 15
+#define APP_PAGE  12
+#define APP_PAGES ((APP_COUNT + APP_PAGE - 1) / APP_PAGE)
 #define APP_TILE_Y(row) (22 + (row) * 44)
 #define APP_TILE_H 41
 
@@ -2062,6 +2080,9 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "JTTY",         "RTTY moderno",   "QSO de concurso en JTTY (WSJT-X 3.2)" },
     { "CONCURSO",     "Voz y numeros",  "CQ de voz desde USB y numero de serie" },
     { "MEMORIAS",     "Nombre y scan",  "40 memorias con nombre y escaneo" },
+    { "WSPR RX",      "Quien se oye",   "Descifra WSPR: estacion, dB y distancia" },
+    { "BALIZAS",      "NCDXF 14-28",    "18 balizas: que bandas estan abiertas" },
+    { "DSC",          "Barcos MF/HF",   "Llamadas digitales maritimas y socorro" },
 };
 
 static struct {
@@ -2182,6 +2203,32 @@ static void apps_launch(int idx)
     case 11:
         Screen_Switch(&Memories_Screen);
         break;
+    case 12: {
+        UiV2Radio_Snapshot snap;
+        UiV2Radio_GetSnapshot(&snap);
+        WsprRxApp_SetDial(std_freq_for_band(STD_MODE_WSPR, snap.freq_hz));
+        if (!Timesync_IsSynced()) { sync_then_open(PEND_WSPR_RX); }
+        else                      { Screen_Switch(&WsprRx_Screen); }
+        break;
+    }
+    case 13:
+        if (!Timesync_IsSynced()) { sync_then_open(PEND_IBP); }
+        else                      { Screen_Switch(&Ibp_Screen); }
+        break;
+    case 14: {
+        UiV2Radio_Snapshot snap;
+        UiV2Radio_GetSnapshot(&snap);
+        const GfxTheme* gt = Gfx_Theme();
+        DigiTextView_Theme dt = {
+            gt->bg, gt->panel, gt->panel_alt, gt->text, gt->text_dim,
+            gt->accent, gt->on_accent, gt->ok, gt->warn, gt->alert
+        };
+        if (!DscApp_Open(std_freq_for_band(STD_MODE_DSC, snap.freq_hz))) { UiV2_Toast("SIN MEMORIA"); break; }
+        DigiTextView_SetTheme(&dt);
+        DigiTextView_Init(DTV_MODE_DSC);
+        Screen_Switch(&DigiTextView_Screen);
+        break;
+    }
     default:
         break;
     }
@@ -2200,13 +2247,14 @@ static void apps_draw_full(void)
     Gfx_Text(hx, 3, "APLICACIONES EA2OY", &Gfx_Font10, t->text, t->panel, GFX_ALIGN_LEFT);
 
     char cnt[12];
-    snprintf(cnt, sizeof(cnt), "%d/%d", s_apps.selected + 1, APP_COUNT);
-    Gfx_TextFixedField(262, 3, 52, cnt, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_RIGHT);
+    const int page = s_apps.selected / APP_PAGE;
+    snprintf(cnt, sizeof(cnt), "PAG. %d/%d >", page + 1, APP_PAGES);
+    Gfx_TextFixedField(232, 3, 82, cnt, &Gfx_Font10, t->accent, t->panel, GFX_ALIGN_RIGHT);
 
     /* 3x4 tile grid */
-    for (int i = 0; i < APP_COUNT; i++) {
+    for (int i = page * APP_PAGE; i < APP_COUNT && i < (page + 1) * APP_PAGE; i++) {
         int col = i % 3;
-        int row = i / 3;
+        int row = (i % APP_PAGE) / 3;
         int tx  = 6 + col * 104;
         int ty  = APP_TILE_Y(row);
         bool sel = (i == s_apps.selected);
@@ -2285,9 +2333,15 @@ static bool apps_on_touch(int x, int y, bool hold)
         };
         return apps_on_key(kmap[sk], hold);
     }
-    for (int i = 0; i < APP_COUNT; i++) {
+    const int page = s_apps.selected / APP_PAGE;
+    if (y < 20 && x >= 210) {                  /* page number: next page */
+        s_apps.selected = ((page + 1) % APP_PAGES) * APP_PAGE;
+        s_apps.dirty = true;
+        return true;
+    }
+    for (int i = page * APP_PAGE; i < APP_COUNT && i < (page + 1) * APP_PAGE; i++) {
         int col = i % 3;
-        int row = i / 3;
+        int row = (i % APP_PAGE) / 3;
         int tx  = 6 + col * 104;
         int ty  = APP_TILE_Y(row);
         if (x >= tx && x < tx + 100 && y >= ty && y < ty + APP_TILE_H) {
@@ -2578,6 +2632,7 @@ static void on_menu_exit(void* ctx)
 
 static void on_dtv_exit(void)
 {
+    DscApp_Close();
     UiV2Radio_RestoreSavedMode();
     UiV2_ReturnToMain();
 }
@@ -3329,6 +3384,7 @@ void UiV2_Init(void)
     TextEdit_RegisterTouch();
     Contest_Load();
     Screen_SetTouchHandler(&WsprBeacon_Screen, wb_on_touch);
+    ListenApps_RegisterTouch();
     Screen_SetTouchHandler(&TimesyncWizard_Screen, wiz_on_touch);
     Screen_SetTouchHandler(&LogUsb_Screen, logui_on_touch);
     Screen_SetTouchHandler(&CallGridEditor_Screen, cg_on_touch);
@@ -3542,6 +3598,7 @@ void UiV2_Update(void)
     Contest_Tick(UiV2Radio_NowMs());
     const Screen* cs = Screen_Current();
     Osd_Tick(UiV2Radio_NowMs());
+    if (DscApp_IsOpen() && cs != &DigiTextView_Screen) { DscApp_Close(); }     /* left by another way than SALIR */
     if (cs != &MainScreen) {
         s_op.primed = false;     /* changes made elsewhere (menus) must not pop up when returning */
     }
@@ -3571,6 +3628,8 @@ void UiV2_Update(void)
         dtv_mode_t dm = DigiTextView_Mode();
         if (dm == DTV_MODE_NAVTEX) {
             Navtex_Step(2000u);
+        } else if (dm == DTV_MODE_DSC) {
+            DscApp_Step(snap.freq_hz);
         } else if (dm == DTV_MODE_CW) {
             Cw2_Step(2000u);
         } else if (dm == DTV_MODE_PSK31 || dm == DTV_MODE_PSK63 || dm == DTV_MODE_PSK125) {
@@ -3676,6 +3735,7 @@ bool UiV2_OnKey(uint8_t key, bool hold)
             uint32_t nxt = std_freq_step(sm, snap.freq_hz, up ? +1 : -1);
             if (sm == STD_MODE_SSTV) { UiV2Radio_SetSstvFreqHz(nxt); }
             else                     { UiV2Radio_SetFreqHz(nxt); }
+            if (Screen_Current() == &WsprRx_Screen) { WsprRxApp_BandChanged(nxt); }
             if (Screen_Current() == &WsprBeacon_Screen) {
                 wb_stop_all();   /* the armed schedule belongs to the previous band */
                 for (uint8_t i = 0u; i < 9u; i++) {
@@ -3685,6 +3745,7 @@ bool UiV2_OnKey(uint8_t key, bool hold)
             }
             return true;
         }
+        if (Screen_Current() == &Ibp_Screen) { return Screen_OnKey(BUTTON_F1_PRESSED, false); }     /* its five bands */
         /* EA2OY CB: otherwise step the band cycle (CB included) instead of the native one */
         bool up = (key == BUTTON_BNDP_PRESSED);
         if (snap.band_swap) { up = !up; }

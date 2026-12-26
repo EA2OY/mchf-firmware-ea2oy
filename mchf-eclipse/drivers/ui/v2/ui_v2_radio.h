@@ -150,6 +150,7 @@ enum {
     UIV2_DIGI_BEACON = 9,
     UIV2_DIGI_FT2 = 10   /* mirrors DigitalMode_FT2 (appended in radio_management.h) */
     , UIV2_DIGI_JTTY = 11
+    , UIV2_DIGI_LISTEN = 12
 };
 
 void     UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out);

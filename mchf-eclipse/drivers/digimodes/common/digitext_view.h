@@ -30,6 +30,7 @@ typedef enum {
     DTV_MODE_PSK63,
     DTV_MODE_PSK125,
     DTV_MODE_RTTY,
+    DTV_MODE_DSC,
     DTV_MODE_COUNT
 } dtv_mode_t;
 

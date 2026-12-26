@@ -345,6 +345,7 @@ const digital_mode_desc_t digimodes[DigitalMode_Num_Modes] =
     { "BEACON"  , true },
     { "FT2"     , true },
     { "JTTY"    , true },
+    { "RX APP"  , true },
 };
 
 static void RadioManagement_SetCouplingForFrequency(uint32_t freq);
@@ -1455,6 +1456,7 @@ void RadioManagement_FixDigiSideband(void)
     case DigitalMode_BEACON:
     case DigitalMode_WEFAX:
     case DigitalMode_NAVTEX:
+    case DigitalMode_LISTEN:
         ts.digi_lsb = false;
         break;
     default:
