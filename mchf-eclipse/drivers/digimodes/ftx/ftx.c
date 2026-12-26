@@ -508,8 +508,44 @@ static void record_result(ftx_ctx_t* c, const ftx_candidate_t* cand, const ftx_m
     ++c->n_work;
 }
 
+/* A dozen rows of the waterfall are enough for a mean */
+static void measure_levels(ftx_ctx_t* c)
+{
+    const ftx_waterfall_t* wf = &c->mon.wf;
+    const int blocks = wf->num_blocks - wf->first_block;
+    const int step = blocks > 12 ? blocks / 12 : 1;
+    const float hz = 1.0f / c->mon.symbol_period;
+    memset(c->level, 0, sizeof(c->level));
+    int bin = 0;
+    for (int cell = 0; cell < 54; ++cell)
+    {
+        uint32_t sum = 0, n = 0;
+        for (; bin < wf->num_bins && (float)(c->mon.min_bin + bin) * hz < (float)(cell + 1) * 50.0f; ++bin)
+        {
+            for (int b = wf->first_block; b < wf->num_blocks; b += step)
+            {
+                sum += (uint32_t)ftx_wf_get(wf, ftx_wf_row(wf, b, 0, 0), bin);
+                ++n;
+            }
+        }
+        if (n)
+            c->level[cell] = (uint8_t)(sum / n);
+        else if (cell > 0 && bin < wf->num_bins && c->mon.min_bin * hz < cell * 50.0f)
+            c->level[cell] = c->level[cell - 1];      /* FT2: a bin is almost as wide as a cell */
+    }
+}
+
+void Ftx_Levels(uint8_t out[54])
+{
+    if (g_ftx)
+        memcpy(out, g_ftx->level, 54);
+    else
+        memset(out, 0, 54);
+}
+
 static void finish_slot(ftx_ctx_t* c)
 {
+    measure_levels(c);
     memcpy(c->res_pub, c->res_work, sizeof(ftx_decode_t) * (size_t)c->n_work);
     c->n_pub = c->n_work;
     ftx_hash_cleanup(c, 10);
@@ -537,6 +573,8 @@ static void begin_capture(ftx_ctx_t* c)
 {
     uint32_t now_off = c->pend_pos - c->pend_pos; /* placeholder to keep types obvious */
     (void)now_off;
+    if (s_dx[0])
+        Ftx_HashAdd(s_dx);        /* so that messages that only carry its hash show it */
     c->slot_utc = c->pend_utc;
     c->slot_mark = c->pend_pos;
     /* samples of the slot already received -> start at the next block boundary */

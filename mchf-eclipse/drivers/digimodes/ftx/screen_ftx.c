@@ -5,6 +5,7 @@
 #include "screen_ftx.h"
 #include "ftx_cty.h"
 #include "ftx_geo.h"
+#include "ftx_ops.h"
 #include "log_util.h"
 #include "gfx.h"
 #include "gfx_theme.h"
@@ -84,6 +85,8 @@ typedef struct {
     uint8_t      is_calling;
     uint8_t      is_cq;
     uint8_t      is_dup;
+    uint8_t      news;        /* ftx_cty_new_t */
+    uint8_t      watched;
 } ftx_row_cache_t;
 
 typedef struct {
@@ -95,6 +98,10 @@ typedef struct {
     bool            tx_armed;
     bool            manual_ready;
     bool            cq_only;
+    bool            cq_new;
+    bool            hound;
+    bool            auto_answer;
+    bool            auto_spot;
     bool            log_blocked;
     bool            no_call;
     bool            limit_hit;
@@ -123,6 +130,7 @@ static uint8_t            drawn_softkey_mask = 0xFFu;
 static txbar_snap_t       drawn_txbar;
 static WBarMeter          sb_smeter;
 
+static bool               cq_new;            /* with cq_only: and only stations not worked yet */
 static bool               screen_active;
 static bool               dirty_all = true;
 
@@ -175,7 +183,8 @@ static void rebuild_visible_list(bool jump_to_bottom)
 {
     vis_count = 0;
     for (int i = 0; i < all_count; i++) {
-        if (qso.cfg.cq_only && !all_decs[i].is_calling && !all_decs[i].is_cq) {
+        const ftx_row_cache_t* r = &all_decs[i];
+        if (qso.cfg.cq_only && !r->is_calling && !r->watched && (!r->is_cq || (cq_new && r->is_dup))) {
             continue;
         }
         vis_idx[vis_count++] = i;
@@ -222,6 +231,8 @@ static void refresh_dup_flags(void)
         ftx_parsed_msg_t p;
         if (FtxQso_ParseMsg(all_decs[i].raw.text, qso.cfg.my_call, &p) && p.from_call[0]) {
             all_decs[i].is_dup = FtxQso_IsDuplicate(&qso, p.from_call, band, mode) ? 1u : 0u;
+            all_decs[i].news = (uint8_t)FtxCty_Status(p.from_call, band);
+            all_decs[i].watched = FtxWatch_Is(p.from_call) ? 1u : 0u;
         }
     }
 }
@@ -229,7 +240,7 @@ static void refresh_dup_flags(void)
 void ScreenFtx_RefreshWorked(void)
 {
     refresh_dup_flags();
-    list_gen++;
+    rebuild_visible_list(false);
 }
 
 static uint8_t current_softkey_mask(void)
@@ -262,6 +273,10 @@ static txbar_snap_t make_txbar_snap(void)
     s.tx_armed = qso.tx_armed || cur_state.tx_queued;
     s.manual_ready = qso.manual_ready;
     s.cq_only = qso.cfg.cq_only;
+    s.cq_new = cq_new;
+    s.hound = qso.cfg.hound;
+    s.auto_answer = qso.cfg.auto_answer;
+    s.auto_spot = cur_state.auto_spot;
     s.log_blocked = qso.last_log_blocked_time;
     s.no_call = (qso.cfg.my_call[0] == '\0');
     s.limit_hit = qso.limit_hit;
@@ -402,6 +417,11 @@ static void draw_decode_row(int vrow)
         fg_meta = t->pill_text;
         fg_msg = t->pill_text;
         fg_cty = t->pill_text;
+    } else if (r->watched) {                 /* a watched station: the whole row stands out */
+        bg = t->warn;
+        fg_meta = t->bg;
+        fg_msg = t->bg;
+        fg_cty = t->bg;
     } else {
         bg = (idx & 1) ? t->panel_alt : t->panel;
         fg_meta = t->text_dim;
@@ -412,7 +432,13 @@ static void draw_decode_row(int vrow)
         } else {
             fg_msg = t->text;
         }
-        fg_cty = t->warn;
+        fg_cty = (r->news != (uint8_t)FTX_CTY_KNOWN) ? t->warn : t->text_dim;
+    }
+    /* country: never worked, in reverse; new on this band, in colour */
+    uint16_t bg_cty = bg;
+    if (r->news == (uint8_t)FTX_CTY_NEW && r->cty[0]) {
+        bg_cty = fg_cty;
+        fg_cty = bg;
     }
 
     /* Row background margins (top/bottom 2px + column gaps) */
@@ -450,7 +476,7 @@ static void draw_decode_row(int vrow)
     Gfx_TextFixedField(COL_DT_X,   ty, COL_DT_W,   dbuf, &Gfx_Font10, fg_meta, bg, GFX_ALIGN_RIGHT);
     Gfx_TextFixedField(COL_HZ_X,   ty, COL_HZ_W,   hbuf, &Gfx_Font10, fg_meta, bg, GFX_ALIGN_RIGHT);
     Gfx_TextFixedField(COL_MSG_X,  ty, COL_MSG_W,  r->raw.text, &Gfx_Font10, fg_msg, bg, GFX_ALIGN_LEFT);
-    Gfx_TextFixedField(COL_CTY_X,  ty, COL_CTY_W,  r->cty, &Gfx_Font10, fg_cty, bg, GFX_ALIGN_CENTER);
+    Gfx_TextFixedField(COL_CTY_X,  ty, COL_CTY_W,  r->cty, &Gfx_Font10, fg_cty, bg_cty, GFX_ALIGN_CENTER);
     Gfx_TextFixedField(COL_KM_X,   ty, COL_KM_W,   kbuf, &Gfx_Font10, fg_meta, bg, GFX_ALIGN_RIGHT);
 }
 
@@ -507,7 +533,7 @@ static void draw_tx_bar(const txbar_snap_t* s)
         snprintf(msg_line, sizeof(msg_line), "TX > (sin mensaje)");
     }
     char hz_buf[12];
-    snprintf(hz_buf, sizeof(hz_buf), "%uHz", (unsigned)s->tx_audio_hz);
+    snprintf(hz_buf, sizeof(hz_buf), "%s%uHz", s->auto_spot ? "A " : "", (unsigned)s->tx_audio_hz);
 
     uint16_t msg_col = ((s->no_call || s->limit_hit) && !s->tx_msg[0]) ? t->warn
                        : s->tx_active ? t->tx
@@ -552,9 +578,10 @@ static void draw_tx_bar(const txbar_snap_t* s)
     }
 
     char auto_txt[24];
-    snprintf(auto_txt, sizeof(auto_txt), "%sAUTO:%s",
-             s->cq_only ? "CQ " : "",
-             FtxQso_AutoName(s->auto_mode));
+    snprintf(auto_txt, sizeof(auto_txt), "%s%s%s",
+             s->hound ? "HOUND " : s->cq_only ? (s->cq_new ? "NUEVOS " : "CQ ") : "",
+             s->auto_answer ? "" : "AUTO:",
+             s->auto_answer ? "RESP. CQ" : FtxQso_AutoName(s->auto_mode));
     uint16_t acol = (s->auto_mode == FTX_AUTO_FULL) ? t->ok
                     : (s->auto_mode == FTX_AUTO_SEMI ? t->accent : t->text_dim);
     Gfx_TextFixedField(GFX_SCR_W - right_w - 2, Y_TXBAR + 15, right_w, auto_txt,
@@ -613,8 +640,15 @@ static void trigger_softkey(int idx, bool hold)
         FtxQso_CycleAutoMode(&qso);
         break;
 
-    case 3: /* F4: SOLO CQ */
-        FtxQso_ToggleCqOnly(&qso);
+    case 3: /* F4: everything -> CQ -> CQ of stations not worked yet */
+        if (!qso.cfg.cq_only) {
+            FtxQso_ToggleCqOnly(&qso);
+            cq_new = false;
+        } else if (!cq_new) {
+            cq_new = true;
+        } else {
+            FtxQso_ToggleCqOnly(&qso);
+        }
         rebuild_visible_list(false);
         break;
 
@@ -981,6 +1015,18 @@ void ScreenFtx_FeedDecodes(uint32_t slot_utc_s, const ftx_decode_t* decs, int n_
     FtxQso_OnSlotDecodes(&qso, slot_utc_s, decs, n_decs);
     refresh_dup_flags();
     rebuild_visible_list(decs != NULL && n_decs > 0);
+}
+
+bool ScreenFtx_SelectedCall(char out[16])
+{
+    ftx_parsed_msg_t p;
+    if (list_selected < 0 || list_selected >= vis_count ||
+        !FtxQso_ParseMsg(all_decs[vis_idx[list_selected]].raw.text, qso.cfg.my_call, &p) ||
+        !p.from_call[0] || p.unknown_hash) {
+        return false;
+    }
+    snprintf(out, 16u, "%s", p.from_call);
+    return true;
 }
 
 void ScreenFtx_ClearDecodes(void)

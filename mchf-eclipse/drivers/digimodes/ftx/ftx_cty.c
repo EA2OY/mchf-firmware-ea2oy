@@ -683,6 +683,11 @@ bool Ftx_LookupCountryName(const char* callsign, char* name_out, size_t max)
     return true;
 }
 
+int Ftx_LookupEntity(const char* callsign)
+{
+    return lookup_entity(callsign);
+}
+
 uint16_t Ftx_CountryCount(void)
 {
     return CTY_ENT_COUNT;

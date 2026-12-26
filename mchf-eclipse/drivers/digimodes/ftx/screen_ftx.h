@@ -33,6 +33,7 @@ typedef struct FtxScreenState {
     uint8_t     slot_progress;    /* 0..100 within current slot */
     uint64_t    utc_ms;           /* ms since 2000-01-01 */
     uint8_t     time_src;         /* tsrc_t */
+    bool        auto_spot;        /* the TX frequency is looked for at the start of each contact */
     uint16_t    time_unc_ms;      /* clock uncertainty in ms */
 } FtxScreenState;
 
@@ -46,5 +47,6 @@ void            ScreenFtx_FeedDecodes(uint32_t slot_utc_s, const ftx_decode_t* d
 void            ScreenFtx_ClearDecodes(void);
 void            ScreenFtx_RefreshWorked(void);     /* the worked list changed: grey out again */
 void            ScreenFtx_Invalidate(void);
+bool            ScreenFtx_SelectedCall(char out[16]);  /* station that sent the selected message */
 
 #endif

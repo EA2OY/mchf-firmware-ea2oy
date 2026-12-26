@@ -15,6 +15,7 @@
 #include "ftx_qso.h"
 #include "station_id.h"
 #include "screen_ftx.h"
+#include "ftx_ops.h"
 
 enum {
     TEST_F3 = 9,
@@ -715,6 +716,34 @@ static void test_screen_ftx_and_render(void)
     ScreenFtx_Invalidate();
     Screen_Update();
     save_ppm("p6_ft8_night_red");
+
+    /* Render 5: new countries, watched station, automatic answer. F4: everything -> CQ -> CQ not worked -> everything */
+    Gfx_SetTheme(GFX_THEME_DARK);
+    FtxQso_Abort(ScreenFtx_Qso());
+    FtxCty_Clear();
+    FtxCty_Worked("EA1ABC", QB_20M);
+    FtxCty_Worked("DL1AAA", QB_20M);
+    FtxCty_Worked("W1AAA", QB_20M);
+    FtxCty_Worked("G3AAA", QB_40M);
+    FtxCty_Worked("HB9AAA", QB_40M);
+    FtxCty_Worked("F5AAA", QB_40M);
+    FtxCty_SetReady(true);
+    CHECK(FtxWatch_Toggle("VK2"));
+    st->auto_spot = true;
+    if (ScreenFtx_Qso()->cfg.cq_only) { FtxQso_ToggleCqOnly(ScreenFtx_Qso()); }
+    populate_sample_decodes(&mr, true);
+    char c[16];
+    CHECK(ScreenFtx_SelectedCall(c) && !strcmp(c, "OZ1DEF"));
+    FtxQso_SetAutoAnswer(ScreenFtx_Qso(), true);
+    Screen_Update();
+    save_ppm("p6_ft8_new_countries");
+    CHECK(Screen_OnTouch(210, 230, false) && ScreenFtx_Qso()->cfg.cq_only);
+    Screen_Update();
+    save_ppm("p6_ft8_only_cq");
+    CHECK(Screen_OnTouch(210, 230, false) && ScreenFtx_Qso()->cfg.cq_only);
+    Screen_Update();
+    save_ppm("p6_ft8_only_new");
+    CHECK(Screen_OnTouch(210, 230, false) && !ScreenFtx_Qso()->cfg.cq_only);
 }
 
 int main(int argc, char** argv)

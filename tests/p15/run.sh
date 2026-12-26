@@ -14,6 +14,7 @@ t() { # name, sources... (options before them)
     ALL="$ALL $n"
 }
 t qso -I"$(W "$D/ftx")" -I"$(W "$M/log")" -I"$(W "$M/timesync")" "$(W "$HERE/test_qso_limits.c")" "$(W "$D/ftx/ftx_qso.c")" "$(W "$M/log/log_util.c")"
+t ops -I"$(W "$D/ftx")" -I"$(W "$M/log")" -I"$(W "$M/timesync")" "$(W "$HERE/test_ftx_ops.c")" "$(W "$D/ftx/ftx_qso.c")" "$(W "$D/ftx/ftx_ops.c")" "$(W "$D/ftx/ftx_cty.c")" "$(W "$M/log/log_util.c")"
 t fax -I"$(W "$D/wefax")" "$(W "$HERE/test_fax_pulse.c")" "$(W "$D/wefax/wefax.c")" "$(W "$D/sstv/fm_demod.c")"
 t navtex -I"$(W "$ROOT/tests/p9")" -I"$(W "$D/navtex")" -I"$(W "$D/common")" "$(W "$HERE/test_navtex_mid.c")" "$(W "$D/navtex/navtex.c")" "$(W "$D/common/digitext.c")"
 CM="$ROOT/mchf-eclipse/basesw/mcHF/Drivers/CMSIS"; DSP="$CM/DSP_Lib/Source"; F="$D/ftx"

@@ -24,6 +24,7 @@
 #include "timesync_wizard.h"
 #include "ftx.h"
 #include "ftx_qso.h"
+#include "ftx_ops.h"
 #include "screen_ftx.h"
 #include "sstv.h"
 #include "sstv_tx_screen.h"
@@ -351,38 +352,132 @@ static void ftx_hook_cancel_tx(void* ctx)
 static bool ftx_hook_log_qso(const QsoRec* rec, void* ctx)
 {
     (void)ctx;
-    return Log_AppendEx(rec) == LOGERR_OK;
+    if (Log_AppendEx(rec) != LOGERR_OK) { return false; }
+    FtxCty_Worked(rec->call, rec->band);
+    return true;
 }
 
 static uint64_t ftx_hook_now_ms(void* ctx) { (void)ctx; return Timesync_NowMs(); }
 static uint8_t  ftx_hook_time_src(void* ctx) { (void)ctx; return (uint8_t)Timesync_Source(); }
 
+/* Width of the signal, for the free places */
+static int ftx_width_hz(ftx_proto_t p) { return p == FTX_FT2 ? 170 : p == FTX_FT4 ? 90 : 50; }
+
+static int ftx_hook_rank(const char* call, void* ctx)
+{
+    (void)ctx;
+    if (!FtxCty_Ready()) { return -1; }            /* the log is still being read: not known who has been worked */
+    if (FtxWatch_Is(call)) { return 3; }
+    const ftx_cty_new_t n = FtxCty_Status(call, Log_BandFromHz(ScreenFtx_State()->freq_hz));
+    return n == FTX_CTY_NEW ? 2 : n == FTX_CTY_NEW_BAND ? 1 : 0;
+}
+
+static uint16_t ftx_hook_pick_hz(uint8_t parity, uint16_t min_hz, void* ctx)
+{
+    (void)ctx;
+    if (!ts.ea2oy_ft8_spot || !FtxSpot_Known(parity)) { return 0u; }
+    return FtxSpot_Find(parity, ftx_width_hz(ScreenFtx_State()->proto), ScreenFtx_Qso()->cfg.tx_audio_hz, min_hz);
+}
+
+/* the operator moves the dial of the TX frequency: it stays where it is put, until AUTO is chosen again */
+static void ftx_cb_tx_freq(uint16_t hz) { (void)hz; ts.ea2oy_ft8_spot = 0u; }
+
+/* Directed CQ */
+static const char* const k_cq_to[] = { "", "DX", "EU", "NA", "SA", "AF", "AS", "OC", "POTA", "SOTA", "WWFF", "IOTA", "QRP", "TEST" };
+#define CQ_TO_COUNT (sizeof(k_cq_to) / sizeof(k_cq_to[0]))
+
+static void ftx_set_cq_to(void)
+{
+    if (ts.ea2oy_ft8_cq_to >= CQ_TO_COUNT) { ts.ea2oy_ft8_cq_to = 0u; }
+    snprintf(ScreenFtx_Qso()->cfg.cq_to, sizeof(ScreenFtx_Qso()->cfg.cq_to), "%s", k_cq_to[ts.ea2oy_ft8_cq_to]);
+}
+
+/* Watched stations in the EEPROM */
+#define WATCH_EE_ADDR 0x1B20u                      /* up to 0x1BE5; 0x1BF0 is the write test */
+typedef struct { char magic[4]; char call[FTX_WATCH_MAX][12]; uint16_t crc; } watch_rec_t;
+_Static_assert(WATCH_EE_ADDR + sizeof(watch_rec_t) <= 0x1BF0u, "watch list");
+
+static void watch_load(void)
+{
+    static bool loaded;
+    watch_rec_t r;
+    if (loaded || LogStor_Size() < 0x2000u) { return; }
+    loaded = true;
+    if (!LogStor_Read(WATCH_EE_ADDR, &r, sizeof(r)) || memcmp(r.magic, "EOW1", 4) != 0 ||
+        r.crc != Log_Crc16(0xFFFFu, &r, offsetof(watch_rec_t, crc))) { return; }
+    FtxWatch_Clear();
+    for (int i = 0; i < FTX_WATCH_MAX; i++) {
+        r.call[i][11] = '\0';
+        if (r.call[i][0] && !FtxWatch_Has(r.call[i])) { (void)FtxWatch_Toggle(r.call[i]); }
+    }
+    (void)FtxWatch_TakeDirty();
+}
+
+static void watch_save_step(void)
+{
+    if (Log_Busy() || LogStor_Size() < 0x2000u || !FtxWatch_TakeDirty()) { return; }
+    watch_rec_t r;
+    memset(&r, 0, sizeof(r));
+    memcpy(r.magic, "EOW1", 4);
+    for (int i = 0; i < FtxWatch_Count(); i++) { snprintf(r.call[i], sizeof(r.call[i]), "%s", FtxWatch_Get(i)); }
+    r.crc = Log_Crc16(0xFFFFu, &r, offsetof(watch_rec_t, crc));
+    if (!LogStor_Write(WATCH_EE_ADDR, &r, sizeof(r))) { UiV2_Toast("ERROR AL GUARDAR"); }
+}
+
+static bool watch_typed(const char* text)
+{
+    if (!text[0]) { return true; }
+    if (!FtxWatch_Toggle(text)) { UiV2_Toast(FtxWatch_Count() >= FTX_WATCH_MAX ? "LISTA LLENA" : "NO ES UN INDICATIVO"); return false; }
+    UiV2_Toast(FtxWatch_Has(text) ? "VIGILADA" : "YA NO SE VIGILA");
+    ScreenFtx_RefreshWorked();
+    return true;
+}
+
 static void launch_ftx_now(ftx_proto_t proto);
 
 /* Stations already worked: read from the QSO log a few records at a time (each one is an I2C read shared
- * with the codec), so the list survives leaving the screen and switching the radio off. */
+ * with the codec), so the list survives leaving the screen and switching the radio off. Only the band in use
+ * (the list is short), read again when it changes; the countries, of all the bands and modes. */
 static uint16_t s_worked_next, s_worked_end;
+static uint8_t  s_worked_band;
+
+static uint8_t band_now(void)
+{
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    return Log_BandFromHz(snap.freq_hz);
+}
 
 void UiV2_WorkedBegin(void)
 {
     FtxQso_ClearDuplicates(ScreenFtx_Qso());
+    FtxCty_Clear();
+    s_worked_band = band_now();
     s_worked_end  = Log_Count();
     s_worked_next = 0u;
+    FtxCty_SetReady(s_worked_end == 0u);
 }
 
 bool UiV2_WorkedStep(void)                 /* true when the list has just been completed */
 {
-    if (s_worked_next >= s_worked_end || Log_Busy()) { return false; }
+    if (Log_Busy()) { return false; }
+    if (band_now() != s_worked_band) { UiV2_WorkedBegin(); }
+    if (s_worked_next >= s_worked_end) { return false; }
     for (int n = 0; n < 2 && s_worked_next < s_worked_end; n++) {
         QsoRec r;
-        if (Log_Get(s_worked_next++, &r) && (r.mode == QM_FT8 || r.mode == QM_FT4 || r.mode == QM_FT2 || r.mode == QM_JTTY)) {
+        if (!Log_Get(s_worked_next++, &r)) { continue; }
+        r.call[11] = '\0';
+        FtxCty_Worked(r.call, r.band);
+        if (r.band == s_worked_band && (r.mode == QM_FT8 || r.mode == QM_FT4 || r.mode == QM_FT2 || r.mode == QM_JTTY)) {
             char call[13];
             memcpy(call, r.call, 12u);
             call[12] = '\0';
             FtxQso_MarkWorked(ScreenFtx_Qso(), call, r.band, r.mode);
         }
     }
-    return s_worked_next >= s_worked_end;
+    if (s_worked_next < s_worked_end) { return false; }
+    FtxCty_SetReady(true);
+    return true;
 }
 
 bool UiV2_IsWorked(const char* call, uint8_t band, uint8_t mode) { return FtxQso_IsDuplicate(ScreenFtx_Qso(), call, band, mode); }
@@ -417,6 +512,8 @@ static void ftx_cb_need_call(void)
     UiV2_OpenCallGridEditor(false, &FtxScreen);
 }
 
+static bool s_qm_ftx2;                             /* second page of the FT8 quick menu */
+
 static void ftx_cb_menu(bool sync_requested)
 {
     if (sync_requested) {
@@ -429,6 +526,7 @@ static void ftx_cb_menu(bool sync_requested)
         sync_then_open((ScreenFtx_State()->proto == FTX_FT4) ? PEND_FT4 :
                        (ScreenFtx_State()->proto == FTX_FT2) ? PEND_FT2 : PEND_FT8);
     } else {
+        s_qm_ftx2 = false;
         QuickMenu_SetMode(QM_MODE_FTX);
         Screen_Switch(&QuickMenu_Screen);
     }
@@ -448,6 +546,7 @@ static void ftx_restart(ftx_proto_t p)
     Ftx_StartEx(p, ovl, ovl_bytes, sram, sram_bytes);
     s_ftx_last_slot = UINT64_MAX;
     s_ftx_was_tx = false;   /* the aborted message was not sent: do not report it to the sequencer */
+    FtxSpot_Clear();
 }
 
 static void ftx_cb_mode_changed(ftx_proto_t p)
@@ -499,15 +598,21 @@ static void launch_ftx_now(ftx_proto_t proto)
         .log_qso   = ftx_hook_log_qso,
         .now_ms    = ftx_hook_now_ms,
         .time_src  = ftx_hook_time_src,
-        .ctx       = NULL
+        .ctx       = NULL,
+        .rank      = ftx_hook_rank,
+        .pick_hz   = ftx_hook_pick_hz
     };
     ScreenFtx_Init(&qcfg, &hooks);
+    ScreenFtx_State()->tx_parity = ts.ea2oy_ft8_parity & 1u;
+    ftx_set_cq_to();
+    FtxSpot_Clear();
+    watch_load();
     UiV2_WorkedBegin();
 
     static const FtxScreenCallbacks ftx_cb = {
         .on_exit           = ftx_cb_exit,
         .on_ft_menu        = ftx_cb_menu,
-        .on_tx_freq_changed = NULL,
+        .on_tx_freq_changed = ftx_cb_tx_freq,
         .on_mode_changed   = ftx_cb_mode_changed,
         .on_hw_key         = NULL,
         .on_hw_enc         = NULL,
@@ -2216,7 +2321,7 @@ static QuickMenuMode_t qm_get_mode(void* ctx)
     if (s.dmod_mode == UIV2_DEMOD_CW) { return QM_MODE_CW; }
     if (s.dmod_mode == UIV2_DEMOD_DIGI) {
         if (s.digital_mode == UIV2_DIGI_FT8 || s.digital_mode == UIV2_DIGI_FT4 ||
-            s.digital_mode == UIV2_DIGI_FT2) { return QM_MODE_FTX; }
+            s.digital_mode == UIV2_DIGI_FT2) { return s_qm_ftx2 ? QM_MODE_FTX2 : QM_MODE_FTX; }
         if (s.digital_mode == UIV2_DIGI_SSTV || s.digital_mode == UIV2_DIGI_WEFAX) { return QM_MODE_SSTV; }
         return QM_MODE_DIGI;
     }
@@ -2315,6 +2420,35 @@ static void qm_get_value(void* ctx, QuickMenuMode_t mode, uint16_t opt_id,
         *clr_out = st.cut ? MENUV2_CLR_WARN : MENUV2_CLR_OK;
         break;
     }
+    case QM_OPT_FTX_CQ_TO:
+        snprintf(val_out, (size_t)val_cap, "%s", ts.ea2oy_ft8_cq_to ? k_cq_to[ts.ea2oy_ft8_cq_to % CQ_TO_COUNT] : "TODOS");
+        break;
+    case QM_OPT_FTX_SPOT:
+        snprintf(val_out, (size_t)val_cap, "%s", ts.ea2oy_ft8_spot ? "AUTO" : "FIJA");
+        *clr_out = ts.ea2oy_ft8_spot ? MENUV2_CLR_OK : MENUV2_CLR_NORMAL;
+        break;
+    case QM_OPT_FTX_ANSWER:
+        snprintf(val_out, (size_t)val_cap, "%s", ScreenFtx_Qso()->cfg.auto_answer ? "SI" : "NO");
+        *clr_out = ScreenFtx_Qso()->cfg.auto_answer ? MENUV2_CLR_ALERT : MENUV2_CLR_DIM;
+        break;
+    case QM_OPT_FTX_HOUND:
+        snprintf(val_out, (size_t)val_cap, "%s", ScreenFtx_Qso()->cfg.hound ? "SI" : "NO");
+        *clr_out = ScreenFtx_Qso()->cfg.hound ? MENUV2_CLR_WARN : MENUV2_CLR_DIM;
+        break;
+    case QM_OPT_FTX_WATCH: {
+        char c[16];
+        if (ScreenFtx_SelectedCall(c)) {
+            snprintf(val_out, (size_t)val_cap, "%.11s %s", c, FtxWatch_Is(c) ? "SI" : "NO");
+            *clr_out = FtxWatch_Is(c) ? MENUV2_CLR_WARN : MENUV2_CLR_NORMAL;
+        } else {
+            snprintf(val_out, (size_t)val_cap, "%d EN LISTA", FtxWatch_Count());
+        }
+        break;
+    }
+    case QM_OPT_FTX_PAGE:
+        snprintf(val_out, (size_t)val_cap, "%s", s_qm_ftx2 ? "1/2" : "2/2");
+        *clr_out = MENUV2_CLR_ACCENT;
+        break;
     case QM_OPT_FTX_PARITY:
         snprintf(val_out, (size_t)val_cap, "%s", ScreenFtx_State()->tx_parity ? "IMPAR" : "PAR");
         break;
@@ -2380,8 +2514,32 @@ static void qm_adjust(void* ctx, QuickMenuMode_t mode, uint16_t opt_id, int delt
     case QM_OPT_FTX_AUTO:    FtxQso_CycleAutoMode(ScreenFtx_Qso()); break;
     case QM_OPT_FTX_PARITY:
         ScreenFtx_State()->tx_parity ^= 1u;
+        ts.ea2oy_ft8_parity = ScreenFtx_State()->tx_parity;
         ScreenFtx_Qso()->cfg.cq_parity = ScreenFtx_State()->tx_parity;   /* used from the next CQ on */
         break;
+    case QM_OPT_FTX_CQ_TO:                                     /* used from the next CQ on */
+        ts.ea2oy_ft8_cq_to = (uint8_t)((ts.ea2oy_ft8_cq_to + (delta < 0 ? CQ_TO_COUNT - 1u : 1u)) % CQ_TO_COUNT);
+        ftx_set_cq_to();
+        break;
+    case QM_OPT_FTX_SPOT:    ts.ea2oy_ft8_spot ^= 1u; break;
+    case QM_OPT_FTX_ANSWER:
+        if (!Station_CallValid(s_my_call)) { UiV2_Toast("FALTA EL INDICATIVO"); break; }
+        if (ScreenFtx_Qso()->cfg.auto_answer) { FtxQso_Abort(ScreenFtx_Qso()); }
+        else                                  { FtxQso_SetAutoAnswer(ScreenFtx_Qso(), true); }
+        break;
+    case QM_OPT_FTX_HOUND:   FtxQso_SetHound(ScreenFtx_Qso(), !ScreenFtx_Qso()->cfg.hound); break;
+    case QM_OPT_FTX_WATCH: {
+        char c[16];
+        if (delta != 0 || !ScreenFtx_SelectedCall(c)) {
+            TextEdit_Open("VIGILAR INDICATIVO O PREFIJO", "", FTX_WATCH_LEN, true, watch_typed, &QuickMenu_Screen);
+        } else if (FtxWatch_Is(c) && !FtxWatch_Has(c)) {
+            UiV2_Toast("ESTA POR SU PREFIJO");
+        } else {
+            (void)watch_typed(c);
+        }
+        break;
+    }
+    case QM_OPT_FTX_PAGE:    s_qm_ftx2 = !s_qm_ftx2; break;
     case QM_OPT_SSTV_MODE:
         s_img.forced_sstv_mode = (int8_t)(s_img.forced_sstv_mode + ((delta < 0) ? -1 : 1));
         if (s_img.forced_sstv_mode >= (int8_t)SSTV_MODE_COUNT) { s_img.forced_sstv_mode = -1; }
@@ -3085,7 +3243,10 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
             FtxQso_OnTxSent(ScreenFtx_Qso(), s_ftx_tx_slot_utc_s);
         }
         s_ftx_was_tx = tx_now;
-        if (!tx_now && UiV2_WorkedStep()) { ScreenFtx_RefreshWorked(); }
+        if (!tx_now) {
+            if (UiV2_WorkedStep()) { ScreenFtx_RefreshWorked(); }
+            watch_save_step();
+        }
     }
 
     /* more of the processor while there is something to decode: the answer is due in the next slot */
@@ -3109,6 +3270,11 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
             }
         }
         if (feed_screen) {
+            uint8_t lv[FTX_SPOT_CELLS];
+            const uint8_t par = Ftx_SlotParity(proto, st.slot_utc_s);
+            Ftx_Levels(lv);
+            FtxSpot_Heard(par, lv);
+            for (int i = 0; i < n; i++) { FtxSpot_Signal(par, decs[i].freq_hz, ftx_width_hz(proto)); }
             ScreenFtx_FeedDecodes(st.slot_utc_s, decs, n);
         }
     }
@@ -3120,6 +3286,7 @@ static void drive_ftx_slot_and_step(bool feed_screen, bool feed_prop, uint8_t pr
         fst->s_dbm         = s->s_dbm;
         fst->tx_active     = (s->tx_active != 0u) || Ftx_TxActive();
         fst->tx_queued     = Ftx_TxDue();
+        fst->auto_spot     = ts.ea2oy_ft8_spot != 0u;
         fst->slot_progress = Ftx_Progress();
         fst->utc_ms        = utc_ms;
         fst->time_src      = (uint8_t)Timesync_Source();

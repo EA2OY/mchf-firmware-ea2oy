@@ -15,6 +15,9 @@ bool Ftx_LookupCountry(const char* callsign, char* code_out, size_t max);
 /* Same lookup, writing the full DXCC entity name (e.g. "Spain", "United States"). */
 bool Ftx_LookupCountryName(const char* callsign, char* name_out, size_t max);
 
+/* Number of the DXCC entity (0..Ftx_CountryCount()-1), -1 if there is none. Same lookup. */
+int Ftx_LookupEntity(const char* callsign);
+
 /* Returns the number of DXCC entities in the compiled table. */
 uint16_t Ftx_CountryCount(void);
 

@@ -124,6 +124,7 @@ typedef struct
 
     /* -- results -- */
     ftx_decode_t* res_work; int n_work;
+    uint8_t level[54];
     ftx_decode_t* res_pub;  int n_pub;
     ftx_dedup_t*  dedup;
     ftx_hash_entry_t* hash;

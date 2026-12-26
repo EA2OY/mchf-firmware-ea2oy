@@ -36,6 +36,7 @@ static int32_t pack28(const char* callsign, const ftx_callsign_hash_interface_t*
 /// @param[in] hash_if Callsign hash table interface (can be NULL)
 /// @param[out] result Unpacked callsign (max size: 13 characters including the terminating \0)
 static int unpack28(uint32_t n28, uint8_t ip, uint8_t i3, const ftx_callsign_hash_interface_t* hash_if, char* result, ftx_field_t* field_type);
+static ftx_message_rc_t ftx_message_decode_dxpedition(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, char* message); // [EA2OY]
 
 /// Pack a non-standard base call into a 28-bit integer.
 static bool pack58(const ftx_callsign_hash_interface_t* hash_if, const char* callsign, uint64_t* n58);
@@ -423,6 +424,12 @@ ftx_message_rc_t ftx_message_decode(const ftx_message_t* msg, ftx_callsign_hash_
         field3 = NULL;
         rc = FTX_MESSAGE_RC_OK;
         break;
+    case FTX_MESSAGE_TYPE_DXPEDITION:
+        // [EA2OY] "K1ABC RR73; W9XYZ <KH1/KH7Z> -12", straight into message[]
+        rc = ftx_message_decode_dxpedition(msg, hash_if, message);
+        offsets->offsets[0] = 0;
+        field1 = NULL;
+        break;
     default:
         // not handled yet
         field1 = NULL;
@@ -451,6 +458,35 @@ ftx_message_rc_t ftx_message_decode(const ftx_message_t* msg, ftx_callsign_hash_
     }
 
     return rc;
+}
+
+// [EA2OY] DXpedition (fox) message: two calls (28 + 28 bits), 10 bit hash of the fox, report (5 bits)
+static ftx_message_rc_t ftx_message_decode_dxpedition(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, char* message)
+{
+    const uint8_t* p = msg->payload;
+    const uint32_t n28a = ((uint32_t)p[0] << 20) | ((uint32_t)p[1] << 12) | ((uint32_t)p[2] << 4) | (p[3] >> 4);
+    const uint32_t n28b = ((uint32_t)(p[3] & 0x0Fu) << 24) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 8) | p[6];
+    const uint32_t n10 = ((uint32_t)p[7] << 2) | (p[8] >> 6);
+    const int report = 2 * (int)((p[8] >> 1) & 0x1Fu) - 30;
+    char a[14], b[14], fox[14];
+    ftx_field_t type;
+    if (unpack28(n28a, 0, 1, hash_if, a, &type) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN1;
+    if (unpack28(n28b, 0, 1, hash_if, b, &type) < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN2;
+    lookup_callsign(hash_if, FTX_CALLSIGN_HASH_10_BITS, n10, fox);
+    const int v = report < 0 ? -report : report;
+    const char r[4] = { report < 0 ? '-' : '+', (char)('0' + v / 10), (char)('0' + v % 10), 0 };
+    if (strlen(a) + strlen(b) + strlen(fox) + 12u >= FTX_MAX_MESSAGE_LENGTH + 1u)
+        strcpy(fox, "<...>"); // too long for the text of a message
+    message = ft8_append_string(message, a);
+    message = ft8_append_string(message, " RR73; ");
+    message = ft8_append_string(message, b);
+    message = ft8_append_string(message, " ");
+    message = ft8_append_string(message, fox);
+    message = ft8_append_string(message, " ");
+    ft8_append_string(message, r);
+    return FTX_MESSAGE_RC_OK;
 }
 
 ftx_message_rc_t ftx_message_decode_std(const ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if,

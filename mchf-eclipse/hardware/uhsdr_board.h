@@ -718,6 +718,9 @@ typedef struct TransceiverState
     uint8_t ea2oy_scope_center; /* FENIX: 1 = tuned frequency centred (narrower x1 view), 0 = full width */
     uint8_t ea2oy_kbd_layout;  /* FENIX: USB keyboard 0 = Spanish, 1 = US */
     uint8_t ea2oy_ft8_fine;    /* FENIX: FT8 decoding 0 = normal, 1 = fine */
+    uint8_t ea2oy_ft8_cq_to;   /* FENIX: FT8 directed CQ, 0 = everybody */
+    uint8_t ea2oy_ft8_spot;    /* FENIX: FT8 looks for a free TX frequency */
+    uint8_t ea2oy_ft8_parity;  /* FENIX: FT8 slot of the CQ, 0 = even, 1 = odd */
     uint8_t ea2oy_iq96;        /* FENIX: 0 = 48 kHz, 1 = 96 kHz IQ sampling (scope width), applied at boot */
     uint8_t ea2oy_scope_clean; /* FENIX: 0 = Off, 1 = Auto (centre spike), 2 = Calibrated profile */
 

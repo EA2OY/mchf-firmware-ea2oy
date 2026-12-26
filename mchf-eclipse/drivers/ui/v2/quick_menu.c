@@ -26,7 +26,7 @@
 #define QM_SOFTKEY_H    20
 
 static const char* const s_mode_names[QM_MODE_COUNT] = {
-    "SSB", "CW", "FT8/FT4", "SSTV", "DIGI"
+    "SSB", "CW", "FT8/FT4", "SSTV", "DIGI", "FT8 2/2"
 };
 
 static const QuickMenuItemDef s_profiles[QM_MODE_COUNT][QUICKMENU_MAX_ITEMS] = {
@@ -53,12 +53,12 @@ static const QuickMenuItemDef s_profiles[QM_MODE_COUNT][QUICKMENU_MAX_ITEMS] = {
     [QM_MODE_FTX] = {
         { QM_OPT_FTX_PROTO,  "Protocol",       "Switch between FT8 (15s) / FT4 (7.5s) / FT2 (3.75s)" },
         { QM_OPT_FTX_AUTO,   "Sequencer",      "Cycle Manual / Semi-Auto / Full-Auto" },
-        { QM_OPT_FTX_PARITY, "TX Slot",        "Toggle Even / Odd transmission slot" },
-        { QM_OPT_POWER,      "TX Power",       "Adjust TX output power" },
-        { QM_OPT_FILTER,     "RX Filter",      "Select wide 3.2 kHz digital passband" },
-        { QM_OPT_FTX_FINE,   "FT8 Decoding",   "FINA reads weaker stations; shows the time it takes" },
-        { QM_OPT_THEME,      "UI Theme",       "Switch Dark / High Contrast / Night Red" },
-        { QM_OPT_TIME_SYNC,  "UTC Time Sync",  "Align clock seconds (SYNC / DT wizard)" },
+        { QM_OPT_FTX_CQ_TO,  "Directed CQ",    "Who the CQ is for: everybody, DX, POTA, SOTA..." },
+        { QM_OPT_FTX_PARITY, "TX Slot",        "Even / Odd slot for the CQ" },
+        { QM_OPT_FTX_SPOT,   "Free Frequency", "AUTO: looks for a free place at each new contact" },
+        { QM_OPT_FTX_ANSWER, "Answer CQs",     "TRANSMITS by itself: answers the CQs of new stations" },
+        { QM_OPT_FTX_WATCH,  "Watch Station",  "CAMB.: selected station  -/+: write one or a prefix" },
+        { QM_OPT_FTX_PAGE,   "More Options",   "Decoding, Hound, power, filter, AGC, theme, clock" },
     },
     [QM_MODE_SSTV] = {
         { QM_OPT_SSTV_MODE, "SSTV Mode",       "Auto VIS or force Robot36 / M1 / S1 / PD" },
@@ -69,6 +69,16 @@ static const QuickMenuItemDef s_profiles[QM_MODE_COUNT][QUICKMENU_MAX_ITEMS] = {
         { QM_OPT_POWER,     "TX Power",        "Adjust TX output power" },
         { QM_OPT_THEME,     "UI Theme",        "Switch Dark / High Contrast / Night Red" },
         { QM_OPT_TIME_SYNC, "UTC Time Sync",   "Open UTC Time Sync wizard" },
+    },
+    [QM_MODE_FTX2] = {
+        { QM_OPT_FTX_FINE,   "FT8 Decoding",   "FINA reads weaker stations; shows the time it takes" },
+        { QM_OPT_FTX_HOUND,  "Hound Mode",     "To call a DXpedition that works as Fox" },
+        { QM_OPT_POWER,      "TX Power",       "Adjust TX output power" },
+        { QM_OPT_FILTER,     "RX Filter",      "Select wide 3.2 kHz digital passband" },
+        { QM_OPT_AGC,        "AGC Mode",       "AGC setting for FT8/FT4 RX" },
+        { QM_OPT_THEME,      "UI Theme",       "Switch Dark / High Contrast / Night Red" },
+        { QM_OPT_TIME_SYNC,  "UTC Time Sync",  "Align clock seconds (SYNC / DT wizard)" },
+        { QM_OPT_FTX_PAGE,   "Back",           "First page of the FT8 options" },
     },
     [QM_MODE_DIGI] = {
         { QM_OPT_DIGI_MODE, "Digi Mode",       "Cycle RTTY / PSK31 / NAVTEX" },

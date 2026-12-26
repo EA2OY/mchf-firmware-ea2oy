@@ -625,7 +625,10 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_EA2OY_T1_TUNEFET                     442     // T1 TUNE via external MOSFET: 0=direct, 1=MOSFET (inverted)
 #define EEPROM_EA2OY_KBD_LAYOUT                     443     // USB keyboard: 0=Spanish, 1=US
 #define EEPROM_EA2OY_FT8_FINE                       444     // FT8 decoding: 0=normal, 1=fine (reads weaker stations, more processor)
-#define EEPROM_FIRST_UNUSED                         445		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_EA2OY_FT8_CQ_TO                      445     // FT8 directed CQ: index in the list of ui_v2_app.c, 0=everybody
+#define EEPROM_EA2OY_FT8_SPOT                       446     // FT8: look for a free TX frequency: 0=no, 1=yes
+#define EEPROM_EA2OY_FT8_PARITY                     447     // FT8 slot of the CQ: 0=even, 1=odd
+#define EEPROM_FIRST_UNUSED                         448		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)
 

@@ -89,6 +89,30 @@ int main(void)
             CHECK(st.slots_done == 0 && st.first_block == 0);
             Ftx_Stop();
         }
+    /* DXpedition message: two calls, 10 bits of the hash of the fox and the report */
+    {
+        uint8_t a[10], b[10], m[10] = { 0 };
+        char t[FTX_MSG_LEN];
+        CHECK(Ftx_StartEx(FTX_FT8, ccm, sizeof ccm, sram, sizeof sram));
+        CHECK(Ftx_PackMessage("EA2OY K1ABC FN42", a) && Ftx_PackMessage("W9XYZ K1ABC FN42", b));
+        const uint32_t na = (uint32_t)a[0] << 20 | a[1] << 12 | a[2] << 4 | a[3] >> 4;
+        const uint32_t nb = (uint32_t)b[0] << 20 | b[1] << 12 | b[2] << 4 | b[3] >> 4;
+        for (int known = 0; known < 2; known++) {
+            /* hash of KH1/KH7Z: worked out here on its own */
+            uint64_t n58 = 0;
+            const char* al = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
+            for (int i = 0; i < 11; i++) { n58 = n58 * 38u + (i < 8 ? (uint64_t)(strchr(al, "KH1/KH7Z"[i]) - al) : 0u); }
+            const uint32_t h10 = (uint32_t)((47055833459ull * n58) >> 54);
+            const uint32_t r5 = (-12 + 30) / 2;
+            m[0] = (uint8_t)(na >> 20); m[1] = (uint8_t)(na >> 12); m[2] = (uint8_t)(na >> 4);
+            m[3] = (uint8_t)(na << 4 | nb >> 24); m[4] = (uint8_t)(nb >> 16); m[5] = (uint8_t)(nb >> 8); m[6] = (uint8_t)nb;
+            m[7] = (uint8_t)(h10 >> 2); m[8] = (uint8_t)(h10 << 6 | r5 << 1); m[9] = 1u << 6;       /* n3 = 1, i3 = 0 */
+            if (known) { Ftx_HashAdd("KH1/KH7Z"); }
+            CHECK(Ftx_UnpackMessage(m, t));
+            CHECK(!strcmp(t, known ? "EA2OY RR73; W9XYZ <KH1/KH7Z> -12" : "EA2OY RR73; W9XYZ <...> -12"));
+        }
+        Ftx_Stop();
+    }
     puts(fails ? "FAILED" : "ALL PASSED");
     return fails;
 }

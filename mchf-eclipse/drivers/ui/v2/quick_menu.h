@@ -19,6 +19,7 @@ typedef enum {
     QM_MODE_FTX,
     QM_MODE_SSTV,
     QM_MODE_DIGI,
+    QM_MODE_FTX2,       /* second page of FT8 */
     QM_MODE_COUNT
 } QuickMenuMode_t;
 
@@ -42,7 +43,13 @@ typedef enum {
     QM_OPT_SSTV_SAVE,
     QM_OPT_DIGI_MODE,
     QM_OPT_DIGI_AFC,
-    QM_OPT_FTX_FINE
+    QM_OPT_FTX_FINE,
+    QM_OPT_FTX_CQ_TO,
+    QM_OPT_FTX_SPOT,
+    QM_OPT_FTX_ANSWER,
+    QM_OPT_FTX_WATCH,
+    QM_OPT_FTX_HOUND,
+    QM_OPT_FTX_PAGE
 } QuickMenuOptionId_t;
 
 typedef struct QuickMenuItemDef {

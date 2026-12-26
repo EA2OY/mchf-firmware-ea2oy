@@ -716,6 +716,10 @@ static void render_sim_screenshots(const char* outdir)
     QuickMenu_OnEncoder(UIV2_ENC2, +1); /* select Sequencer */
     save_ppm(outdir, "p3_quick_ft8_dark");
 
+    g_qm.mode = QM_MODE_FTX2;
+    QuickMenu_Update();
+    save_ppm(outdir, "p3_quick_ft8_page2");
+
     /* 7. Quick Menu CW (Night-Red) */
     g_qm.mode = QM_MODE_CW;
     Gfx_SetTheme(GFX_THEME_NIGHT_RED);

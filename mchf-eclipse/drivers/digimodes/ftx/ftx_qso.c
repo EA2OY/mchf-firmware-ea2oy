@@ -179,8 +179,42 @@ static void fmt_msg3(char* dst, size_t cap, const char* a, const char* b, const 
     dst[pos] = '\0';
 }
 
+/* "CQ DX": only fits in the message together with a standard callsign */
+static void format_cq(const ftx_qso_t* q, char out[8])
+{
+    const char* c = q->cfg.my_call;
+    const char* s = strchr(c, '/');
+    const size_t base = s ? (size_t)(s - c) : strlen(c);
+    const bool plain = base <= 6u && (!s || strcmp(s, "/P") == 0 || strcmp(s, "/R") == 0);
+    snprintf(out, 8u, (q->cfg.cq_to[0] && plain) ? "CQ %.4s" : "CQ", q->cfg.cq_to);
+}
+
+static int rank_of(const ftx_qso_t* q, const char* call)
+{
+    return q->hooks.rank ? q->hooks.rank(call, q->hooks.ctx) : 0;
+}
+
+/* the more wanted one, and among equals the strongest */
+static bool better(const ftx_qso_t* q, const char* call, int snr, const char* than, int than_snr)
+{
+    const int a = rank_of(q, call), b = rank_of(q, than);
+    return a != b ? a > b : snr > than_snr;
+}
+
+/* a new exchange begins: a free place to transmit, if there is somebody looking for it */
+static void choose_hz(ftx_qso_t* q)
+{
+    const uint16_t min_hz = q->cfg.hound ? FTX_QSO_HOUND_MIN_HZ : 0u;
+    uint16_t hz = q->hooks.pick_hz ? q->hooks.pick_hz(q->tx_parity, min_hz, q->hooks.ctx) : 0u;
+    if (!hz) {
+        hz = q->cfg.tx_audio_hz;
+    }
+    q->cfg.tx_audio_hz = clamp_audio_hz(hz < min_hz ? (uint16_t)(min_hz + 500u) : hz);
+}
+
 static void build_tx_message(ftx_qso_t* q)
 {
+    char cq[8];
     char g4[5];
     char rpt[5];
     format_grid4(q->cfg.my_grid, g4);
@@ -188,7 +222,8 @@ static void build_tx_message(ftx_qso_t* q)
 
     switch (q->state) {
     case FTX_QSO_CQ:
-        fmt_msg3(q->tx_msg, sizeof(q->tx_msg), "CQ", q->cfg.my_call, g4[0] ? g4 : NULL, NULL);
+        format_cq(q, cq);
+        fmt_msg3(q->tx_msg, sizeof(q->tx_msg), cq, q->cfg.my_call, g4[0] ? g4 : NULL, NULL);
         break;
     case FTX_QSO_REPLY:
         fmt_msg3(q->tx_msg, sizeof(q->tx_msg), q->dx_call, q->cfg.my_call, g4[0] ? g4 : rpt, NULL);
@@ -226,7 +261,11 @@ static bool arm_tx_now(ftx_qso_t* q)
     } else {
         q->tx_armed = true;
     }
-    q->tx_changed = !q->tx_armed;     /* refused: the previous message is still on the air */
+    if (q->tx_armed) {
+        memcpy(q->queued_msg, q->tx_msg, sizeof(q->queued_msg));
+    }
+    /* refused: another message is still on the air */
+    q->tx_changed = !q->tx_armed && strcmp(q->queued_msg, q->tx_msg) != 0;
     return q->tx_armed;
 }
 
@@ -341,6 +380,11 @@ void FtxQso_Touched(ftx_qso_t* q)
     }
 }
 
+static bool goes_back_to_cq(const ftx_qso_t* q)
+{
+    return q->cfg.auto_mode == FTX_AUTO_FULL && !q->cfg.hound && q->from_cq;
+}
+
 static void complete_qso(ftx_qso_t* q, uint32_t slot_utc_s)
 {
     if (q->state == FTX_QSO_RR73 && q->dx_call[0]) {
@@ -382,7 +426,7 @@ static void complete_qso(ftx_qso_t* q, uint32_t slot_utc_s)
     q->tx_armed = false;
     q->manual_ready = false;
 
-    if (q->cfg.auto_mode == FTX_AUTO_FULL) {
+    if (q->cfg.auto_mode == FTX_AUTO_FULL && !q->cfg.hound) {
         /* Try next unworked caller in queue, otherwise resume CQ */
         int best = -1;
         uint8_t band = current_band(q);
@@ -392,7 +436,7 @@ static void complete_qso(ftx_qso_t* q, uint32_t slot_utc_s)
             if (q->cfg.dup_check && FtxQso_IsDuplicate(q, c->call, band, mode)) {
                 continue;
             }
-            if (best < 0 || c->snr > q->callers[best].snr) {
+            if (best < 0 || better(q, c->call, c->snr, q->callers[best].call, q->callers[best].snr)) {
                 best = i;
             }
         }
@@ -421,6 +465,8 @@ static void complete_qso(ftx_qso_t* q, uint32_t slot_utc_s)
             (void)arm_tx_now(q);
             return;
         }
+    }
+    if (goes_back_to_cq(q)) {
         q->state = FTX_QSO_CQ;
         q->tx_parity = q->cfg.cq_parity & 1u;
         (void)arm_tx_now(q);
@@ -485,11 +531,12 @@ void FtxQso_SetTxAudioHz(ftx_qso_t* q, uint16_t hz)
 
 void FtxQso_StartCq(ftx_qso_t* q)
 {
-    if (!q || !q->cfg.my_call[0]) {
+    if (!q || !q->cfg.my_call[0] || q->cfg.hound) {       /* a hound never calls CQ */
         return;
     }
     FtxQso_Touched(q);
     forget_last(q);
+    q->from_cq = true;
     q->state = FTX_QSO_CQ;
     q->dx_call[0] = '\0';
     q->dx_grid[0] = '\0';
@@ -499,6 +546,7 @@ void FtxQso_StartCq(ftx_qso_t* q)
     q->retries = 0u;
     q->qso_logged = false;
     q->caller_count = 0u;
+    choose_hz(q);
     (void)arm_tx_now(q);
 }
 
@@ -518,6 +566,8 @@ bool FtxQso_ReplyTo(ftx_qso_t* q, const ftx_decode_t* dec)
     FtxQso_Touched(q);
     forget_last(q);
     uint8_t rx_parity = slot_parity_for(q->cfg.proto, dec->slot_utc_s);
+    const bool same = q->state != FTX_QSO_IDLE && calls_equal(q->dx_call, p.from_call);
+    q->from_cq = !q->cfg.auto_answer;
     copy_upper(q->dx_call, sizeof(q->dx_call), p.from_call);
     copy_upper(q->dx_grid, sizeof(q->dx_grid), p.grid);
     q->rst_sent = dec->snr;
@@ -539,6 +589,9 @@ bool FtxQso_ReplyTo(ftx_qso_t* q, const ftx_decode_t* dec)
     } else {
         q->state = FTX_QSO_REPLY;
     }
+    if (!same) {
+        choose_hz(q);
+    }
     return arm_tx_now(q);
 }
 
@@ -557,6 +610,7 @@ void FtxQso_Abort(ftx_qso_t* q)
         return;
     }
     forget_last(q);
+    q->cfg.auto_answer = false;       /* stopped means stopped: the operator switches it on again */
     q->state = FTX_QSO_IDLE;
     q->dx_call[0] = '\0';
     q->dx_grid[0] = '\0';
@@ -591,6 +645,77 @@ void FtxQso_ToggleCqOnly(ftx_qso_t* q)
         return;
     }
     q->cfg.cq_only = !q->cfg.cq_only;
+}
+
+static uint32_t dup_hash(const char* call, uint8_t band, uint8_t proto);
+
+void FtxQso_SetAutoAnswer(ftx_qso_t* q, bool on)
+{
+    if (!q) {
+        return;
+    }
+    FtxQso_Touched(q);
+    memset(q->tried, 0, sizeof(q->tried));
+    q->cfg.auto_answer = on && q->cfg.my_call[0] != '\0';
+    if (q->cfg.auto_answer) {
+        q->cfg.auto_mode = FTX_AUTO_FULL;
+        q->cfg.hound = false;
+    }
+}
+
+void FtxQso_SetHound(ftx_qso_t* q, bool on)
+{
+    if (!q) {
+        return;
+    }
+    if (q->cfg.hound != on) {
+        FtxQso_Abort(q);
+    }
+    q->cfg.hound = on;
+}
+
+static void remember_tried(ftx_qso_t* q, const char* call)
+{
+    q->tried[q->tried_head] = dup_hash(call, 0u, 0u);
+    q->tried_head = (uint8_t)((q->tried_head + 1u) % FTX_QSO_TRIED);
+}
+
+/* the CQ worth answering: to everybody, not worked, not called in vain a moment ago */
+static void answer_best_cq(ftx_qso_t* q, uint8_t rx_parity, const ftx_decode_t* decs, int n)
+{
+    ftx_parsed_msg_t p, best;
+    int bi = -1;
+    memset(&best, 0, sizeof(best));
+    for (int i = 0; i < n && decs != NULL; i++) {
+        if (!FtxQso_ParseMsg(decs[i].text, q->cfg.my_call, &p) || p.kind != FTX_MSG_CQ || p.unknown_hash ||
+            p.directed || calls_equal(p.from_call, q->cfg.my_call) || rank_of(q, p.from_call) < 0 ||
+            FtxQso_IsDuplicate(q, p.from_call, current_band(q), current_mode(q))) {
+            continue;
+        }
+        const uint32_t h = dup_hash(p.from_call, 0u, 0u);
+        bool tried = h == 0u;
+        for (unsigned k = 0; k < FTX_QSO_TRIED; k++) {
+            tried = tried || q->tried[k] == h;
+        }
+        if (!tried && (bi < 0 || better(q, p.from_call, decs[i].snr, best.from_call, decs[bi].snr))) {
+            bi = i;
+            best = p;
+        }
+    }
+    if (bi < 0) {
+        return;
+    }
+    copy_upper(q->dx_call, sizeof(q->dx_call), best.from_call);
+    copy_upper(q->dx_grid, sizeof(q->dx_grid), best.grid);
+    q->rst_sent = decs[bi].snr;
+    q->rst_rcvd = QSO_RST_NONE;
+    q->tx_parity = (uint8_t)(rx_parity ^ 1u);
+    q->retries = 0u;
+    q->qso_logged = false;
+    q->from_cq = false;
+    q->state = FTX_QSO_REPLY;
+    choose_hz(q);
+    (void)arm_tx_now(q);
 }
 
 static void record_caller_cand(ftx_qso_t* q, const ftx_parsed_msg_t* p,
@@ -645,6 +770,7 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
     bool matched_active_dx = false;
     ftx_parsed_msg_t active_dx_msg;
     int8_t active_dx_snr = -24;
+    uint16_t active_dx_hz = 0u;
     memset(&active_dx_msg, 0, sizeof(active_dx_msg));
 
     for (int i = 0; i < n_decs && decs != NULL; i++) {
@@ -652,17 +778,19 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
         if (!FtxQso_ParseMsg(decs[i].text, q->cfg.my_call, &p)) {
             continue;
         }
-        if (p.is_for_me && !p.unknown_hash && p.from_call[0]) {
-            if (q->dx_call[0] && calls_equal(p.from_call, q->dx_call)) {
+        if (p.is_for_me && (!p.unknown_hash || (p.fox && q->cfg.hound)) && p.from_call[0]) {
+            if (q->dx_call[0] && (calls_equal(p.from_call, q->dx_call) || (p.fox && q->cfg.hound))) {
                 matched_active_dx = true;
                 active_dx_msg = p;
                 active_dx_snr = decs[i].snr;
+                active_dx_hz = decs[i].freq_hz;
             } else if (is_last(q, p.from_call) && p.extra_kind == FTX_EX_R_REPORT) {
                 last_repeats_report = true;     /* already in the log: never a new contact */
-            } else if (opens_qso(&p)) {
+            } else if (opens_qso(&p) && !q->cfg.hound) {
                 if (!(q->cfg.dup_check && FtxQso_IsDuplicate(q, p.from_call, band, mode))) {
                     record_caller_cand(q, &p, decs[i].snr, rx_parity);
-                    if (best_caller_idx < 0 || decs[i].snr > decs[best_caller_idx].snr) {
+                    if (best_caller_idx < 0 ||
+                        better(q, p.from_call, decs[i].snr, best_caller_msg.from_call, decs[best_caller_idx].snr)) {
                         best_caller_idx = i;
                         best_caller_msg = p;
                     }
@@ -687,6 +815,9 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
     }
 
     if (q->state == FTX_QSO_IDLE) {
+        if (q->cfg.auto_answer && q->cfg.auto_mode == FTX_AUTO_FULL && !q->limit_hit && q->cfg.my_call[0]) {
+            answer_best_cq(q, rx_parity, decs, n_decs);
+        }
         return;
     }
 
@@ -744,6 +875,9 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
             q->rst_rcvd = active_dx_msg.snr;
             if (q->state == FTX_QSO_REPLY || q->state == FTX_QSO_REPORT) {
                 q->state = FTX_QSO_R_REPORT;
+                if (q->cfg.hound && active_dx_hz) {
+                    q->cfg.tx_audio_hz = clamp_audio_hz(active_dx_hz);      /* the fox listens on its own frequency */
+                }
                 prepare_or_arm_tx(q);
             }
             break;
@@ -764,6 +898,12 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
             break;
 
         case FTX_EX_RR73:
+            if (q->cfg.hound) {                       /* the fox does not wait for a 73 */
+                if (q->state == FTX_QSO_R_REPORT) {
+                    complete_qso(q, slot_utc_s);
+                }
+                break;
+            }
             if (q->state == FTX_QSO_REPORT || q->state == FTX_QSO_R_REPORT ||
                 q->state == FTX_QSO_RRR || q->state == FTX_QSO_RR73) {
                 q->state = FTX_QSO_73;
@@ -793,7 +933,10 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
                 return;
             }
         }
-        if (q->retries >= q->cfg.max_retries) {
+        if (q->retries >= q->cfg.max_retries && !(q->cfg.hound && q->state == FTX_QSO_REPLY)) {
+            if (q->cfg.auto_answer) {
+                remember_tried(q, q->dx_call);
+            }
             q->dx_call[0] = '\0';
             q->dx_grid[0] = '\0';
             q->rst_sent = QSO_RST_NONE;
@@ -801,7 +944,7 @@ void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t*
             q->retries = 0u;
             q->tx_armed = false;
             q->manual_ready = false;
-            if (q->cfg.auto_mode == FTX_AUTO_FULL) {
+            if (goes_back_to_cq(q)) {
                 q->state = FTX_QSO_CQ;
                 q->tx_parity = q->cfg.cq_parity & 1u;
                 (void)arm_tx_now(q);
@@ -866,10 +1009,10 @@ bool FtxQso_ParseMsg(const char* text, const char* my_call, ftx_parsed_msg_t* ou
     char buf[FTX_MSG_LEN + 4];
     copy_upper(buf, sizeof(buf), text);
 
-    char tok[4][16];
+    char tok[5][16];
     int ntok = 0;
     char* p = buf;
-    while (*p && ntok < 4) {
+    while (*p && ntok < 5) {
         while (*p == ' ') {
             p++;
         }
@@ -905,10 +1048,12 @@ bool FtxQso_ParseMsg(const char* text, const char* my_call, ftx_parsed_msg_t* ou
                 copy_upper(out->grid, sizeof(out->grid), tok[2]);
                 out->extra_kind = FTX_EX_GRID;
             } else {
+                out->directed = true;
                 strip_brackets(tok[2], out->from_call, sizeof(out->from_call),
                                &out->is_hashed, &out->unknown_hash);
             }
         } else {
+            out->directed = true;
             strip_brackets(tok[2], out->from_call, sizeof(out->from_call),
                            &out->is_hashed, &out->unknown_hash);
             if (is_grid4_str(tok[3])) {
@@ -917,6 +1062,16 @@ bool FtxQso_ParseMsg(const char* text, const char* my_call, ftx_parsed_msg_t* ou
             }
         }
         return out->from_call[0] != '\0';
+    }
+
+    if (ntok == 5 && strcmp(tok[1], "RR73;") == 0) {
+        /* DXpedition: "K1ABC RR73; W9XYZ <KH1/KH7Z> -12" is two messages. The one for us, or else the second */
+        const bool first = calls_equal(tok[0], my_call);
+        out->fox = true;
+        memcpy(tok[0], tok[first ? 0 : 2], sizeof(tok[0]));
+        memcpy(tok[1], tok[3], sizeof(tok[1]));
+        memcpy(tok[2], first ? "RR73" : tok[4], first ? 5u : sizeof(tok[2]));
+        ntok = 3;
     }
 
     out->kind = FTX_MSG_DIRECTED;

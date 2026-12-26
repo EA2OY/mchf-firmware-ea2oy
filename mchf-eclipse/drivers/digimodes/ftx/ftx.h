@@ -111,6 +111,8 @@ uint8_t Ftx_Progress(void);                              /* 0..100 within the cu
 /* The previous slot is still being decoded. It ends by itself at most FTX_LATE_MS_* after the slot boundary, so the
  * integration waits for it before Ftx_TxStart: the message to send may depend on it. */
 bool    Ftx_RxPending(void);
+/* Mean level of each 50 Hz of the audio in the slot just decoded, in half dB (0: not known), to look for a free place */
+void    Ftx_Levels(uint8_t out[54]);
 uint8_t Ftx_State(void);                                 /* ftx_state_t */
 #define FTX_LATE_MS_FT8   1000u
 #define FTX_LATE_MS_FT4   600u

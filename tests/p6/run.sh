@@ -22,6 +22,7 @@ cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -DGFX_
   "$(cygpath -w "$LOG/log_util.c")" \
   "$(cygpath -w "$FTX/ftx_cty.c")" \
   "$(cygpath -w "$FTX/ftx_geo.c")" \
+  "$(cygpath -w "$FTX/ftx_ops.c")" \
   "$(cygpath -w "$FTX/ftx_qso.c")" \
   "$(cygpath -w "$FTX/screen_ftx.c")" \
   "$(cygpath -w "$COMMON/station_id.c")" \

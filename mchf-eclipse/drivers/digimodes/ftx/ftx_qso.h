@@ -14,6 +14,8 @@
 #define FTX_QSO_DEFAULT_TX_LIMIT 20u  /* transmissions in a row with nobody touching the radio */
 #define FTX_QSO_NO_TX_LIMIT   255u
 #define FTX_QSO_RR73_REPEATS  2u      /* RR73 sent again when the other station did not get it */
+#define FTX_QSO_TRIED         8u      /* stations auto_answer does not insist on */
+#define FTX_QSO_HOUND_MIN_HZ  1000u   /* hounds call from here up, the fox is below */
 #define FTX_QSO_RR73_SLOTS    6u      /* ... heard within this many receive slots */
 
 typedef enum {
@@ -60,6 +62,8 @@ typedef struct {
     bool             is_for_me;
     bool             is_hashed;
     bool             unknown_hash;
+    bool             directed;     /* CQ DX, CQ POTA... */
+    bool             fox;          /* DXpedition message: from_call comes from 10 bits only */
 } ftx_parsed_msg_t;
 
 typedef struct {
@@ -74,6 +78,9 @@ typedef struct {
     bool           use_rrr;        /* false = RR73 (default), true = RRR -> 73 */
     bool           dup_check;      /* true = skip already-worked callsigns */
     uint8_t        max_retries;    /* 0 -> FTX_QSO_DEFAULT_RETRY */
+    char           cq_to[5];       /* directed CQ: "DX", "POTA"... "" = everybody */
+    bool           auto_answer;    /* AUTO and idle: answers the best CQ by itself. Off after any Abort */
+    bool           hound;          /* calling a DXpedition in Fox/Hound mode */
     uint8_t        tx_limit;       /* 0 -> FTX_QSO_DEFAULT_TX_LIMIT, FTX_QSO_NO_TX_LIMIT = none */
 } ftx_qso_cfg_t;
 
@@ -84,6 +91,10 @@ typedef struct {
     uint64_t (*now_ms)(void* ctx);
     uint8_t  (*time_src)(void* ctx);
     void*    ctx;
+    /* optional: how much this station matters (more first). Negative: never called by auto_answer */
+    int      (*rank)(const char* call, void* ctx);
+    /* optional: audio frequency for a new exchange, not below min_hz (0: any). Returns 0 to leave it alone */
+    uint16_t (*pick_hz)(uint8_t parity, uint16_t min_hz, void* ctx);
 } ftx_qso_hooks_t;
 
 typedef struct {
@@ -112,7 +123,11 @@ typedef struct {
     char            tx_msg[FTX_MSG_LEN];
 
     uint8_t         tx_run;        /* transmissions since the operator last touched the radio */
+    char            queued_msg[FTX_MSG_LEN];   /* last message the modem took */
     bool            tx_changed;    /* the state moved on while the previous message was on the air */
+    bool            from_cq;       /* AUTO goes back to CQ after this contact */
+    uint32_t        tried[FTX_QSO_TRIED];      /* called by auto_answer without success */
+    uint8_t         tried_head;
     bool            limit_hit;     /* stopped by tx_limit: shown until the next touch */
 
     /* Last contact finished with our RR73: he repeats his R-report if he did not get it */
@@ -152,6 +167,9 @@ bool FtxQso_SendNext(ftx_qso_t* q);
 void FtxQso_Abort(ftx_qso_t* q);
 void FtxQso_CycleAutoMode(ftx_qso_t* q);
 void FtxQso_ToggleCqOnly(ftx_qso_t* q);
+/* Both switch the other one off. auto_answer selects AUTO; nothing is sent until a CQ is heard */
+void FtxQso_SetAutoAnswer(ftx_qso_t* q, bool on);
+void FtxQso_SetHound(ftx_qso_t* q, bool on);
 
 void FtxQso_OnSlotDecodes(ftx_qso_t* q, uint32_t slot_utc_s, const ftx_decode_t* decs, int n_decs);
 void FtxQso_OnTxSent(ftx_qso_t* q, uint32_t slot_utc_s);
