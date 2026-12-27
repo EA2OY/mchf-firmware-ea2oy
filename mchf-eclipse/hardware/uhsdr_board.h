@@ -478,6 +478,7 @@ typedef struct TransceiverState
 #define TX_DISABLE_USER         2
 #define TX_DISABLE_OUTOFRANGE	4
 #define TX_DISABLE_RXMODE       8
+#define TX_DISABLE_APP          16      // FENIX: the Morse trainer is open
     uint8_t	tx_disable;		// >0 if no transmit permitted, use RadioManagement_IsTxDisabled() to get boolean
 
     uint16_t	flags1;					// Used to hold individual status flags, stored in EEPROM location "EEPROM_FLAGS1"

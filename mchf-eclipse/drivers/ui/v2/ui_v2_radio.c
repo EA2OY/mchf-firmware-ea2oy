@@ -725,6 +725,7 @@ void UiV2Radio_KeyerKey(uint8_t key, uint8_t hold)
     UiDriver_KeyerKey(key, hold);
 }
 
+void UiV2Radio_BlockTx(uint8_t on) { if (on) { ts.tx_disable |= TX_DISABLE_APP; } else { ts.tx_disable &= (uint8_t)~TX_DISABLE_APP; } }
 uint8_t UiV2Radio_TxDisabled(void) { return RadioManagement_IsTxDisabled() ? 1u : 0u; }
 
 void UiV2Radio_SetDigiMode(uint8_t digital_mode)

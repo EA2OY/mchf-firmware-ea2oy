@@ -216,8 +216,8 @@ static int morse_test(void)
     int bad = 0;
     State st = state_save();
     for (int g = 0; g < 4; g++) { state_load(&st); boot(); int ms = 0; const int r = morse_game(g, 12, &ms); printf("morse %s: %d/12 heard and right, dot %d ms\n", nm[g], r, ms); bad += r != 12; }
-    state_load(&st); state_free(&st); boot(); sc_morse_pile(); run(182000); bad += strcmp(Screen_Current()->name, "MORSE") != 0;
-    key(BUTTON_F5_PRESSED); key(BUTTON_F5_PRESSED); { float b[8]; bad += Morse_Isr(b, 8) || Screen_Current() != &MainScreen; }
+    state_load(&st); state_free(&st); boot(); sim.tx_dis = 1; sc_morse_pile(); bad += sim.tx_dis != 17; run(182000); bad += strcmp(Screen_Current()->name, "MORSE") != 0;
+    key(BUTTON_F5_PRESSED); key(BUTTON_F5_PRESSED); { float b[8]; bad += Morse_Isr(b, 8) || Screen_Current() != &MainScreen || sim.tx_dis != 1; }
     printf("morse: %s\n", bad ? "FAILED" : "ok");
     return bad;
 }

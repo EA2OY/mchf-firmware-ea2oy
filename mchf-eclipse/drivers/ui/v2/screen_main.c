@@ -335,9 +335,7 @@ static void draw_vfo_header(void)
     if (cur_state.split)        { x = hdr_pill(x, "SPL", WPILL_WARN, MAINSCR_HDR_SPLIT, reserve); }
     if (cur_state.mem_label[0]) { x = hdr_pill(x, cur_state.mem_label, WPILL_WARN, MAINSCR_HDR_MEM, reserve); }
 
-    if (L->needle) {
-        draw_vfo_b();
-    } else if (cur_state.vfo_b_freq_hz > 0u) {
+    if (!L->needle && cur_state.vfo_b_freq_hz > 0u) {
         uint32_t bf = cur_state.vfo_b_freq_hz;
         char bstr[20];
         snprintf(bstr, sizeof bstr, "%lu.%03lu.%01lu",
@@ -691,7 +689,7 @@ static bool        s_ovl_valid;          /* false after a full-screen repaint */
 static char        s_ovl_label[12];
 static const char* s_ovl_banner;
 #define OVL_LBL_X   (X_SPEC + 2)
-#define OVL_LBL_W   34
+#define OVL_LBL_W   32
 #define OVL_BAN_X   36
 #define OVL_BAN_W   248
 #define OVL_BAN_H   22
@@ -883,7 +881,7 @@ static void draw_spectrum(void)
         if (osd_on && row < osd_rows)                    { s0 = osd_c0; s1 = osd_c1; }
         else if (banner && row >= ban_r0 && row < ban_r1) { s0 = ban_c0; s1 = ban_c1; }
         if (s1 > s0) {
-            Gfx_Blit(X_SPEC + c0, Y_SPEC + row, s0 - c0, 1, rbuf + c0);
+            if (s0 > c0) { Gfx_Blit(X_SPEC + c0, Y_SPEC + row, s0 - c0, 1, rbuf + c0); }
             c0 = s1;
         }
         Gfx_Blit(X_SPEC + c0, Y_SPEC + row, W_SPEC - c0, 1, rbuf + c0);
@@ -1133,6 +1131,7 @@ static void main_draw_full(void)
 
     draw_status_bar(false);
     draw_vfo_header();
+    if (L->needle) { draw_vfo_b(); }
     draw_vfo_freq(true);
     draw_meter(true);
     draw_spectrum();
@@ -1151,6 +1150,15 @@ static void main_draw_full(void)
     drawn_state = cur_state;
     drawn_theme = (uint8_t)Gfx_GetTheme();
     dirty_all = false;
+}
+
+/* what the label of the band says: band, segment and CB channel */
+static uint32_t band_tag_key(const MainScreenState* st)
+{
+    const uint32_t tf = effective_tx_freq(st);
+    const BandPlanBand* b = BandPlan_FindBand(tf);
+    const BandPlanMode m = BandPlan_ModeAt(tf);
+    return (b ? b->min_hz : 0u) + (uint32_t)m + (m == BP_MODE_CB ? 16u * (uint32_t)(1 + Cb_ChannelAt(st->freq_hz)) : 0u);
 }
 
 static void main_update(void)
@@ -1189,7 +1197,7 @@ static void main_update(void)
         (cur_state.tx_active != drawn_state.tx_active) ||
         (cur_state.tune_active != drawn_state.tune_active) ||
         (cur_state.vfo_b_freq_hz != drawn_state.vfo_b_freq_hz) ||
-        (effective_tx_freq(&cur_state) != effective_tx_freq(&drawn_state)) ||
+        band_tag_key(&cur_state) != band_tag_key(&drawn_state) ||      /* not at every step of the dial: it would blink */
         (cur_state.power_state != drawn_state.power_state) ||
         (cur_state.freq_lock != drawn_state.freq_lock) ||
         (strcmp(cur_state.power_str, drawn_state.power_str) != 0) ||
@@ -1198,6 +1206,10 @@ static void main_update(void)
         (strcmp(cur_state.tx_src, drawn_state.tx_src) != 0);
     if (vfo_hdr_changed) {
         draw_vfo_header();
+    }
+    if (L->needle && (cur_state.vfo_b_freq_hz != drawn_state.vfo_b_freq_hz || cur_state.split != drawn_state.split ||
+                      cur_state.active_vfo != drawn_state.active_vfo)) {
+        draw_vfo_b();
     }
     bool step_changed =
         (cur_state.tuning_step_hz != drawn_state.tuning_step_hz) ||
@@ -1264,7 +1276,7 @@ static void main_update(void)
             cur_state.rx_filter_hi_hz != drawn_state.rx_filter_hi_hz) {
             draw_waterfall();
             /* the strip rows are not touched by the waterfall rows: repaint it only when needed */
-            if (dec_changed || !cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
+            if (dec_changed || strcmp(cur_state.decoder_text, drawn_state.decoder_text) != 0 || !cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
                 draw_decoder_strip();
             }
         } else if (cur_state.decoder_active &&

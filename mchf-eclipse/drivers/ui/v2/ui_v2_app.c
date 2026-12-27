@@ -3730,7 +3730,7 @@ void UiV2_Init(void)
     DigiTextView_SetActionCallback(dtv_action);
     FaxApp_Init(fax_listen, UiV2_ReturnToMain);
     FaxApp_RegisterTouch();
-    MorseApp_Init((uint16_t*)ts.ea2oy_morse, HAL_GetTick, UiV2_ReturnToMain);
+    MorseApp_Init((uint16_t*)ts.ea2oy_morse, HAL_GetTick, UiV2_ReturnToMain, UiV2Radio_BlockTx);
     Screen_SetTouchHandler(&Morse_Screen, MorseApp_OnTouch);
 
     Screen_SetTouchHandler(&MenuV2_Screen, MenuV2_OnTouch);

@@ -173,6 +173,7 @@ void        UiV2Radio_ToggleTxDisable(void);            /* native UiAction_Toggl
 void        UiV2Radio_ToggleFreqLock(void);
 void        UiV2Radio_KeyerKey(uint8_t key, uint8_t hold);     /* native keyer F1..F5 */
 void        UiV2Radio_SetDigiMode(uint8_t digital_mode);
+void        UiV2Radio_BlockTx(uint8_t on);              /* no RF from the PTT, the paddle or CAT while an application is open; the user's own block is another bit */
 uint8_t     UiV2Radio_TxDisabled(void);
 void        UiV2Radio_DigiSpeedNext(void);              /* PSK / RTTY speed, wraps */
 void        UiV2Radio_RttyShiftNext(void);

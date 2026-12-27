@@ -119,6 +119,7 @@ void UiV2Radio_PowerLevelDown(void) { NOTE(); sim.power = (uint8_t)((sim.power +
 void UiV2Radio_EncoderKey(uint8_t e, uint8_t h) { NOTE(); (void)h; if (e < 3) { sim.enc_sel[e]++; } }
 void UiV2Radio_SaveConfig(void) { NOTE(); sim.saves++; }
 void UiV2Radio_ToggleTxDisable(void) { NOTE(); sim.tx_dis ^= 1; }
+void UiV2Radio_BlockTx(uint8_t on) { if (on) { sim.tx_dis |= 16; } else { sim.tx_dis &= (uint8_t)~16; } }
 void UiV2Radio_MeterNext(void) { NOTE(); ts.tx_meter_mode = (uint8_t)((ts.tx_meter_mode + 1) % 3); }
 const char* UiV2Radio_BandName(int b) { return (b >= 0 && b < MAX_BAND_NUM) ? k_bands[b].name : ""; }
 uint8_t UiV2Radio_BandEnabled(int b) { return (uint8_t)(b <= BAND_MODE_10 || b == BAND_MODE_160); }

@@ -38,6 +38,12 @@ typedef struct {
     bool     tone;
     float    ph, inc, vol;
 } Voice;
+#ifdef _MSC_VER
+#define BARRIER() _ReadWriteBarrier()
+#include <intrin.h>
+#else
+#define BARRIER() __asm__ volatile ("" ::: "memory")
+#endif
 static Voice s_v[VOICES];
 static volatile bool s_open, s_lamp;
 
@@ -56,6 +62,7 @@ static void play(uint32_t n, const char* t, uint32_t wpm, uint32_t eff, uint32_t
 {
     Voice* v = &s_v[n];
     v->on = false;
+    BARRIER();
     snprintf(v->t, sizeof v->t, "%s", t);
     v->dot = 57600u / wpm;                                   /* 1.2 s / wpm, 48 kHz */
     /* PARIS: 31 dots of letters and 19 of gaps; the gaps take what is missing down to the effective speed */
@@ -66,6 +73,7 @@ static void play(uint32_t n, const char* t, uint32_t wpm, uint32_t eff, uint32_t
     v->ph = 0.0f;
     v->inc = 2.0f * (float)hz / 48000.0f;
     v->vol = (float)vol * 70.0f;
+    BARRIER();
     v->on = v->t[0] != '\0';
 }
 
@@ -112,6 +120,7 @@ static struct {
     uint16_t* cfg;
     uint32_t (*now)(void);
     void     (*leave)(void);
+    void     (*block)(uint8_t on);
     uint32_t seed, t, end;          /* t: when the state ends */
     uint32_t points, top, done, right, wpm;
     uint8_t  page, game, state, row, lamp, ac_n, ac_ok, again;
@@ -131,7 +140,11 @@ static bool     longer(void) { return (M.cfg[1] >> 8) != 0u; }
 static void set0(uint32_t k, uint32_t w)  { M.cfg[0] = (uint16_t)(k | (w << 8)); }
 static void set1(uint32_t hz, bool l)     { M.cfg[1] = (uint16_t)(hz / 25u | (l ? 256u : 0u)); }
 
-void MorseApp_Init(uint16_t* cfg, uint32_t (*now_ms)(void), void (*leave)(void)) { M.cfg = cfg; M.now = now_ms; M.leave = leave; M.cur = -1; }
+void MorseApp_Init(uint16_t* cfg, uint32_t (*now_ms)(void), void (*leave)(void), void (*block_tx)(uint8_t on))
+{
+    M.block = block_tx;
+    M.cfg = cfg; M.now = now_ms; M.leave = leave; M.cur = -1;
+}
 
 static uint32_t rnd(uint32_t n) { M.seed ^= M.seed << 13; M.seed ^= M.seed >> 17; M.seed ^= M.seed << 5; return n ? M.seed % n : 0u; }
 
@@ -570,8 +583,8 @@ bool MorseApp_OnUsbKey(uint8_t usage, char ch)
     return true;
 }
 
-static void morse_enter(void)  { hush(); M.page = P_MENU; M.dirty = true; s_open = true; }
-static void morse_exit(void)   { s_open = false; hush(); }
+static void morse_enter(void)  { hush(); M.page = P_MENU; M.dirty = true; s_open = true; if (M.block) { M.block(1u); } }
+static void morse_exit(void)   { s_open = false; hush(); if (M.block) { M.block(0u); } }
 static void morse_update(void)
 {
     if (M.dirty) { morse_draw_full(); return; }
