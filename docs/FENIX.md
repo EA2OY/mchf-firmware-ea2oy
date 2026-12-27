@@ -36,7 +36,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.8 | `bc7ecfa5` | Compilada (JTTY, concurso, CQ de voz grabado en la radio y con repetición, teclado USB y hub, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
 | Beta 2.9 | `3ec0dc0a` | Publicada el 2026-12-26 (mejoras traídas de LINCE 7300: lectura FT8 fina, países nuevos, vigilar, CQ dirigido, frecuencia libre, Hound; WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS, largo del hilo). MD5 `de46433114036edc0ddc9f17dc2f1e63` |
 | Beta 2.9.1 | `828669d1` | No se publicó: va dentro de la 3.0 (FT8: F1 corto = menú rápido, F1 largo = CQ, PARAR inmediato) |
-| Beta 3.0 | `c6b94b60` | Compilada, **sin publicar** (ROE inventada corregida, tres paneles, entrenador de Morse, fax con emisoras y horarios, avisos NAVTEX, WSPR por banda, táctil de todas las pantallas). MD5 `7ad2320689f11962b8798f960824de9a` |
+| Beta 3.0 | `c6b94b60` | Publicada el 2026-12-27, sin probar en la radio (ROE inventada corregida, tres paneles, entrenador de Morse, fax con emisoras y horarios, avisos NAVTEX, WSPR por banda, táctil de todas las pantallas). MD5 `7ad2320689f11962b8798f960824de9a` |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
