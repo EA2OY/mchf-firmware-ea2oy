@@ -35,6 +35,7 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.12 | `08c83bff` | Compilada (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
 | Beta 2.8 | `bc7ecfa5` | Compilada (JTTY, concurso, CQ de voz grabado en la radio y con repetición, teclado USB y hub, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
 | Beta 2.9 | `3ec0dc0a` | Publicada el 2026-12-26 (mejoras traídas de LINCE 7300: lectura FT8 fina, países nuevos, vigilar, CQ dirigido, frecuencia libre, Hound; WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS, largo del hilo). MD5 `de46433114036edc0ddc9f17dc2f1e63` |
+| Beta 2.9.1 | `828669d1` | Compilada, **sin publicar** (FT8: F1 corto = menú rápido, F1 largo = CQ, PARAR inmediato). MD5 `2e177baf4f98243e1487c14ae9052337` |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -181,6 +182,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D48 | WSPR RX, balizas y DSC usan un modo digital nuevo **solo de recepción** (`DigitalMode_LISTEN` = 12): el PTT da silencio | Una sola toma de audio para los tres y sin RAM estática nueva | Un modo por aplicación |
 | D49 | El historial de SSTV (32 kB) va al bloque de 40 kB | Las líneas de hasta 1,05 s no caben con el resto en el overlay | Dejar fuera los modos largos |
 | D50 | Los textos propios son las tres macros del keyer, sin EEPROM nueva. Un texto con un dato que falta **no se envía** | No sale nada a medias al aire | Zona nueva en la EEPROM |
+| D51 | En FT8/FT4/FT2, F1 corto = menú rápido, F1 largo = CQ y, si hay algo en marcha, cualquier pulsación = PARAR y corta el mensaje en el aire. El menú se abre con «More Options» elegida | Igual que en la pantalla principal (D9): el toque por costumbre no transmite, y F1 dos veces solo pasa de página | F1 corto = CQ; un menú con la última opción elegida (podía ser «Answer CQs») |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---

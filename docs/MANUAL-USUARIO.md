@@ -6,7 +6,7 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.9** (rama `ea2oy`): FT8 con lectura fina y ayudas (§8.1), siete modos más de
+**Estado del firmware:** **Beta 2.9.1** (rama `ea2oy`): en FT8, F1 abre el menú y mantenida llama CQ (§8). De la **Beta 2.9**: FT8 con lectura fina y ayudas (§8.1), siete modos más de
 SSTV (§9), WSPR RX, balizas y DSC (§29), TEXTOS (§30) y largo del hilo (§12). De la **Beta 2.8**: JTTY (§25), concurso y mensajes de voz grabados en la radio (§26),
 memorias con escaneo (§27) y teclado USB con hub (§28). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
@@ -261,11 +261,15 @@ Si la TX se corta a medias, aparece «TX INTERRUMPIDA».
 
 | Tecla | Acción |
 |---|---|
-| F1 | **CQ** (iniciar/abortar); **larga** = menú FT / SYNC |
+| F1 **MENU** | Corta: menú rápido (§8.1). **Mantenida: llama CQ (transmite)** |
+| F1 **PARAR** | Sale mientras llamas, contestas o transmites, o con «Answer CQs» encendido. Un toque para todo, también el mensaje que está saliendo |
 | F2 | **RESPON.** (envía el siguiente de la cola; o responde al decodificado seleccionado) |
 | F3 | **AUTO**: cicla MANUAL → SEMI → AUTO (el secuenciador responde solo) |
 | F4 | Filtro de la lista: **todo → solo CQ → CQ NUEVOS** (los que aún no has trabajado) |
 | F5 | **SALIR** (aborta y restaura el estado anterior) |
+
+Con un contacto en marcha, el menú rápido se abre tocando «AUTO:…», abajo a la derecha; si pone LISTO, ese toque envía el
+mensaje. La puesta en hora se abre tocando el reloj. **En la 2.9 y anteriores, F1 corta llamaba CQ.**
 
 **Frecuencias estándar (BAND± salta entre ellas):**
 
@@ -291,7 +295,7 @@ los últimos decodificados (`ftx list`).
 **Colores de la lista:** fila entera en color de aviso = estación vigilada; país en vídeo inverso = país nunca
 trabajado; país en color = nuevo en esta banda; fila apagada = ya trabajada. Salen del log de la radio.
 
-**Menú rápido (F1 largo), dos páginas:**
+**Menú rápido (F1), dos páginas** (se abre en «More Options»: otra vez F1 pasa a la segunda):
 
 | Opción | Qué hace |
 |---|---|

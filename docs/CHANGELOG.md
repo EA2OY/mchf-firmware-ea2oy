@@ -11,6 +11,17 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
+## [Beta 2.9.1] — sin publicar / unreleased · commit `828669d1`
+
+Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
+
+### Cambiado / Changed
+- FT8/FT4/FT2: **F1 corto abre el menú rápido y F1 largo llama CQ** (antes, corto = CQ). La puesta en hora se abre tocando el reloj / **short F1 opens the quick menu, long F1 calls CQ** (short used to be CQ). Tap the clock for the time wizard.
+
+### Corregido / Fixed
+- FT8/FT4/FT2: F1 dejaba acabar el mensaje en curso; ahora PARAR lo corta / stopping with F1 let the current message finish; it is now cut.
+- El manual de la 2.9 decía que F1 larga abría el menú rápido; abría la puesta en hora / the 2.9 manual said long F1 opened the quick menu; it opened the time wizard.
+
 ## [Beta 2.9] — 2026-12-26 · commit `3ec0dc0a`
 
 Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
