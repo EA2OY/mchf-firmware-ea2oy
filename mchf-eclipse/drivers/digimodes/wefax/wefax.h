@@ -5,13 +5,17 @@
  * Start signal: subcarrier alternating black/white at 300 Hz (about 5 s); then the
  * phasing lines (5 % pulse at the start of every line: black on white or white on black); then the
  * image, 1809 logical pixels per line (IOC 576 * pi), then the stop signal (450 Hz
- * black/white alternation).  Each line is delivered as 320 RGB565 (grey) pixels. */
+ * black/white alternation).  Each line is delivered as 960 RGB565 (grey) pixels: enough to read the
+ * figures of a map on a computer; the screen shows a third.  After the stop signal the next start
+ * signal begins another picture. */
 #ifndef WEFAX_H
 #define WEFAX_H
 #include <stdint.h>
 #include <stdbool.h>
 
-#define WEFAX_WIDTH 320u
+#define WEFAX_WIDTH 960u
+#define WEFAX_IOC_PX 1810u     /* a line is as wide as this many lines are high */
+#define WEFAX_HIST  64u        /* 1100..2700 Hz, 25 Hz each */
 
 typedef enum {
     WEFAX_IDLE = 0,     /* waiting for the 300 Hz start signal */
@@ -47,6 +51,8 @@ void     Wefax_Status(Wefax_Status_t* st);
 void     Wefax_ForceStart(void);
 void     Wefax_ForceStop(void);                   /* flush held lines, state DONE */
 void     Wefax_Nudge(int32_t samples);            /* shift the line grid (12 kHz samples) */
+void     Wefax_NudgeLine(float part);             /* the same, in parts of a line */
+void     Wefax_Hist(uint8_t out[WEFAX_HIST]);     /* how often each frequency was heard lately, 0..255: tuning help */
 void     Wefax_SetClock(uint32_t (*now_us)(void));
 void     Wefax_SetInputFullScale(float fs);
 

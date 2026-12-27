@@ -192,8 +192,8 @@ void Widget_ListView(const WListView* lv, const char* const* items, const char* 
 
 /* ---------------------------------------------------------------- StatusBar */
 
-#define SB_CLOCK_W 60
-#define SB_VOLT_W  38
+#define SB_CLOCK_W WIDGET_CLOCK_W
+#define SB_VOLT_W  WIDGET_VOLT_W
 
 static const GfxFont* sb_font(void);
 
@@ -216,7 +216,7 @@ void Widget_StatusBar(const WPill* pills, int npills, const char* clock,
     Gfx_Fill(0, WIDGET_STATUSBAR_H - 2, GFX_SCR_W, 2, t->panel);
     Gfx_Fill(0, 2, 3, WIDGET_STATUSBAR_H - 4, t->panel);
     for (int i = 0; i < npills; i++) {
-        if (i) { Gfx_Fill(x - 3, 2, 3, WIDGET_STATUSBAR_H - 4, t->panel); }
+        if (i) { Gfx_Fill(x, 2, 3, WIDGET_STATUSBAR_H - 4, t->panel); x += 3; }     /* same places as the touch zones */
         x += Widget_PillState(x, 2, WIDGET_STATUSBAR_H - 4, pills[i].text, f, pills[i].state, t->panel);
     }
     int right = GFX_SCR_W - 3 - SB_VOLT_W - 4 - SB_CLOCK_W;

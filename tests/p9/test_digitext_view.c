@@ -9,6 +9,8 @@
 #include "../../mchf-eclipse/drivers/digimodes/navtex/navtex.h"
 #include "../../mchf-eclipse/hardware/uhsdr_keypad.h"
 #include "../../mchf-eclipse/drivers/ui/v2/gfx_font.h"
+#include "../../mchf-eclipse/drivers/ui/v2/gfx_theme.h"
+#include "../../mchf-eclipse/drivers/ui/v2/widgets.h"
 
 /* ---- Lightweight mock of drivers/ui/v2/gfx.h ---- */
 static char drawn_texts[64][64];
@@ -74,6 +76,16 @@ void Gfx_Blit(int x, int y, int w, int h, const uint16_t* px)
     (void)x; (void)y; (void)w; (void)h; (void)px;
 }
 
+static void note(const char* s) { (void)Gfx_Text(0, 0, s, 0, 0, 0, 0); }
+int  Gfx_TextFixedField(int x, int y, int w, const char* s, const GfxFont* f, uint16_t fg, uint16_t bg, uint8_t al)
+{ (void)w; return Gfx_Text(x, y, s, f, fg, bg, al); }
+void Gfx_RRectAA(int x, int y, int w, int h, int r, uint16_t c, uint16_t bg) { (void)bg; Gfx_RRect(x, y, w, h, r, c); }
+const GfxTheme* Gfx_Theme(void) { static const GfxTheme t; return &t; }
+int  Widget_PillWidth(const char* s, const GfxFont* f) { return Gfx_TextWidth(s, f) + 12; }
+int  Widget_PillState(int x, int y, int h, const char* s, const GfxFont* f, uint8_t st, uint16_t bg)
+{ (void)x; (void)y; (void)h; (void)st; (void)bg; note(s); return Widget_PillWidth(s, f); }
+void Widget_SoftKey(int i, const char* s, uint8_t st, const GfxFont* f) { (void)i; (void)st; (void)f; note(s); }
+
 static int exit_cb_count = 0;
 static void on_exit_cb(void) { exit_cb_count++; }
 
@@ -95,8 +107,8 @@ int main(void)
     mock_reset();
     DigiTextView_Screen.enter();
     DigiTextView_Screen.draw_full();
-    if (!mock_has_text("NAVTEX") || !mock_has_text("100 Bd") ||
-        !mock_has_text("HOLD") || !mock_has_text("BORRAR") || !mock_has_text("SALIR"))
+    if (!mock_has_text("NAVTEX") || !mock_has_text("avisos") ||
+        !mock_has_text("PAUSA") || !mock_has_text("AVISOS") || !mock_has_text("SALIR"))
     {
         printf("FAIL [1]: missing expected header/softkeys\n");
         fail++;
@@ -154,14 +166,14 @@ int main(void)
         fail++;
     }
 
-    /* 5. HOLD freezes text and shows HOLD pill; releasing unfreezes */
+    /* 5. HOLD freezes text and shows HOLD pill; releasing drains */
     DigiTextView_Screen.on_key(BUTTON_F1_PRESSED, false); /* HOLD ON */
     if (!DigiTextView_IsHold()) { printf("FAIL [5a]: expected hold\n"); fail++; }
     put_str("HELD_TEXT\n");
     mock_reset();
     DigiTextView_Screen.update();
     DigiTextView_GetVisibleLines(vis);
-    if (!mock_has_text("HOLD") || strcmp(vis[6], "MSG 14") != 0)
+    if (!mock_has_text("PAUSA") || strcmp(vis[6], "MSG 14") != 0)
     {
         printf("FAIL [5b]: hold did not freeze text: vis[6]='%s'\n", vis[6]);
         fail++;
@@ -175,7 +187,8 @@ int main(void)
         fail++;
     }
 
-    /* 6. CLR empties view & DigiText ring */
+    /* 6. CLR empties view & DigiText ring (in NAVTEX, F2 is the list of kinds) */
+    DigiTextView_SetMode(DTV_MODE_CW);
     put_str("MORE\n");
     DigiTextView_Screen.on_key(BUTTON_F2_PRESSED, false);
     DigiTextView_GetVisibleLines(vis);
@@ -191,7 +204,7 @@ int main(void)
     DigiTextView_SetMetrics(24.0f, -15, 11.0f, true);
     mock_reset();
     DigiTextView_Screen.draw_full();
-    if (!mock_has_text("CW") || !mock_has_text("24 WPM") || !mock_has_text("LOCK"))
+    if (!mock_has_text("CW") || !mock_has_text("24 PPM") || !mock_has_text("SENAL"))
     {
         printf("FAIL [7a]: CW metrics draw\n"); fail++;
     }

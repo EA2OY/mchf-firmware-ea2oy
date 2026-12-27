@@ -4,20 +4,20 @@
  *   y=0..21   : Header bar (mode badge, WPM/baud, SNR, LOCK/HOLD state)
  *   y=22..53  : Tuning indicator bar (+/-60 Hz) + CW envelope strip
  *   y=54..217 : 8 scrolling lines of decoded text (32-line history buffer)
- *   y=220..239: F1..F5 softkey bar (HOLD, CLR, UP, DN, EXIT)
+ *   y=220..239: F1..F5
+ * Only what changed is drawn: a line of text, a field of the header, the mark of the tuning bar.
  */
 #include "digitext_view.h"
 #include "digitext.h"
 #include "psk_afc.h"
 #include "../cw2/cw2.h"
 #include "../navtex/navtex.h"
+#include "../navtex/navtex_msg.h"
 #include "../../ui/v2/gfx_fonts_gen.h"
 #include "../../ui/v2/widgets.h"
 #include "../../../hardware/uhsdr_keypad.h"
 #include <stdio.h>
 #include <string.h>
-
-#define DTV_RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
 
 #define DTV_SCR_W       320
 #define DTV_SCR_H       240
@@ -29,25 +29,7 @@
 #define DTV_TEXT_H      162
 #define DTV_ROW_H       20
 #define DTV_KEY_Y       220
-#define DTV_KEY_H       20
-#define DTV_KEY_W       62
-#define DTV_KEY_GAP     2
-
-#define DTV_CW_TARGET_HZ 700
 #define DTV_ENV_SAMPLES  64
-
-static const DigiTextView_Theme default_theme = {
-    DTV_RGB(12, 16, 22),   /* bg */
-    DTV_RGB(24, 30, 40),   /* panel */
-    DTV_RGB(38, 46, 60),   /* panel_alt */
-    DTV_RGB(235, 240, 245),/* text */
-    DTV_RGB(140, 155, 170),/* text_dim */
-    DTV_RGB(40, 140, 235), /* accent */
-    DTV_RGB(255, 255, 255),/* on_accent */
-    DTV_RGB(40, 195, 95),  /* ok */
-    DTV_RGB(235, 175, 45), /* warn */
-    DTV_RGB(225, 65, 65)   /* alert */
-};
 
 static const char* const mode_names[DTV_MODE_COUNT] = {
     "CW", "NAVTEX", "PSK31", "PSK63", "PSK125", "RTTY", "DSC"
@@ -57,11 +39,17 @@ static struct {
     dtv_mode_t         mode;
     const GfxFont*     font_sm;
     const GfxFont*     font_md;
-    DigiTextView_Theme th;
     void               (*on_exit)(void);
+    void               (*on_action)(dtv_action_t a, int value);
+    uint16_t           cw_target_hz;
+    uint16_t           hidden_kinds;           /* NAVTEX */
+    uint8_t            nv_band;
+    uint32_t           now_min;
+    uint32_t           shift_hz;               /* RTTY */
 
     /* Text line ring buffer */
     char               lines[DTV_HIST_LINES][DTV_LINE_CAP];
+    uint8_t            colour[DTV_HIST_LINES]; /* NVM_* */
     int                head;       /* index of oldest line when count == DTV_HIST_LINES */
     int                count;      /* number of lines currently stored (1..DTV_HIST_LINES) */
     int                cur_col;    /* column cursor in newest line */
@@ -75,19 +63,17 @@ static struct {
     bool               hold;
     bool               active;
 
-    /* Drawn cache for incremental update() */
-    bool               dirty_all;
-    bool               dirty_hdr;
-    bool               dirty_tune;
-    bool               dirty_text;
-    bool               dirty_keys;
-
+    /* what is on the screen */
+    bool               dirty_all, dirty_hdr, dirty_tune, dirty_text, dirty_keys;
+    bool               kinds_page;             /* NAVTEX: which warnings to show */
+    uint8_t            kinds_sel;
     dtv_mode_t         drawn_mode;
-    int                drawn_spd10;
-    int                drawn_snr;
+    int                drawn_spd10, drawn_snr, drawn_tune_hz, drawn_mark;
     bool               drawn_lock;
-    bool               drawn_hold;
-    int                drawn_tune_hz;
+    uint16_t           drawn_cnt[3];
+    uint32_t           drawn_line[DTV_VIS_LINES];      /* checksum of each line, 0 = empty */
+    int                drawn_back;
+    uint8_t            drawn_env[DTV_ENV_SAMPLES];
 } V;
 
 static int newest_slot(void)
@@ -105,18 +91,20 @@ static void push_newline(void)
     {
         V.head = (V.head + 1) % DTV_HIST_LINES;
     }
+    if (V.scroll_back > 0 && V.scroll_back < V.count - DTV_VIS_LINES) { V.scroll_back++; }   /* reading above: the text stays still */
     const int s = newest_slot();
     V.lines[s][0] = '\0';
+    V.colour[s] = NVM_NORMAL;
     V.cur_col = 0;
     V.dirty_text = true;
 }
 
-static void append_char(char c)
+static void append_char(char c, uint8_t colour)
 {
     if (c == '\r') { return; }
     if (c == '\n')
     {
-        push_newline();
+        if (V.cur_col > 0) { push_newline(); }          /* no empty lines: there are only eight */
         return;
     }
     if ((unsigned char)c < 0x20u || (unsigned char)c > 0x7Eu) { return; }
@@ -158,6 +146,7 @@ static void append_char(char c)
 
     const int s = newest_slot();
     V.lines[s][V.cur_col++] = c;
+    V.colour[s] = colour;
     V.lines[s][V.cur_col] = '\0';
     V.dirty_text = true;
 }
@@ -166,17 +155,23 @@ void DigiTextView_Init(dtv_mode_t mode)
 {
     const GfxFont* fsm = V.font_sm;
     const GfxFont* fmd = V.font_md;
-    const DigiTextView_Theme th = (V.th.text != 0) ? V.th : default_theme;
     void (*cb)(void) = V.on_exit;
+    void (*act)(dtv_action_t, int) = V.on_action;
+    const uint16_t tgt = V.cw_target_hz, hid = V.hidden_kinds;
 
+    if (V.hold) { DigiTextView_SetHold(false); }       /* the decoders must not stay frozen */
     memset(&V, 0, sizeof(V));
     V.mode = (mode < DTV_MODE_COUNT) ? mode : DTV_MODE_CW;
     V.font_sm = fsm;
     V.font_md = fmd;
-    V.th = th;
     V.on_exit = cb;
+    V.on_action = act;
+    V.cw_target_hz = tgt ? tgt : 700u;
+    V.hidden_kinds = hid;
     V.count = 1;
     V.dirty_all = true;
+    NavtexMsg_Reset();
+    NavtexMsg_SetHidden(hid);
     DigiTextView_SyncFromDecoders();
 }
 
@@ -186,8 +181,7 @@ void DigiTextView_SetMode(dtv_mode_t mode)
     if (V.mode != mode)
     {
         V.mode = mode;
-        V.dirty_hdr = true;
-        V.dirty_tune = true;
+        V.dirty_all = true;
     }
 }
 
@@ -200,16 +194,25 @@ void DigiTextView_SetFonts(const GfxFont* font_sm, const GfxFont* font_md)
     V.dirty_all = true;
 }
 
-void DigiTextView_SetTheme(const DigiTextView_Theme* theme)
-{
-    if (!theme) { return; }
-    V.th = *theme;
-    V.dirty_all = true;
-}
-
 void DigiTextView_SetExitCallback(void (*on_exit)(void))
 {
     V.on_exit = on_exit;
+}
+
+void DigiTextView_SetActionCallback(void (*on_action)(dtv_action_t a, int value)) { V.on_action = on_action; }
+void DigiTextView_SetCwTarget(uint16_t hz) { V.cw_target_hz = hz; }
+void DigiTextView_SetNavtex(uint8_t band, uint32_t now_min) { V.nv_band = band; V.now_min = now_min; }
+
+void DigiTextView_SetHiddenKinds(uint16_t mask)
+{
+    V.hidden_kinds = mask;
+    NavtexMsg_SetHidden(mask);
+}
+
+void DigiTextView_SetRtty(float baud, uint32_t shift_hz)
+{
+    if (V.shift_hz != shift_hz) { V.shift_hz = shift_hz; V.dirty_tune = true; }
+    DigiTextView_SetMetrics(baud, 0, 0.0f, false);
 }
 
 void DigiTextView_SetMetrics(float speed, int tuning_hz, float snr_db, bool locked)
@@ -225,7 +228,7 @@ void DigiTextView_SetMetrics(float speed, int tuning_hz, float snr_db, bool lock
     {
         V.dirty_hdr = true;
     }
-    if (tuning_hz != V.drawn_tune_hz || V.mode == DTV_MODE_CW)
+    if (tuning_hz != V.drawn_tune_hz)
     {
         V.dirty_tune = true;
     }
@@ -238,7 +241,7 @@ void DigiTextView_SyncFromDecoders(void)
     case DTV_MODE_CW:
     {
         const float thz = Cw2_ToneHz();
-        const int off = Cw2_IsLocked() ? (int)(thz - (float)DTV_CW_TARGET_HZ + (thz >= (float)DTV_CW_TARGET_HZ ? 0.5f : -0.5f)) : 0;
+        const int off = Cw2_IsLocked() ? (int)(thz - (float)V.cw_target_hz + (thz >= (float)V.cw_target_hz ? 0.5f : -0.5f)) : 0;
         DigiTextView_SetMetrics(Cw2_Wpm(), off, Cw2_Snr(), Cw2_IsLocked());
         break;
     }
@@ -263,6 +266,7 @@ void DigiTextView_SetHold(bool hold)
         V.hold = hold;
         V.dirty_hdr = true;
         V.dirty_keys = true;
+        V.drawn_mode = DTV_MODE_COUNT;
         Cw2_Hold(hold);
         Navtex_Hold(hold);
         PskAfc_Hold(hold);
@@ -281,11 +285,14 @@ void DigiTextView_Clear(void)
     V.cur_col = 0;
     V.scroll_back = 0;
     V.dirty_text = true;
+    V.dirty_keys = true;
 }
+
+static int scroll_max(void) { return V.count > DTV_VIS_LINES ? V.count - DTV_VIS_LINES : 0; }
 
 void DigiTextView_Scroll(int delta_lines)
 {
-    const int max_back = (V.count > DTV_VIS_LINES) ? (V.count - DTV_VIS_LINES) : 0;
+    const int max_back = scroll_max();
     int nb = V.scroll_back + delta_lines;
     if (nb < 0) { nb = 0; }
     if (nb > max_back) { nb = max_back; }
@@ -293,6 +300,7 @@ void DigiTextView_Scroll(int delta_lines)
     {
         V.scroll_back = nb;
         V.dirty_text = true;
+        V.dirty_keys = true;
     }
 }
 
@@ -306,23 +314,29 @@ void DigiTextView_PollText(void)
         if (n <= 0) { break; }
         for (int i = 0; i < n; i++)
         {
-            append_char(buf[i]);
+            if (V.mode == DTV_MODE_NAVTEX) { NavtexMsg_Put(buf[i], V.nv_band, V.now_min, append_char); }
+            else                           { append_char(buf[i], NVM_NORMAL); }
         }
     }
+}
+
+/* slot of visible line r, or -1 */
+static int visible_slot(int r)
+{
+    const int vis = (V.count < DTV_VIS_LINES) ? V.count : DTV_VIS_LINES;
+    if (r >= vis) { return -1; }
+    const int back = (V.scroll_back > scroll_max()) ? scroll_max() : V.scroll_back;
+    return (V.head + (V.count - vis) - back + r) % DTV_HIST_LINES;
 }
 
 int DigiTextView_GetVisibleLines(char out[DTV_VIS_LINES][DTV_LINE_CAP])
 {
     if (V.count <= 0) { return 0; }
     const int vis = (V.count < DTV_VIS_LINES) ? V.count : DTV_VIS_LINES;
-    const int max_back = (V.count > DTV_VIS_LINES) ? (V.count - DTV_VIS_LINES) : 0;
-    const int back = (V.scroll_back > max_back) ? max_back : V.scroll_back;
-    const int start_offset = (V.count - vis) - back;
 
     for (int r = 0; r < vis; r++)
     {
-        const int idx = (V.head + start_offset + r) % DTV_HIST_LINES;
-        memcpy(out[r], V.lines[idx], DTV_LINE_CAP);
+        memcpy(out[r], V.lines[visible_slot(r)], DTV_LINE_CAP);
     }
     for (int r = vis; r < DTV_VIS_LINES; r++)
     {
@@ -332,182 +346,243 @@ int DigiTextView_GetVisibleLines(char out[DTV_VIS_LINES][DTV_LINE_CAP])
 }
 
 /* ------------------------------------------------------------------ rendering */
-static void draw_header(void)
+static bool has_speed_key(void) { return V.mode == DTV_MODE_RTTY || (V.mode >= DTV_MODE_PSK31 && V.mode <= DTV_MODE_PSK125); }
+static bool can_center(void)    { return V.locked && V.tuning_hz != 0 && V.mode != DTV_MODE_RTTY; }
+
+static void draw_header(bool full)
 {
-    const DigiTextView_Theme* th = &V.th;
-    Gfx_Fill(0, DTV_HDR_Y, DTV_SCR_W, DTV_HDR_H, th->panel);
-
-    /* Mode badge */
-    Gfx_RRect(3, 2, 54, 18, 4, th->accent);
-    Gfx_Text(30, 5, mode_names[V.mode], V.font_sm, th->on_accent, th->accent, GFX_ALIGN_CENTER);
-
-    /* Speed (WPM or Baud, integer formatted to avoid float varargs) */
-    char spd_str[20];
-    if (V.mode == DTV_MODE_CW)
-    {
-        const int wpm = (int)(V.speed + 0.5f);
-        snprintf(spd_str, sizeof(spd_str), "%d WPM", wpm);
+    const GfxTheme* t = Gfx_Theme();
+    if (full) {
+        Gfx_Fill(0, DTV_HDR_Y, DTV_SCR_W, DTV_HDR_H, t->panel);
+        Gfx_Fill(0, DTV_HDR_Y + DTV_HDR_H, DTV_SCR_W, DTV_TUNE_Y - DTV_HDR_H, t->bg);
+        /* a label only where a touch does something: next speed, or the kinds of warning */
+        if (has_speed_key() || V.mode == DTV_MODE_NAVTEX) {
+            (void)Widget_PillState(3, 3, 16, mode_names[V.mode], V.font_sm, WPILL_ACCENT, t->panel);
+        } else {
+            Gfx_Text(6, 5, mode_names[V.mode], V.font_sm, t->accent, t->panel, GFX_ALIGN_LEFT);
+        }
     }
-    else
-    {
+
+    char b[24];
+    if (V.mode == DTV_MODE_NAVTEX) {
+        NavtexMsg_Counts(&V.drawn_cnt[0], &V.drawn_cnt[1], &V.drawn_cnt[2]);
+        snprintf(b, sizeof(b), "%u avisos", (unsigned)V.drawn_cnt[0]);
+    } else if (V.mode == DTV_MODE_CW) {
+        snprintf(b, sizeof(b), "%d PPM", (int)(V.speed + 0.5f));
+    } else {
         const int bd10 = (int)(V.speed * 10.0f + 0.5f);
-        if ((bd10 % 10) == 0) { snprintf(spd_str, sizeof(spd_str), "%d Bd", bd10 / 10); }
-        else { snprintf(spd_str, sizeof(spd_str), "%d.%d Bd", bd10 / 10, bd10 % 10); }
+        if ((bd10 % 10) == 0) { snprintf(b, sizeof(b), "%d Bd", bd10 / 10); }
+        else                  { snprintf(b, sizeof(b), "%d.%d Bd", bd10 / 10, bd10 % 10); }
     }
-    Gfx_Text(64, 5, spd_str, V.font_sm, th->text, th->panel, GFX_ALIGN_LEFT);
+    if (has_speed_key()) {
+        const int w = Widget_PillState(66, 3, 16, b, V.font_sm, WPILL_ON, t->panel);
+        Gfx_Fill(66 + w, 3, 68 - w, 16, t->panel);
+    } else {
+        Gfx_TextFixedField(66, 5, 68, b, V.font_sm, t->text, t->panel, GFX_ALIGN_LEFT);
+    }
 
-    /* SNR */
-    char snr_str[16];
     const int snr_i = (int)(V.snr_db + (V.snr_db >= 0.0f ? 0.5f : -0.5f));
-    if (V.mode == DTV_MODE_DSC) { snprintf(snr_str, sizeof(snr_str), "CAL. %d%%", snr_i); }   /* how clean the bits are */
-    else                        { snprintf(snr_str, sizeof(snr_str), "SNR %d dB", snr_i); }
-    Gfx_Text(138, 5, snr_str, V.font_sm, th->text_dim, th->panel, GFX_ALIGN_LEFT);
+    if (V.mode == DTV_MODE_DSC)       { snprintf(b, sizeof(b), "CAL. %d%%", snr_i); }   /* how clean the bits are */
+    else if (V.mode == DTV_MODE_RTTY) { b[0] = '\0'; }
+    else                              { snprintf(b, sizeof(b), "SNR %d dB", snr_i); }
+    Gfx_TextFixedField(138, 5, 90, b, V.font_sm, t->text_dim, t->panel, GFX_ALIGN_LEFT);
 
-    /* Lock / Hold pills on the right */
-    if (V.hold)
-    {
-        Gfx_RRect(218, 2, 46, 18, 4, th->warn);
-        Gfx_Text(241, 5, "HOLD", V.font_sm, th->bg, th->warn, GFX_ALIGN_CENTER);
+    if (full || V.locked != V.drawn_lock) {
+        const char* s = V.hold ? "PAUSA" : V.mode == DTV_MODE_RTTY ? "EN MARCHA" : V.locked ? "SENAL" : "ESPERA";
+        const uint8_t st = V.hold ? WPILL_WARN : (V.locked || V.mode == DTV_MODE_RTTY) ? WPILL_OK : WPILL_OFF;
+        const int w = Widget_PillWidth(s, V.font_sm);
+        Gfx_Fill(232, 3, DTV_SCR_W - 3 - w - 232, 16, t->panel);
+        (void)Widget_PillState(DTV_SCR_W - 3 - w, 3, 16, s, V.font_sm, st, t->panel);
     }
-
-    const uint16_t lk_col = V.locked ? th->ok : th->panel_alt;
-    const uint16_t lk_fg  = V.locked ? th->bg : th->text_dim;
-    const char* lk_txt    = V.locked ? "LOCK" : "WAIT";
-    Gfx_RRect(268, 2, 49, 18, 4, lk_col);
-    Gfx_Text(292, 5, lk_txt, V.font_sm, lk_fg, lk_col, GFX_ALIGN_CENTER);
-
     V.drawn_mode = V.mode;
     V.drawn_spd10 = (int)(V.speed * 10.0f + 0.5f);
     V.drawn_snr = snr_i;
     V.drawn_lock = V.locked;
-    V.drawn_hold = V.hold;
     V.dirty_hdr = false;
 }
 
-static void draw_tuning(void)
+#define BAR_X 8
+#define BAR_Y (DTV_TUNE_Y + 8)
+#define BAR_H 14
+#define ENV_X 216
+#define ENV_Y (DTV_TUNE_Y + 3)
+#define ENV_W 98
+#define ENV_H 24
+
+static void draw_tuning(bool full)
 {
-    const DigiTextView_Theme* th = &V.th;
-    Gfx_Fill(0, DTV_TUNE_Y, DTV_SCR_W, DTV_TUNE_H, th->panel_alt);
-
-    /* Left side: horizontal tuning bar (-60 .. +60 Hz) */
-    const int bar_x = 8;
-    const int bar_y = DTV_TUNE_Y + 8;
-    const int bar_w = (V.mode == DTV_MODE_CW) ? 140 : 220;
-    const int bar_h = 14;
-    Gfx_Fill(bar_x, bar_y, bar_w, bar_h, th->bg);
-
-    const int mid_x = bar_x + bar_w / 2;
-    Gfx_Fill(mid_x, bar_y, 2, bar_h, th->text_dim);
-
+    const GfxTheme* t = Gfx_Theme();
+    char b[40];
+    if (full) { Gfx_Fill(0, DTV_TUNE_Y, DTV_SCR_W, DTV_TUNE_H, t->panel_alt); }
+    V.drawn_tune_hz = V.tuning_hz;
+    V.dirty_tune = false;
+    if (V.mode == DTV_MODE_RTTY) {
+        snprintf(b, sizeof(b), "SEPARACION %lu Hz", (unsigned long)V.shift_hz);
+        Gfx_TextFixedField(8, DTV_TUNE_Y + 9, 200, b, V.font_sm, t->text, t->panel_alt, GFX_ALIGN_LEFT);
+        if (full) { (void)Widget_PillState(262, DTV_TUNE_Y + 7, 16, "CAMBIA", V.font_sm, WPILL_ON, t->panel_alt); }
+        return;
+    }
+    const int w = (V.mode == DTV_MODE_CW) ? 140 : 220, mid = BAR_X + w / 2;
     int off = V.tuning_hz;
     if (off > 60)  { off = 60; }
     if (off < -60) { off = -60; }
-    const int px = mid_x + (off * (bar_w / 2 - 4)) / 60;
-    const uint16_t ind_col = (off >= -8 && off <= 8) ? th->ok : th->warn;
-    Gfx_Fill(px - 3, bar_y + 2, 6, bar_h - 4, ind_col);
-
-    char tstr[20];
-    if (V.mode == DTV_MODE_CW)
-    {
-        const int tone = Cw2_IsLocked() ? (int)(Cw2_ToneHz() + 0.5f) : DTV_CW_TARGET_HZ;
-        snprintf(tstr, sizeof(tstr), "%d Hz", tone);
-        Gfx_Text(bar_x + bar_w + 6, DTV_TUNE_Y + 9, tstr, V.font_sm, th->text, th->panel_alt, GFX_ALIGN_LEFT);
-
-        /* Mini CW envelope sparkline on the right */
-        uint8_t env[DTV_ENV_SAMPLES];
-        Cw2_GetEnvelope(env, DTV_ENV_SAMPLES);
-        const int wx = 216;
-        const int wy = DTV_TUNE_Y + 3;
-        const int wh = 24;
-        Gfx_Fill(wx, wy, 98, wh, th->bg);
-        for (int i = 0; i < DTV_ENV_SAMPLES; i++)
-        {
-            const int h = (env[i] * (wh - 2)) / 255;
-            if (h > 0)
-            {
-                Gfx_Fill(wx + 2 + (i * 94) / DTV_ENV_SAMPLES, wy + wh - 1 - h, 1, h, th->ok);
-            }
-        }
-    }
-    else
-    {
-        snprintf(tstr, sizeof(tstr), "%+d Hz", V.tuning_hz);
-        Gfx_Text(bar_x + bar_w + 10, DTV_TUNE_Y + 9, tstr, V.font_sm, th->text, th->panel_alt, GFX_ALIGN_LEFT);
-    }
-
-    V.drawn_tune_hz = V.tuning_hz;
-    V.dirty_tune = false;
+    const int px = mid + (off * (w / 2 - 4)) / 60 - 3;
+    if (full) { Gfx_Fill(BAR_X, BAR_Y, w, BAR_H, t->bg); }
+    else if (px != V.drawn_mark) { Gfx_Fill(V.drawn_mark, BAR_Y + 2, 6, BAR_H - 4, t->bg); }
+    Gfx_Fill(mid, BAR_Y, 2, BAR_H, t->text_dim);
+    Gfx_Fill(px, BAR_Y + 2, 6, BAR_H - 4, !V.locked ? t->text_dim : (off >= -8 && off <= 8) ? t->ok : t->warn);
+    V.drawn_mark = px;
+    if (V.mode == DTV_MODE_CW) { snprintf(b, sizeof(b), "%d Hz", (int)V.cw_target_hz + V.tuning_hz); }
+    else                       { snprintf(b, sizeof(b), "%+d Hz", V.tuning_hz); }
+    Gfx_TextFixedField(BAR_X + w + 6, DTV_TUNE_Y + 9, V.mode == DTV_MODE_CW ? 56 : 80, b, V.font_sm, t->text, t->panel_alt, GFX_ALIGN_LEFT);
 }
 
-static void draw_text_area(void)
+/* CW: the last dots and dashes, by rows (24 LCD windows) and only when they moved */
+static void draw_envelope(bool full)
 {
-    const DigiTextView_Theme* th = &V.th;
-    Gfx_Fill(0, DTV_TEXT_Y, DTV_SCR_W, DTV_TEXT_H, th->bg);
-
-    char vis_lines[DTV_VIS_LINES][DTV_LINE_CAP];
-    const int n = DigiTextView_GetVisibleLines(vis_lines);
-    for (int r = 0; r < n; r++)
-    {
-        if (vis_lines[r][0] != '\0')
-        {
-            Gfx_Text(6, DTV_TEXT_Y + 2 + r * DTV_ROW_H, vis_lines[r], V.font_md ? V.font_md : V.font_sm,
-                     th->text, th->bg, GFX_ALIGN_LEFT);
+    uint8_t env[DTV_ENV_SAMPLES];
+    if (V.mode != DTV_MODE_CW) { return; }
+    (void)Cw2_GetEnvelope(env, DTV_ENV_SAMPLES);
+    if (!full && memcmp(env, V.drawn_env, sizeof(env)) == 0) { return; }
+    memcpy(V.drawn_env, env, sizeof(env));
+    const GfxTheme* t = Gfx_Theme();
+    for (int r = 0; r < ENV_H; r++) {
+        uint16_t row[ENV_W];
+        for (int c = 0; c < ENV_W; c++) {
+            const int i = (c - 2) * DTV_ENV_SAMPLES / 94;
+            const int h = (c >= 2 && i < DTV_ENV_SAMPLES) ? env[i] * (ENV_H - 2) / 255 : 0;
+            row[c] = (ENV_H - 1 - r) <= h && h > 0 && r < ENV_H - 1 ? t->ok : t->bg;
         }
+        Gfx_Blit(ENV_X, ENV_Y + r, ENV_W, 1, row);
     }
+}
 
-    /* Scrollback indicator thumb on right edge if scrolled up */
-    if (V.scroll_back > 0)
-    {
-        char sbuf[12];
-        snprintf(sbuf, sizeof(sbuf), "^%d", V.scroll_back);
-        Gfx_Text(DTV_SCR_W - 4, DTV_TEXT_Y + 2, sbuf, V.font_sm, th->warn, th->bg, GFX_ALIGN_RIGHT);
+static uint32_t line_sum(int slot)
+{
+    if (slot < 0 || V.lines[slot][0] == '\0') { return 0u; }
+    uint32_t h = 2166136261u ^ V.colour[slot];
+    for (const char* p = V.lines[slot]; *p; p++) { h = (h ^ (uint8_t)*p) * 16777619u; }
+    return h | 1u;
+}
+
+static void draw_text_area(bool full)
+{
+    const GfxTheme* t = Gfx_Theme();
+    const uint16_t colours[4] = { t->text, t->text_dim, t->warn, t->alert };
+    if (full) { Gfx_Fill(0, DTV_TUNE_Y + DTV_TUNE_H, DTV_SCR_W, DTV_KEY_Y - DTV_TUNE_Y - DTV_TUNE_H, t->bg); }
+    for (int r = 0; r < DTV_VIS_LINES; r++) {
+        const int slot = visible_slot(r);
+        const uint32_t sum = line_sum(slot);
+        if (!full && sum == V.drawn_line[r] && !(r == 0 && V.scroll_back != V.drawn_back)) { continue; }
+        V.drawn_line[r] = sum;
+        Gfx_TextFixedField(6, DTV_TEXT_Y + 2 + r * DTV_ROW_H, DTV_SCR_W - 8, slot >= 0 ? V.lines[slot] : "", V.font_md,
+                           colours[slot >= 0 ? V.colour[slot] & 3u : 0u], t->bg, GFX_ALIGN_LEFT);
     }
-
+    if (V.scroll_back > 0 && (full || V.scroll_back != V.drawn_back)) {        /* lines below that are not seen */
+        char b[12];
+        snprintf(b, sizeof(b), "-%d", V.scroll_back);
+        Gfx_TextFixedField(DTV_SCR_W - 30, DTV_TEXT_Y + 2, 28, b, V.font_sm, t->warn, t->bg, GFX_ALIGN_RIGHT);
+    }
+    V.drawn_back = V.scroll_back;
     V.dirty_text = false;
+}
+
+/* --- NAVTEX: which kinds of warning are shown --- */
+#define KIND_X(i) (4 + ((i) / 7) * 158)
+#define KIND_Y(i) (30 + ((i) % 7) * 26)
+#define KIND_W    154
+#define KIND_H    23
+
+static void draw_kind(int i)
+{
+    const GfxTheme* t = Gfx_Theme();
+    const bool on = NavtexMsg_KindAlways(i) || !((V.hidden_kinds >> i) & 1u), sel = i == V.kinds_sel;
+    const uint16_t bg = on ? t->pill_on : t->pill_off, fg = on ? t->pill_text : t->text_dim;
+    char b[8];
+    Gfx_RRectAA(KIND_X(i), KIND_Y(i), KIND_W, KIND_H, 4, sel ? t->accent : bg, t->bg);
+    if (sel) { Gfx_RRectAA(KIND_X(i) + 2, KIND_Y(i) + 2, KIND_W - 4, KIND_H - 4, 3, bg, t->accent); }
+    snprintf(b, sizeof(b), "%c", NavtexMsg_KindLetter(i));
+    Gfx_Text(KIND_X(i) + 7, KIND_Y(i) + 6, b, V.font_sm, on ? t->pill_text : t->text_dim, bg, GFX_ALIGN_LEFT);
+    Gfx_Text(KIND_X(i) + 21, KIND_Y(i) + 6, NavtexMsg_KindName(i), V.font_sm, fg, bg, GFX_ALIGN_LEFT);
+    Gfx_Text(KIND_X(i) + KIND_W - 6, KIND_Y(i) + 6, NavtexMsg_KindAlways(i) ? "SIEMPRE" : on ? "SI" : "NO", V.font_sm, fg, bg, GFX_ALIGN_RIGHT);
+}
+
+static void draw_kinds(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    Gfx_Fill(0, 0, DTV_SCR_W, DTV_HDR_H, t->panel);
+    Gfx_Fill(0, DTV_HDR_H, DTV_SCR_W, DTV_KEY_Y - DTV_HDR_H, t->bg);
+    Gfx_Text(6, 5, "AVISOS A MOSTRAR", V.font_md, t->accent, t->panel, GFX_ALIGN_LEFT);
+    for (int i = 0; i < NVM_KINDS; i++) { draw_kind(i); }
+}
+
+static void toggle_kind(int i)
+{
+    const int old = V.kinds_sel;
+    V.kinds_sel = (uint8_t)i;
+    if (!NavtexMsg_KindAlways(i)) {
+        DigiTextView_SetHiddenKinds((uint16_t)(V.hidden_kinds ^ (1u << i)));
+        if (V.on_action) { V.on_action(DTV_ACT_KINDS, V.hidden_kinds); }
+    }
+    if (old != i) { draw_kind(old); }
+    draw_kind(i);
 }
 
 static void draw_softkeys(void)
 {
-    static const char* const labels[5] = { "HOLD", "BORRAR", "SUBIR", "BAJAR", "SALIR" };
-    const DigiTextView_Theme* th = &V.th;
-    Gfx_Fill(0, DTV_KEY_Y - 2, DTV_SCR_W, DTV_KEY_H + 2, th->bg);
-
-    for (int i = 0; i < 5; i++)
-    {
-        const int x = 2 + i * (DTV_KEY_W + DTV_KEY_GAP);
-        const bool active = (i == 0 && V.hold);
-        const uint16_t kbg = active ? th->warn : th->panel;
-        const uint16_t kfg = active ? th->bg : th->text;
-        Gfx_RRect(x, DTV_KEY_Y, DTV_KEY_W, DTV_KEY_H - 1, 3, kbg);
-        Gfx_Text(x + DTV_KEY_W / 2, DTV_KEY_Y + 4, labels[i], V.font_sm, kfg, kbg, GFX_ALIGN_CENTER);
+    if (V.kinds_page) {
+        Widget_SoftKey(0, "TODOS", WKEY_NORMAL, V.font_md);
+        Widget_SoftKey(1, "OLVIDAR", WKEY_NORMAL, V.font_md);
+        Widget_SoftKey(2, "SI / NO", WKEY_NORMAL, V.font_md);
+        Widget_SoftKey(3, "", WKEY_DISABLED, V.font_md);
+        Widget_SoftKey(4, "VOLVER", WKEY_NORMAL, V.font_md);
+    } else {
+        Widget_SoftKey(0, "PAUSA", V.hold ? WKEY_ACTIVE : WKEY_NORMAL, V.font_md);
+        Widget_SoftKey(1, V.mode == DTV_MODE_NAVTEX ? "AVISOS" : "BORRAR", WKEY_NORMAL, V.font_md);
+        Widget_SoftKey(2, "SUBIR", V.scroll_back < scroll_max() ? WKEY_NORMAL : WKEY_DISABLED, V.font_md);
+        Widget_SoftKey(3, "BAJAR", V.scroll_back > 0 ? WKEY_NORMAL : WKEY_DISABLED, V.font_md);
+        Widget_SoftKey(4, "SALIR", WKEY_NORMAL, V.font_md);
     }
-
     V.dirty_keys = false;
+}
+
+static void show_kinds(bool on)
+{
+    V.kinds_page = on;
+    V.dirty_all = true;
 }
 
 static bool dtv_on_key(uint8_t key, bool hold);
 
 static bool dtv_on_touch(int x, int y, bool hold)
 {
-    (void)hold;
-    if (y >= DTV_KEY_Y && y < DTV_SCR_H)
-    {
+    if (y >= DTV_KEY_Y && y < DTV_SCR_H) {
         static const uint8_t sk_keys[5] = {
             BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED
         };
-        int sk = x / (DTV_KEY_W + DTV_KEY_GAP);
-        if (sk >= 0 && sk < 5)
-        {
-            return dtv_on_key(sk_keys[sk], false);
+        const int sk = x / (WIDGET_SOFTKEY_W + WIDGET_SOFTKEY_GAP);
+        return sk >= 0 && sk < 5 && dtv_on_key(sk_keys[sk], hold);
+    }
+    if (V.kinds_page) {
+        for (int i = 0; i < NVM_KINDS; i++) {
+            if (x >= KIND_X(i) && x < KIND_X(i) + KIND_W && y >= KIND_Y(i) && y < KIND_Y(i) + KIND_H) { toggle_kind(i); return true; }
         }
+        return false;
     }
-    if (y >= DTV_TEXT_Y && y < DTV_KEY_Y)
-    {
-        int mid = DTV_TEXT_Y + DTV_TEXT_H / 2;
-        DigiTextView_Scroll(y < mid ? 2 : -2);
-        return true;
+    if (y < DTV_TUNE_Y) {
+        if (x >= 228) { DigiTextView_SetHold(!V.hold); return true; }
+        if (x < 138 && V.mode == DTV_MODE_NAVTEX) { show_kinds(true); return true; }
+        if (x < 138 && has_speed_key() && V.on_action) { V.on_action(x < 66 ? DTV_ACT_MODE : DTV_ACT_SPEED, 0); return true; }
+        return false;
     }
-    return false;
+    if (y < DTV_TEXT_Y) {
+        if (!V.on_action) { return false; }
+        if (V.mode == DTV_MODE_RTTY) { V.on_action(DTV_ACT_SHIFT, 0); return true; }
+        if (can_center()) { V.on_action(DTV_ACT_CENTER, V.tuning_hz); return true; }
+        return false;
+    }
+    DigiTextView_Scroll(y < DTV_TEXT_Y + DTV_TEXT_H / 2 ? 2 : -2);
+    return true;
 }
 
 /* ------------------------------------------------------------------ Screen callbacks */
@@ -525,40 +600,73 @@ static void dtv_enter(void)
 static void dtv_exit(void)
 {
     V.active = false;
+    V.kinds_page = false;
+    DigiTextView_SetHold(false);
 }
 
 static void dtv_draw_full(void)
 {
-    Gfx_Fill(0, 0, DTV_SCR_W, DTV_SCR_H, V.th.bg);
-    draw_header();
-    draw_tuning();
-    draw_text_area();
+    if (V.kinds_page) {
+        draw_kinds();
+    } else {
+        draw_header(true);
+        draw_tuning(true);
+        draw_envelope(true);
+        draw_text_area(true);
+    }
+    Gfx_Fill(0, DTV_KEY_Y, DTV_SCR_W, DTV_SCR_H - DTV_KEY_Y, Gfx_Theme()->bg);
     draw_softkeys();
     V.dirty_all = false;
 }
 
 static void dtv_update(void)
 {
+    const int max0 = scroll_max();
     DigiTextView_PollText();
     DigiTextView_SyncFromDecoders();
+    if (max0 != scroll_max()) { V.dirty_keys = true; }
 
     if (V.dirty_all) { dtv_draw_full(); return; }
-    if (V.dirty_hdr)  { draw_header(); }
-    if (V.dirty_tune) { draw_tuning(); }
-    if (V.dirty_text) { draw_text_area(); }
+    if (V.kinds_page) { if (V.dirty_keys) { draw_softkeys(); } return; }
+    if (V.mode == DTV_MODE_NAVTEX) {
+        uint16_t c[3];
+        NavtexMsg_Counts(&c[0], &c[1], &c[2]);
+        if (c[0] != V.drawn_cnt[0]) { V.dirty_hdr = true; }
+    }
+    if (V.dirty_hdr)  { draw_header(V.mode != V.drawn_mode); }
+    if (V.dirty_tune) { draw_tuning(false); }
+    draw_envelope(false);
+    if (V.dirty_text) { draw_text_area(false); }
     if (V.dirty_keys) { draw_softkeys(); }
 }
 
 static bool dtv_on_key(uint8_t key, bool hold)
 {
-    (void)hold;
+    if (V.kinds_page) {
+        switch (key) {
+        case BUTTON_F1_PRESSED:
+            DigiTextView_SetHiddenKinds(0u);
+            if (V.on_action) { V.on_action(DTV_ACT_KINDS, 0); }
+            V.dirty_all = true;
+            return true;
+        case BUTTON_F2_PRESSED:                      /* show again the warnings already received */
+            NavtexMsg_Forget();
+            show_kinds(false);
+            return true;
+        case BUTTON_F3_PRESSED: toggle_kind(V.kinds_sel); return true;
+        case BUTTON_F4_PRESSED: return true;
+        case BUTTON_F5_PRESSED: show_kinds(false); return true;
+        default: return false;
+        }
+    }
     switch (key)
     {
     case BUTTON_F1_PRESSED:
         DigiTextView_SetHold(!V.hold);
         return true;
     case BUTTON_F2_PRESSED:
-        DigiTextView_Clear();
+        if (V.mode == DTV_MODE_NAVTEX && !hold) { show_kinds(true); }
+        else                                    { DigiTextView_Clear(); }
         return true;
     case BUTTON_F3_PRESSED:
         DigiTextView_Scroll(2);
@@ -574,14 +682,18 @@ static bool dtv_on_key(uint8_t key, bool hold)
     }
 }
 
+/* the dial tunes the radio (UiV2_OnEnc); the other two knobs move the text, or the mark */
 static void dtv_on_enc(uint8_t enc, int delta)
 {
-    if (delta == 0) { return; }
-    /* ENC3 (2) scrolls text history */
-    if (enc == 2u)
-    {
-        DigiTextView_Scroll(-delta);
+    if (delta == 0 || (enc != 1u && enc != 2u)) { return; }
+    if (V.kinds_page) {
+        const int old = V.kinds_sel;
+        V.kinds_sel = (uint8_t)((old + (delta > 0 ? 1 : NVM_KINDS - 1)) % NVM_KINDS);
+        draw_kind(old);
+        draw_kind(V.kinds_sel);
+        return;
     }
+    DigiTextView_Scroll(-delta);
 }
 
 const Screen DigiTextView_Screen = {

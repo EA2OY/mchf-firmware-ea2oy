@@ -29,6 +29,9 @@ typedef enum {
 } MainScrPillId;
 
 /* Frequency-digit touch zones */
+/* Labels of the VFO header with an action of their own */
+typedef enum { MAINSCR_HDR_TRX = 0, MAINSCR_HDR_BAND, MAINSCR_HDR_LOCK, MAINSCR_HDR_SPLIT, MAINSCR_HDR_MEM } MainScrHdrId;
+
 enum { MAINSCR_FZ_MHZ_KHZ = 0, MAINSCR_FZ_LAST3 = 1, MAINSCR_FZ_STEP = 2 };   /* STEP = the small step label */
 
 typedef struct MainScreenCallbacks {
@@ -38,6 +41,9 @@ typedef struct MainScreenCallbacks {
     void (*on_power_touch)(bool hold);
     void (*on_band_select)(int band_id);             /* from the v2 band selector */
     void (*on_clock_touch)(bool hold);
+    void (*on_volts_touch)(bool hold);
+    void (*on_hdr_touch)(int id, bool hold);         /* MainScrHdrId */
+    void (*on_decoder_touch)(bool hold);             /* the line of decoded text */
     void (*on_vfo_touch)(bool hold);
     void (*on_meter_touch)(bool hold);
     void (*on_cb_region_touch)(bool hold);         /* EA2OY CB: tap the CB pill -> cycle region plan */

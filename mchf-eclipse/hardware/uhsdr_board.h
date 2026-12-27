@@ -720,6 +720,9 @@ typedef struct TransceiverState
     uint8_t ea2oy_ft8_fine;    /* FENIX: FT8 decoding 0 = normal, 1 = fine */
     uint8_t ea2oy_ft8_cq_to;   /* FENIX: FT8 directed CQ, 0 = everybody */
     uint8_t ea2oy_ft8_spot;    /* FENIX: FT8 looks for a free TX frequency */
+    uint16_t ea2oy_navtex_hide; /* FENIX: kinds of NAVTEX warning not shown, a bit each */
+    uint16_t ea2oy_fax;        /* FENIX: fax station | frequency << 8 */
+    uint8_t ea2oy_panel;       /* FENIX: layout of the main screen */
     uint8_t ea2oy_ft8_parity;  /* FENIX: FT8 slot of the CQ, 0 = even, 1 = odd */
     uint8_t ea2oy_iq96;        /* FENIX: 0 = 48 kHz, 1 = 96 kHz IQ sampling (scope width), applied at boot */
     uint8_t ea2oy_scope_clean; /* FENIX: 0 = Off, 1 = Auto (centre spike), 2 = Calibrated profile */

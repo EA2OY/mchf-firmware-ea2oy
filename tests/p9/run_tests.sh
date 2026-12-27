@@ -20,5 +20,5 @@ build test_digitext "$(W $HERE/test_digitext.c)" "$(W $D/common/digitext.c)" && 
 build test_cw -DCW2_TEST_HOOKS "$(W $HERE/test_cw.c)" "$(W $D/common/digitext.c)" "$(W $D/cw2/cw2.c)" && ./test_cw.exe "$@" || rc=1
 build test_navtex "$(W $HERE/test_navtex.c)" "$(W $D/common/digitext.c)" "$(W $D/navtex/navtex.c)" && ./test_navtex.exe || rc=1
 build test_psk_afc "$(W $HERE/test_psk_afc.c)" "$(W $D/common/digitext.c)" "$(W $D/common/psk_afc.c)" && ./test_psk_afc.exe || rc=1
-build test_digitext_view "$(W $HERE/test_digitext_view.c)" "$(W $D/common/digitext.c)" "$(W $D/common/digitext_view.c)" "$(W $D/common/psk_afc.c)" "$(W $D/cw2/cw2.c)" "$(W $D/navtex/navtex.c)" && ./test_digitext_view.exe || rc=1
+build test_digitext_view "$(W $HERE/test_digitext_view.c)" "$(W $D/common/digitext.c)" "$(W $D/common/digitext_view.c)" "$(W $D/navtex/navtex_msg.c)" "$(W $D/common/psk_afc.c)" "$(W $D/cw2/cw2.c)" "$(W $D/navtex/navtex.c)" && ./test_digitext_view.exe || rc=1
 exit $rc

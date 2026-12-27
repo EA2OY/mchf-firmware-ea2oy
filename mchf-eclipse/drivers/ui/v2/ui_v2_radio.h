@@ -170,6 +170,15 @@ void        UiV2Radio_PowerLevelUp(void);               /* native UiAction_Chang
 void        UiV2Radio_EncoderKey(uint8_t enc, uint8_t hold);   /* native M1/M2/M3 press / hold */
 void        UiV2Radio_SaveConfig(void);                 /* native UiAction_SaveConfigurationToMemory */
 void        UiV2Radio_ToggleTxDisable(void);            /* native UiAction_ToggleTxDisable */
+void        UiV2Radio_ToggleFreqLock(void);
+void        UiV2Radio_KeyerKey(uint8_t key, uint8_t hold);     /* native keyer F1..F5 */
+void        UiV2Radio_SetDigiMode(uint8_t digital_mode);
+uint8_t     UiV2Radio_TxDisabled(void);
+void        UiV2Radio_DigiSpeedNext(void);              /* PSK / RTTY speed, wraps */
+void        UiV2Radio_RttyShiftNext(void);
+void        UiV2Radio_DigiParams(float* baud, uint32_t* shift_hz);   /* of the active RTTY / PSK mode */
+uint16_t    UiV2Radio_CwToneHz(void);                   /* tone of a centred CW signal */
+void        UiV2Radio_CenterSignal(int offset_hz);      /* tune by the offset of the audio tone, either sideband */
 void        UiV2Radio_MeterNext(void);                  /* native UiAction_ChangeLowerMeterUp */
 /* Band selector data (native band table / band_enabled[]). idx order = native band_mode id. */
 int         UiV2Radio_BandCount(void);

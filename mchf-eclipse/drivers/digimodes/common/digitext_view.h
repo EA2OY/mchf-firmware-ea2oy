@@ -34,18 +34,14 @@ typedef enum {
     DTV_MODE_COUNT
 } dtv_mode_t;
 
-typedef struct {
-    uint16_t bg;
-    uint16_t panel;
-    uint16_t panel_alt;
-    uint16_t text;
-    uint16_t text_dim;
-    uint16_t accent;
-    uint16_t on_accent;
-    uint16_t ok;
-    uint16_t warn;
-    uint16_t alert;
-} DigiTextView_Theme;
+/* what the application must do when something of the screen is touched */
+typedef enum {
+    DTV_ACT_MODE = 0,       /* PSK <-> RTTY */
+    DTV_ACT_SPEED,          /* PSK / RTTY: next speed */
+    DTV_ACT_SHIFT,          /* RTTY: next shift */
+    DTV_ACT_CENTER,         /* tune the radio so that the signal is centred; value = its offset, Hz */
+    DTV_ACT_KINDS           /* NAVTEX: the kinds not to show changed; value = mask */
+} dtv_action_t;
 
 extern const Screen DigiTextView_Screen;
 
@@ -54,8 +50,12 @@ void DigiTextView_SetMode(dtv_mode_t mode);
 dtv_mode_t DigiTextView_Mode(void);
 
 void DigiTextView_SetFonts(const GfxFont* font_sm, const GfxFont* font_md);
-void DigiTextView_SetTheme(const DigiTextView_Theme* theme);
 void DigiTextView_SetExitCallback(void (*on_exit)(void));
+void DigiTextView_SetActionCallback(void (*on_action)(dtv_action_t a, int value));
+void DigiTextView_SetCwTarget(uint16_t hz);                     /* tone of a centred signal */
+void DigiTextView_SetNavtex(uint8_t band, uint32_t now_min);    /* to know the repeated warnings */
+void DigiTextView_SetHiddenKinds(uint16_t mask);
+void DigiTextView_SetRtty(float baud, uint32_t shift_hz);
 
 /* Update displayed metrics explicitly, or pull automatically from Cw2/Navtex/PskAfc via SyncFromDecoders(). */
 void DigiTextView_SetMetrics(float speed, int tuning_hz, float snr_db, bool locked);

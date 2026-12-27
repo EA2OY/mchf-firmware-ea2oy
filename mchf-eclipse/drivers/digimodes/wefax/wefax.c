@@ -2,7 +2,7 @@
  *
  * demod (shared Sfm) -> median3 -> (a) Goertzel on the demodulated stream for the
  * 300 Hz start / 450 Hz stop signals, (b) 32-sample mean for phasing pulse detection,
- * (c) streaming integration of 320 pixel windows per line on a line grid whose
+ * (c) streaming integration of 960 pixel windows per line on a line grid whose
  * period is refined from the phasing pulses. */
 #include "wefax.h"
 #include "../sstv/fm_demod.h"
@@ -67,6 +67,7 @@ typedef struct {
     uint8_t hn;
     uint16_t next_y;
     uint16_t rgb[WEFAX_WIDTH];
+    uint16_t hist[WEFAX_HIST];
     float ring[RING_N];
 } wefax_t;
 
@@ -153,8 +154,8 @@ static void line_done(wefax_t* w, uint32_t start)
         float rest = 0.0f;
         uint16_t k;
         int pulse_ok;
-        for (k = 20u; k < WEFAX_WIDTH; k++) { rest += (float)w->row[k]; }
-        rest /= (float)(WEFAX_WIDTH - 20u);
+        for (k = WEFAX_WIDTH / 16u; k < WEFAX_WIDTH; k++) { rest += (float)w->row[k]; }
+        rest /= (float)(WEFAX_WIDTH - WEFAX_WIDTH / 16u);
         pulse_ok = (pc > 0.0f && pc < 0.2f * w->P + Lp) && (w->white_pulse ? rest < 70.0f : rest > 185.0f);
         if (pulse_ok) {
             float per = chain_period(w);
@@ -300,7 +301,10 @@ static void goertzel_block(wefax_t* w)
     w->a1 = w->a2 = w->b1 = w->b2 = w->en = 0.0f;
     w->gcnt = 0u;
 
-    if (w->state == WEFAX_IDLE && w->sc300 >= 16) {
+    for (uint16_t i = 0; i < WEFAX_HIST; i++) { w->hist[i] = (uint16_t)(w->hist[i] - (w->hist[i] >> 3)); }
+    /* a new picture: also after the previous one, whose stop signal may have been lost */
+    if (w->sc300 >= 16 && (w->state == WEFAX_IDLE || w->state == WEFAX_DONE || (w->state == WEFAX_IMAGE && w->lines_out > 100u))) {
+        flush_all(w);
         w->state = WEFAX_START_TONE; w->pc_n = 0u; w->grid = 0u; w->stop_seen = 0u;
     }
     if ((w->state == WEFAX_IMAGE) && w->sc450 >= 16) { stop_found(w); }
@@ -316,6 +320,7 @@ static void process_sample(wefax_t* w, float x)
     w->f2 = w->f1; w->f1 = f;
     if (fm < 1000.0f) { fm = 1000.0f; } else if (fm > 2800.0f) { fm = 2800.0f; }
     w->n++;
+    if (fm >= 1100.0f && fm < 2700.0f) { w->hist[(uint32_t)((fm - 1100.0f) * 0.04f)] += 4u; }
     /* mean over 2.7 ms (the pulses last 25 ms or more); 8 samples lost the pulses below 8 dB */
     w->bsum += fm - w->bx[w->bxi];
     w->bx[w->bxi] = fm; w->bxi = (uint8_t)((w->bxi + 1u) & (BOX_N - 1u));
@@ -397,6 +402,22 @@ void Wefax_Nudge(int32_t samples)
 {
     wefax_t* w = g_w;
     if (w) { w->ls += (uint32_t)samples; }
+}
+
+void Wefax_NudgeLine(float part)
+{
+    wefax_t* w = g_w;
+    if (w) { Wefax_Nudge((int32_t)(part * w->P)); }
+}
+
+void Wefax_Hist(uint8_t out[WEFAX_HIST])
+{
+    const wefax_t* w = g_w;
+    uint32_t top = 400u;                /* so that silence does not fill the graph */
+    memset(out, 0, WEFAX_HIST);
+    if (!w) { return; }
+    for (uint32_t i = 0; i < WEFAX_HIST; i++) { if (w->hist[i] > top) { top = w->hist[i]; } }
+    for (uint32_t i = 0; i < WEFAX_HIST; i++) { out[i] = (uint8_t)(w->hist[i] * 255u / top); }
 }
 
 void Wefax_Step(uint32_t budget_us)

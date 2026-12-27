@@ -185,6 +185,7 @@ void 	UiDriver_TaskHandler_MainTasks(void);
 void 	UiDriver_CreateTemperatureDisplay(void);
 void 	UiDriver_UpdateFrequency(bool force_update, enum UpdateFrequencyMode_t mode);
 void    UiDriver_FrequencyUpdateLOandDisplay(bool full_update);
+void    UiDriver_KeyerKey(uint8_t id, uint8_t hold);   // FENIX: F1..F5 of the keyer set, from the touch screen
 void    UiDriver_RefreshEncoderDisplay(void);
 void    UiDriver_DrawFButtonLabel(uint8_t button_num, const char* label, uint32_t label_color) ;
 void 	UiDriver_DisplayFreqStepSize(void);

@@ -38,6 +38,7 @@
 #include "voice_rec.h"
 #include "ui_v2_kbd.h"
 #include "wefax.h"
+#include "fax_app.h"
 #include "digitext.h"
 #include "digitext_view.h"
 #include "cw2.h"
@@ -226,8 +227,8 @@ static StdFreqMode_t active_std_mode(const UiV2Radio_Snapshot* snap)
     if (cs == &Jtty_Screen) {
         return STD_MODE_JTTY;
     }
-    if (cs == &SstvWefax_Screen) {
-        return STD_MODE_SSTV;
+    if (cs == &SstvWefax_Screen || cs == &FaxList_Screen) {
+        return STD_MODE_NONE;                                 /* its own steps, see UiV2_OnKey */
     }
     if (cs == &SstvTx_Screen) {
         return STD_MODE_SSTV;
@@ -659,6 +660,8 @@ static void open_ftx_app(ftx_proto_t proto)
 
 /* ================================================================ SSTV / WEFAX Screen */
 
+static void open_sstv_tx_app(void);
+
 #define SSTV_HDR_Y  0
 #define SSTV_HDR_H  18
 #define SSTV_IMG_Y  18
@@ -672,12 +675,16 @@ static struct {
     bool         clear_img;
     uint8_t      wefax_lpm;
     int8_t       forced_sstv_mode; /* -1 = auto VIS */
-    uint16_t     last_disp_y;
     uint32_t     last_image_id;
     char         status_msg[20];
     uint8_t      last_pct;
     uint8_t      last_st;
     char         last_id;          /* first letter of the callsign on the screen */
+    bool         has_pic;          /* something received: no waiting page */
+    uint8_t      hist[WEFAX_HIST];
+    uint32_t     wait_ms;
+    uint32_t     hdr_khz;
+    bool         bmp_auto;         /* GUARDAR is on */
     bool         bmp_armed;
     bool         bmp_open;
     char         bmp_name[13];
@@ -703,13 +710,16 @@ static int img_bmp_sk(void* ctx, uint32_t offset)
     return LogFs_Seek(offset) ? 0 : -1;
 }
 
+static void fax_file_row(void);
+
 static void img_close_bmp(bool show_msg)
 {
     if (s_img.bmp_open) {
+        if (s_img.is_wefax) { fax_file_row(); }
         int rc = Bmp_End(&s_img.bmp);
         bool ok = LogFs_Close() && (rc == 0);
         s_img.bmp_open = false;
-        s_img.bmp_armed = false;
+        s_img.bmp_armed = s_img.bmp_auto && ok;     /* and the next one too, until GUARDAR is touched again */
         if (show_msg) {
             snprintf(s_img.status_msg, sizeof(s_img.status_msg),
                      ok ? "OK: %s" : "Error BMP", s_img.bmp_name);
@@ -717,7 +727,7 @@ static void img_close_bmp(bool show_msg)
         }
     } else if (s_img.bmp_armed && show_msg) {
         s_img.bmp_armed = false;
-        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "BMP cancelado");
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Ya no se guardan");
         s_img.dirty_hdr = true;
     }
 }
@@ -743,7 +753,7 @@ static void img_open_bmp(void)
         s_img.dirty_hdr = true;
         return;
     }
-    if (Bmp_Begin(&s_img.bmp, img_bmp_wr, img_bmp_sk, NULL, 320u, 0u) != 0) {
+    if (Bmp_Begin(&s_img.bmp, img_bmp_wr, img_bmp_sk, NULL, s_img.is_wefax ? WEFAX_WIDTH : 320u, 0u) != 0) {
         LogFs_Close();
         s_img.bmp_armed = false;
         snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Error cab. BMP");
@@ -768,11 +778,13 @@ static void img_toggle_save_bmp(void)
         s_img.dirty_hdr = true;
         return;
     }
-    if (s_img.bmp_open || s_img.bmp_armed) {
+    s_img.dirty_keys = true;
+    if (s_img.bmp_auto) {
+        s_img.bmp_auto = false;
         img_close_bmp(true);
     } else {
-        s_img.bmp_armed = true;
-        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "BMP armado");
+        s_img.bmp_auto = s_img.bmp_armed = true;
+        snprintf(s_img.status_msg, sizeof(s_img.status_msg), "Se guardaran todas");
         s_img.dirty_hdr = true;
     }
 }
@@ -792,25 +804,90 @@ static void img_line_cb(void* ctx, uint16_t y, const uint16_t* rgb565, uint16_t 
         }
     }
     uint16_t w = (width > GFX_SCR_W) ? GFX_SCR_W : width;
-    uint16_t disp_y;
 
-    if (!s_img.is_wefax) {
-        Sstv_Status_t st;
-        Sstv_Status(&st);
-        uint16_t tot = st.lines_total ? st.lines_total : 240u;
-        disp_y = (uint16_t)(((uint32_t)y * (uint32_t)SSTV_IMG_H) / (uint32_t)tot);
-        if (disp_y >= SSTV_IMG_H) { disp_y = SSTV_IMG_H - 1u; }
-    } else {
-        disp_y = (uint16_t)(y % SSTV_IMG_H);
-    }
-
+    Sstv_Status_t st;
+    Sstv_Status(&st);
+    const uint16_t tot = st.lines_total ? st.lines_total : 240u;
+    uint16_t disp_y = (uint16_t)(((uint32_t)y * (uint32_t)SSTV_IMG_H) / (uint32_t)tot);
+    if (disp_y >= SSTV_IMG_H) { disp_y = SSTV_IMG_H - 1u; }
+    s_img.has_pic = true;
     Gfx_Blit(0, SSTV_IMG_Y + (int)disp_y, (int)w, 1, rgb565);
-    s_img.last_disp_y = disp_y;
+}
 
-    if (s_img.is_wefax) {
-        int next_y = (int)((disp_y + 1u) % SSTV_IMG_H);
-        Gfx_HLine(0, SSTV_IMG_Y + next_y, GFX_SCR_W, Gfx_Theme()->accent);
+/* ---- weather fax: lines are 960 px wide and each is 1/1810 of the width high. The screen (320) and the file
+ * (960) get the mean of the lines that fall in each of their rows, so the map keeps its shape. ---- */
+typedef struct {
+    uint16_t acc[WEFAX_WIDTH], row[WEFAX_WIDTH];
+    uint8_t  pic[SSTV_IMG_H][GFX_SCR_W / 2];              /* what is on the screen, 16 greys */
+} FaxMem;
+static FaxMem* s_fax;                                         /* in the shared SRAM, while the fax is open */
+static struct { uint16_t n_file, n_scr, r_file, r_scr; uint16_t scr[GFX_SCR_W]; } s_faxr;
+
+static uint16_t grey565(uint32_t g6) { return (uint16_t)(((g6 >> 1) << 11) | (g6 << 5) | (g6 >> 1)); }
+
+static void fax_file_row(void)
+{
+    if (s_faxr.n_file == 0u) { return; }
+    for (uint32_t i = 0; i < WEFAX_WIDTH; i++) { s_fax->row[i] = grey565(s_fax->acc[i] / s_faxr.n_file); s_fax->acc[i] = 0u; }
+    s_faxr.n_file = 0u;
+    if (s_img.bmp_open && Bmp_WriteRow565(&s_img.bmp, s_fax->row) != 0) { img_close_bmp(true); }
+}
+
+static void fax_draw_row(int r)                               /* from the copy */
+{
+    uint16_t px[GFX_SCR_W];
+    for (int x = 0; x < GFX_SCR_W; x++) {
+        const uint32_t g = (x & 1) ? s_fax->pic[r][x / 2] >> 4 : s_fax->pic[r][x / 2] & 15u;
+        px[x] = grey565(g * 63u / 15u);
     }
+    Gfx_Blit(0, SSTV_IMG_Y + r, GFX_SCR_W, 1, px);
+}
+
+static void fax_scr_row(void)
+{
+    if (s_faxr.n_scr == 0u) { return; }
+    const int r = s_faxr.r_scr % SSTV_IMG_H;
+    const uint32_t div = s_faxr.n_scr * 3u;
+    for (int x = 0; x < GFX_SCR_W; x += 2) {
+        const uint32_t a = s_faxr.scr[x] / div * 15u / 63u, b = s_faxr.scr[x + 1] / div * 15u / 63u;
+        s_fax->pic[r][x / 2] = (uint8_t)(a | (b << 4));
+    }
+    memset(s_faxr.scr, 0, sizeof s_faxr.scr);
+    s_faxr.n_scr = 0u;
+    if (!s_img.has_pic) { s_img.has_pic = true; Gfx_Fill(0, SSTV_IMG_Y, GFX_SCR_W, SSTV_IMG_H, Gfx_Theme()->panel_alt); }
+    fax_draw_row(r);
+    Gfx_HLine(0, SSTV_IMG_Y + (r + 1) % SSTV_IMG_H, GFX_SCR_W, Gfx_Theme()->accent);
+}
+
+static void fax_line_cb(void* ctx, uint16_t y, const uint16_t* rgb565, uint16_t width)
+{
+    (void)ctx;
+    if (!s_img.active || !s_fax || width != WEFAX_WIDTH) { return; }
+    const uint16_t rf = (uint16_t)((uint32_t)y * WEFAX_WIDTH / WEFAX_IOC_PX), rs = (uint16_t)((uint32_t)y * GFX_SCR_W / WEFAX_IOC_PX);
+    if (rf != s_faxr.r_file) { fax_file_row(); }
+    if (rs != s_faxr.r_scr)  { fax_scr_row(); }
+    s_faxr.r_file = rf; s_faxr.r_scr = rs;
+    if (s_img.bmp_armed && !s_img.bmp_open) { img_open_bmp(); }
+    for (uint32_t i = 0; i < WEFAX_WIDTH; i++) {
+        const uint16_t g = (rgb565[i] >> 5) & 63u;
+        s_fax->acc[i] = (uint16_t)(s_fax->acc[i] + g);
+        s_faxr.scr[i / 3u] = (uint16_t)(s_faxr.scr[i / 3u] + g);
+    }
+    s_faxr.n_file++;
+    s_faxr.n_scr++;
+}
+
+/* the touched point goes to the left edge: a map caught without its beginning starts anywhere */
+static void fax_align(int x)
+{
+    if (!s_fax || !s_img.has_pic || x <= 0) { return; }
+    for (int r = 0; r < SSTV_IMG_H; r++) {
+        uint8_t o[GFX_SCR_W / 2];
+        memcpy(o, s_fax->pic[r], sizeof o);
+        for (int k = 0; k < GFX_SCR_W / 2; k++) { s_fax->pic[r][k] = o[(k + x / 2) % (GFX_SCR_W / 2)]; }
+        fax_draw_row(r);
+    }
+    Wefax_NudgeLine((float)x / (float)GFX_SCR_W);
 }
 
 static void img_start_decoder(void)
@@ -823,6 +900,8 @@ static void img_start_decoder(void)
     UiV2Radio_Snapshot snap;
     UiV2Radio_GetSnapshot(&snap);
     uint32_t f = std_freq_for_band(STD_MODE_SSTV, snap.freq_hz);
+    s_fax = NULL;
+    memset(&s_faxr, 0, sizeof s_faxr);
 
     if (!s_img.is_wefax) {
         UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_SSTV, f);
@@ -834,10 +913,13 @@ static void img_start_decoder(void)
         Sstv_SetClock(UiV2Radio_NowUs);
         Sstv_ForceMode(s_img.forced_sstv_mode);
     } else {
-        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_WEFAX, snap.freq_hz);
+        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_WEFAX, FaxApp_DialHz());
         uint32_t ovl_bytes = 0u;
         void* ovl = Overlay_Acquire(OVL_WEFAX, &ovl_bytes);
-        Wefax_Start(ovl, ovl_bytes, img_line_cb, NULL, s_img.wefax_lpm);
+        uint32_t sram_bytes = 0u;
+        void* sram = Overlay_GetFtxSram(&sram_bytes);
+        if (sram && sram_bytes >= sizeof(FaxMem)) { s_fax = (FaxMem*)sram; memset(s_fax, 0, sizeof(FaxMem)); }
+        Wefax_Start(ovl, ovl_bytes, fax_line_cb, NULL, s_img.wefax_lpm);
         Wefax_SetClock(UiV2Radio_NowUs);
     }
     s_img.last_image_id = 0u;
@@ -851,7 +933,8 @@ static void img_draw_header(void)
     Gfx_Fill(0, SSTV_HDR_Y, GFX_SCR_W, SSTV_HDR_H, t->panel);
 
     int x = 3;
-    const char* m_pill = s_img.is_wefax ? "WEFAX" : "SSTV";
+    char m_pill[20];                                          /* the frequency: a touch goes to the next one */
+    snprintf(m_pill, sizeof m_pill, "%s %lu", s_img.is_wefax ? "FAX" : "SSTV", (unsigned long)s_img.hdr_khz);
     x += Widget_PillState(x, 2, 14, m_pill, &Gfx_Font10, WPILL_ACCENT, t->panel) + 4;
 
     char info[28];
@@ -873,7 +956,7 @@ static void img_draw_header(void)
         } else if (s_img.forced_sstv_mode >= 0) {
             snprintf(info, sizeof(info), "%s %u%%", Sstv_ModeName(s_img.forced_sstv_mode), (unsigned)pct);
         } else {
-            snprintf(info, sizeof(info), "Auto VIS %u%%", (unsigned)pct);
+            snprintf(info, sizeof(info), "Modo auto %u%%", (unsigned)pct);
         }
     } else {
         Wefax_Status_t st;
@@ -882,7 +965,7 @@ static void img_draw_header(void)
         else if (st.state == WEFAX_PHASING){ st_txt = "FASE"; st_pill = WPILL_WARN; }
         else if (st.state == WEFAX_IMAGE)  { st_txt = "RX"; st_pill = WPILL_OK; }
         else if (st.state == WEFAX_DONE)   { st_txt = "LISTO"; st_pill = WPILL_OK; }
-        snprintf(info, sizeof(info), "%u LPM  L%u", (unsigned)s_img.wefax_lpm, (unsigned)st.line);
+        snprintf(info, sizeof(info), "%s  %u LPM  %u", FaxApp_Call(), (unsigned)s_img.wefax_lpm, (unsigned)st.line);
     }
 
     if (s_img.status_msg[0]) {
@@ -900,15 +983,57 @@ static void img_draw_header(void)
 
 static void img_draw_keys(void)
 {
-    const char* labels[WIDGET_SOFTKEY_COUNT] = {
-        "GUARDAR",
-        s_img.is_wefax ? "SSTV" : "WEFAX",
-        s_img.is_wefax ? "LPM" : "MODO",
-        "REINIC.",
-        "SALIR"
-    };
-    Widget_SoftKeys(labels, 0u, &Gfx_Font10);
+    Widget_SoftKey(0, "GUARDAR", s_img.bmp_auto ? WKEY_ACTIVE : WKEY_NORMAL, &Gfx_Font12);
+    Widget_SoftKey(1, s_img.is_wefax ? "EMISORA" : "ENVIAR", WKEY_NORMAL, &Gfx_Font12);
+    Widget_SoftKey(2, s_img.is_wefax ? "LPM" : "MODO", WKEY_NORMAL, &Gfx_Font12);
+    Widget_SoftKey(3, s_img.is_wefax ? "EMPEZAR" : "REINIC.", WKEY_NORMAL, &Gfx_Font12);
+    Widget_SoftKey(4, "SALIR", WKEY_NORMAL, &Gfx_Font12);
     s_img.dirty_keys = false;
+}
+
+/* ---- while nothing has arrived: what to expect and, in fax, whether it is well tuned ---- */
+#define FH_X 32
+#define FH_Y 96
+#define FH_H 72
+
+static void img_draw_wait(bool full)
+{
+    const GfxTheme* t = Gfx_Theme();
+    const uint16_t bg = t->panel_alt;
+    char b[64];
+    if (full) {
+        Gfx_Fill(0, SSTV_IMG_Y, GFX_SCR_W, SSTV_IMG_H, bg);
+        if (!s_img.is_wefax) {
+            Gfx_Text(160, 80, "Esperando una imagen", &Gfx_Font16, t->text, bg, GFX_ALIGN_CENTER);
+            Gfx_Text(160, 112, "Toca la frecuencia para cambiar de banda", &Gfx_Font10, t->text_dim, bg, GFX_ALIGN_CENTER);
+            Gfx_Text(160, 128, "El dial ajusta la sintonia", &Gfx_Font10, t->text_dim, bg, GFX_ALIGN_CENTER);
+            return;
+        }
+        snprintf(b, sizeof b, "%s  %s", FaxApp_Call(), FaxApp_Place());
+        Gfx_Text(160, 24, b, &Gfx_Font16, t->text, bg, GFX_ALIGN_CENTER);
+        Gfx_Text(FH_X + 64, FH_Y + FH_H + 6, "NEGRO", &Gfx_Font10, t->warn, bg, GFX_ALIGN_CENTER);
+        Gfx_Text(FH_X + 192, FH_Y + FH_H + 6, "BLANCO", &Gfx_Font10, t->warn, bg, GFX_ALIGN_CENTER);
+        Gfx_Text(160, FH_Y + FH_H + 24, "Con el dial, lleva la senal entre las dos rayas", &Gfx_Font10, t->text_dim, bg, GFX_ALIGN_CENTER);
+        memset(s_img.hist, 0, sizeof s_img.hist);
+    }
+    if (!s_img.is_wefax) { return; }
+    for (int i = 0; i < 2; i++) {
+        if (!FaxApp_Next(i, b, sizeof b)) { snprintf(b, sizeof b, "%s", i ? "" : FaxApp_Note()); }
+        Gfx_TextFixedField(4, 50 + i * 18, 312, b, i ? &Gfx_Font10 : &Gfx_Font12, i ? t->text_dim : t->accent, bg, GFX_ALIGN_CENTER);
+    }
+    uint8_t h[WEFAX_HIST];
+    Wefax_Hist(h);
+    for (int i = 0; i < (int)WEFAX_HIST; i++) {
+        const int n = h[i] * FH_H / 255, o = s_img.hist[i], x = FH_X + i * 4;
+        const bool in = i >= 16 && i < 48;
+        if (full || n < o) { Gfx_Fill(x, FH_Y, 3, FH_H - n, in ? t->panel : t->bg); }
+        if (n > (full ? 0 : o)) { Gfx_Fill(x, FH_Y + FH_H - n, 3, n, in ? t->accent : t->text_dim); }
+        s_img.hist[i] = (uint8_t)n;
+    }
+    if (full) {
+        Gfx_Fill(FH_X + 63, FH_Y - 6, 1, FH_H + 10, t->warn);
+        Gfx_Fill(FH_X + 191, FH_Y - 6, 1, FH_H + 10, t->warn);
+    }
 }
 
 static void img_enter(void)
@@ -918,6 +1043,7 @@ static void img_enter(void)
         s_img.wefax_lpm = 120u;
     }
     s_img.status_msg[0] = '\0';
+    s_img.has_pic = false;
     img_start_decoder();
     s_img.clear_img = true;
 }
@@ -925,7 +1051,9 @@ static void img_enter(void)
 static void img_exit(void)
 {
     s_img.active = false;
+    s_img.bmp_auto = false;
     img_close_bmp(false);
+    s_fax = NULL;
     Sstv_Stop();
     Wefax_Stop();
     Overlay_Release(OVL_SSTV);
@@ -936,9 +1064,10 @@ static void img_exit(void)
 static void img_draw_full(void)
 {
     const GfxTheme* t = Gfx_Theme();
-    Gfx_Fill(0, 0, GFX_SCR_W, GFX_SCR_H, t->bg);
     img_draw_header();
-    Gfx_Fill(0, SSTV_IMG_Y, GFX_SCR_W, SSTV_IMG_H, t->panel_alt);
+    if (s_img.has_pic && s_img.is_wefax && s_fax) { for (int r = 0; r < SSTV_IMG_H; r++) { fax_draw_row(r); } }
+    else                                          { s_img.has_pic = false; img_draw_wait(true); }
+    Gfx_Fill(0, WIDGET_SOFTKEY_Y, GFX_SCR_W, WIDGET_SOFTKEY_H, t->bg);
     img_draw_keys();
     s_img.clear_img = false;
 }
@@ -976,11 +1105,11 @@ static void img_update(void)
         Wefax_Step(3000u);
         Wefax_Status_t st;
         Wefax_Status(&st);
-        if ((uint8_t)st.line != s_img.last_pct || st.state != s_img.last_st) {
+        if ((uint8_t)(st.line / 10u) != s_img.last_pct || st.state != s_img.last_st) {
             if (st.state == WEFAX_DONE && s_img.last_st != WEFAX_DONE && s_img.bmp_open) {
                 img_close_bmp(true);
             }
-            s_img.last_pct = (uint8_t)st.line;
+            s_img.last_pct = (uint8_t)(st.line / 10u);
             s_img.last_st = st.state;
             s_img.dirty_hdr = true;
         }
@@ -993,9 +1122,16 @@ static void img_update(void)
         }
     }
 
+    UiV2Radio_Snapshot sn;
+    UiV2Radio_GetSnapshot(&sn);
+    if (sn.freq_hz / 1000u != s_img.hdr_khz) { s_img.hdr_khz = sn.freq_hz / 1000u; s_img.dirty_hdr = true; }
     if (s_img.clear_img) {
-        Gfx_Fill(0, SSTV_IMG_Y, GFX_SCR_W, SSTV_IMG_H, Gfx_Theme()->panel_alt);
+        s_img.has_pic = false;
+        img_draw_wait(true);
         s_img.clear_img = false;
+    } else if (!s_img.has_pic && (uint32_t)(UiV2Radio_NowMs() - s_img.wait_ms) >= 150u) {
+        s_img.wait_ms = UiV2Radio_NowMs();
+        img_draw_wait(false);
     }
     if (s_img.dirty_hdr)  { img_draw_header(); }
     if (s_img.dirty_keys) { img_draw_keys(); }
@@ -1008,12 +1144,9 @@ static bool img_on_key(uint8_t key, bool hold)
     case BUTTON_F1_PRESSED: /* GUARDAR */
         img_toggle_save_bmp();
         return true;
-    case BUTTON_F2_PRESSED: /* Toggle SSTV / WEFAX */
-        img_close_bmp(false);
-        s_img.is_wefax = !s_img.is_wefax;
-        s_img.status_msg[0] = '\0';
-        img_start_decoder();
-        s_img.clear_img = true;
+    case BUTTON_F2_PRESSED: /* SSTV: send. Fax: list of stations */
+        if (s_img.is_wefax) { Screen_Switch(&FaxList_Screen); }
+        else                { open_sstv_tx_app(); }
         return true;
     case BUTTON_F3_PRESSED: /* MODO VIS/forced or LPM */
         s_img.status_msg[0] = '\0';
@@ -1025,7 +1158,9 @@ static bool img_on_key(uint8_t key, bool hold)
             Sstv_ForceMode(s_img.forced_sstv_mode);
         } else {
             s_img.wefax_lpm = (s_img.wefax_lpm == 60u) ? 90u : ((s_img.wefax_lpm == 90u) ? 120u : 60u);
+            img_close_bmp(false);
             img_start_decoder();
+            s_img.clear_img = true;
         }
         s_img.dirty_hdr = true;
         return true;
@@ -1044,6 +1179,20 @@ static bool img_on_key(uint8_t key, bool hold)
     }
 }
 
+static void img_freq_step(int dir)                            /* BAND keys, or a touch on the frequency */
+{
+    UiV2Radio_Snapshot sn;
+    UiV2Radio_GetSnapshot(&sn);
+    if (UiV2Radio_IsTx()) { return; }
+    if (s_img.is_wefax) {
+        FaxApp_FreqStep(dir);
+        ts.ea2oy_fax = FaxApp_Cfg();
+        UiV2Radio_SetFreqHz(FaxApp_DialHz());
+    } else {
+        UiV2Radio_SetSstvFreqHz(std_freq_step(STD_MODE_SSTV, sn.freq_hz, dir));
+    }
+}
+
 static bool img_on_touch(int x, int y, bool hold)
 {
     int sk = softkey_hit(x, y);
@@ -1053,6 +1202,12 @@ static bool img_on_touch(int x, int y, bool hold)
         };
         return img_on_key(kmap[sk], hold);
     }
+    if (y < SSTV_IMG_Y) {
+        if (x < 90)       { img_freq_step(+1); return true; }
+        if (x < 240)      { return img_on_key(BUTTON_F3_PRESSED, false); }     /* mode, or lines per minute */
+        return false;
+    }
+    if (s_img.is_wefax && s_img.has_pic && y < WIDGET_SOFTKEY_Y) { fax_align(x); return true; }
     return false;
 }
 
@@ -2075,7 +2230,9 @@ const Screen CallGridEditor_Screen = {
 
 /* ================================================================ Apps Launcher (pages of 3x4 tiles) */
 
-#define APP_COUNT 16
+enum { APP_FT8 = 0, APP_SSTV, APP_TEXT, APP_WSPR, APP_SWR, APP_PROP, APP_SUN, APP_TIME, APP_LOG, APP_JTTY, APP_CONTEST, APP_MEM,
+       APP_WSPRRX, APP_IBP, APP_DSC, APP_TEXTS, APP_NAVTEX, APP_SSTVTX, APP_FAX, APP_COUNT };
+static void apps_launch(int idx);
 #define APP_PAGE  12
 #define APP_PAGES ((APP_COUNT + APP_PAGE - 1) / APP_PAGE)
 #define APP_TILE_Y(row) (22 + (row) * 44)
@@ -2089,8 +2246,8 @@ typedef struct {
 
 static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "FT8 / FT4",    "QSO Digital",    "Decodificador y secuenciador FT8/FT4/FT2" },
-    { "SSTV / WEFAX", "Imagen HF",      "SSTV RX + TX (mantener F1: TX)" },
-    { "NAVTEX / CW",  "Texto Digi",     "Decodificador NAVTEX, CW2 y PSK" },
+    { "SSTV RX",      "Imagenes",       "Recibir imagenes SSTV y guardarlas en USB" },
+    { "CW PSK RTTY",  "Descifrar",      "Texto recibido en CW, PSK31/63/125 y RTTY" },
     { "WSPR / BALIZA","Baliza TX",      "Transmisor WSPR-2 y baliza CW/QRSS" },
     { "ANALIZ. ROE",  "Curva + T1",     "Barrido 1W de ROE y acoplador T1" },
     { "PROPAG. FT8",  "10 Bandas",      "Escaner de propagacion FT8 multibanda" },
@@ -2104,6 +2261,9 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "BALIZAS",      "NCDXF 14-28",    "18 balizas: que bandas estan abiertas" },
     { "DSC",          "Barcos MF/HF",   "Llamadas digitales maritimas y socorro" },
     { "TEXTOS",       "CW RTTY PSK",    "Textos preparados con los dos indicativos" },
+    { "NAVTEX",       "Avisos barcos",  "Avisos a la navegacion: temporales, rescates" },
+    { "SSTV TX",      "Enviar foto",    "Enviar por SSTV una imagen del pendrive" },
+    { "FAX",          "Mapas tiempo",   "Mapas del tiempo de 18 emisoras, con horarios" },
 };
 
 static struct {
@@ -2124,6 +2284,77 @@ static void open_sstv_tx_app(void)
         UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_SSTV, f);
     }
     Screen_Switch(&SstvTx_Screen);
+}
+
+/* ---- received text: CW, PSK, RTTY, NAVTEX, DSC ---- */
+static void open_dtv(dtv_mode_t m)
+{
+    DigiTextView_SetCwTarget(UiV2Radio_CwToneHz());
+    DigiTextView_SetHiddenKinds(ts.ea2oy_navtex_hide);
+    DigiTextView_Init(m);
+    Screen_Switch(&DigiTextView_Screen);
+}
+
+static dtv_mode_t dtv_mode_of(const UiV2Radio_Snapshot* s)       /* what the radio is receiving now */
+{
+    if (s->dmod_mode == UIV2_DEMOD_CW) { return DTV_MODE_CW; }
+    if (s->dmod_mode == UIV2_DEMOD_DIGI && s->digital_mode == UIV2_DIGI_RTTY) { return DTV_MODE_RTTY; }
+    if (s->dmod_mode == UIV2_DEMOD_DIGI && s->digital_mode == UIV2_DIGI_BPSK) {
+        float bd; uint32_t sh;
+        UiV2Radio_DigiParams(&bd, &sh);
+        return bd < 40.0f ? DTV_MODE_PSK31 : bd < 80.0f ? DTV_MODE_PSK63 : DTV_MODE_PSK125;
+    }
+    return DTV_MODE_COUNT;
+}
+
+static void open_text_view(void)
+{
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    if (dtv_mode_of(&snap) == DTV_MODE_COUNT) {                  /* from voice: PSK, on the same frequency */
+        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_BPSK, 0u);
+        UiV2Radio_GetSnapshot(&snap);
+    }
+    open_dtv(dtv_mode_of(&snap));
+}
+
+static void dtv_action(dtv_action_t a, int value)
+{
+    UiV2Radio_Snapshot snap;
+    switch (a) {
+    case DTV_ACT_MODE:                                           /* PSK <-> RTTY */
+        UiV2Radio_GetSnapshot(&snap);
+        if (UiV2Radio_IsTx()) { break; }
+        UiV2Radio_SetDigiMode(snap.digital_mode == UIV2_DIGI_RTTY ? UIV2_DIGI_BPSK : UIV2_DIGI_RTTY);
+        break;                                                   /* dtv_step() follows the radio */
+    case DTV_ACT_SPEED:  UiV2Radio_DigiSpeedNext(); break;
+    case DTV_ACT_SHIFT:  UiV2Radio_RttyShiftNext(); break;
+    case DTV_ACT_CENTER: UiV2Radio_CenterSignal(value); break;
+    case DTV_ACT_KINDS:  ts.ea2oy_navtex_hide = (uint16_t)value; break;
+    default: break;
+    }
+}
+
+/* each pass of the main loop with the text screen open */
+static void dtv_step(const UiV2Radio_Snapshot* s, uint64_t utc_ms)
+{
+    dtv_mode_t m = DigiTextView_Mode();
+    if (m == DTV_MODE_DSC) { DscApp_Step(s->freq_hz); return; }
+    if (m == DTV_MODE_NAVTEX) {
+        DigiTextView_SetNavtex(s->freq_hz < 505000u ? 4u : s->freq_hz < 1000000u ? 5u : 1u, (uint32_t)(utc_ms / 60000u));
+        Navtex_Step(2000u);
+        return;
+    }
+    const dtv_mode_t now = dtv_mode_of(s);                       /* the mode or the speed may change with a key or from the PC */
+    if (now != DTV_MODE_COUNT && now != m) { DigiTextView_SetMode(now); m = now; }
+    float bd; uint32_t sh;
+    UiV2Radio_DigiParams(&bd, &sh);
+    if (m == DTV_MODE_CW)        { Cw2_Step(2000u); }
+    else if (m == DTV_MODE_RTTY) { DigiTextView_SetRtty(bd, sh); }
+    else {
+        if (PskAfc_Baud() != bd) { PskAfc_SetBaud(bd); }
+        PskAfc_Step(2000u);
+    }
 }
 
 static void launch_prop_now(void)
@@ -2151,38 +2382,37 @@ static void apps_launch(int idx)
 {
     if (s_ftx_open) { return; }   /* the FT8 engine owns the shared buffers until its own SALIR */
     switch (idx) {
-    case 0:
+    case APP_FT8:
         open_ftx_app(FTX_FT8);
         break;
-    case 1:
+    case APP_SSTV:
         s_img.is_wefax = false;
         Screen_Switch(&SstvWefax_Screen);
         break;
-    case 2: {
+    case APP_TEXT:
+        open_text_view();
+        break;
+    case APP_NAVTEX: {
         UiV2Radio_Snapshot snap;
         UiV2Radio_GetSnapshot(&snap);
-        const GfxTheme* gt = Gfx_Theme();
-        DigiTextView_Theme dt = {
-            gt->bg, gt->panel, gt->panel_alt, gt->text, gt->text_dim,
-            gt->accent, gt->on_accent, gt->ok, gt->warn, gt->alert
-        };
-        DigiTextView_SetTheme(&dt);
-        if (snap.dmod_mode == UIV2_DEMOD_CW) {
-            DigiTextView_Init(DTV_MODE_CW);
-        } else if (snap.dmod_mode == UIV2_DEMOD_DIGI && snap.digital_mode == UIV2_DIGI_BPSK) {
-            DigiTextView_Init(DTV_MODE_PSK31);
-        } else {
-            uint32_t f = std_freq_for_band(STD_MODE_NAVTEX, snap.freq_hz);
-            UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_NAVTEX, f);
-            DigiTextView_Init(DTV_MODE_NAVTEX);
-        }
-        Screen_Switch(&DigiTextView_Screen);
+        UiV2Radio_SaveAndEnterDigiMode(UIV2_DIGI_NAVTEX, std_freq_for_band(STD_MODE_NAVTEX, snap.freq_hz));
+        open_dtv(DTV_MODE_NAVTEX);
         break;
     }
-    case 3:
+    case APP_FAX: {
+        const uint64_t ms = Timesync_NowMs();
+        FaxApp_Load(ts.ea2oy_fax);
+        FaxApp_SetTime((uint32_t)(ms / 60000u % 1440u));
+        Screen_Switch(&FaxList_Screen);
+        break;
+    }
+    case APP_SSTVTX:
+        open_sstv_tx_app();
+        break;
+    case APP_WSPR:
         Screen_Switch(&WsprBeacon_Screen);
         break;
-    case 4: {
+    case APP_SWR: {
         uint32_t ovl_bytes = 0u;
         (void)Overlay_Acquire(OVL_TOOLS, &ovl_bytes);
         Tools_SwrSetT1TargetWatts(UiV2Radio_GetT1TargetWatts());
@@ -2190,14 +2420,14 @@ static void apps_launch(int idx)
         Screen_Switch(&SwrAnalyzerScreen);
         break;
     }
-    case 5:
+    case APP_PROP:
         if (!Timesync_IsSynced()) {   /* FT8 needs the time to find its 15 s slots */
             sync_then_open(PEND_PROP);
         } else {
             launch_prop_now();
         }
         break;
-    case 6: {
+    case APP_SUN: {
         uint32_t ovl_bytes = 0u;
         (void)Overlay_Acquire(OVL_TOOLS, &ovl_bytes);
         UiV2Radio_Snapshot snap;
@@ -2208,28 +2438,28 @@ static void apps_launch(int idx)
         Screen_Switch(&SunBatteryScreen);
         break;
     }
-    case 7:
+    case APP_TIME:
         s_pending_app = PEND_NONE;
         Wizard_Open();
         Screen_Switch(&TimesyncWizard_Screen);
         break;
-    case 8:
+    case APP_LOG:
         Screen_Switch(&LogUsb_Screen);
         break;
-    case 9: {
+    case APP_JTTY: {
         UiV2Radio_Snapshot snap;
         UiV2Radio_GetSnapshot(&snap);
         JttyScreen_SetDial(std_freq_for_band(STD_MODE_JTTY, snap.freq_hz));
         Screen_Switch(&Jtty_Screen);
         break;
     }
-    case 10:
+    case APP_CONTEST:
         Screen_Switch(&Contest_Screen);
         break;
-    case 11:
+    case APP_MEM:
         Screen_Switch(&Memories_Screen);
         break;
-    case 12: {
+    case APP_WSPRRX: {
         UiV2Radio_Snapshot snap;
         UiV2Radio_GetSnapshot(&snap);
         WsprRxApp_SetDial(std_freq_for_band(STD_MODE_WSPR, snap.freq_hz));
@@ -2237,25 +2467,18 @@ static void apps_launch(int idx)
         else                      { Screen_Switch(&WsprRx_Screen); }
         break;
     }
-    case 13:
+    case APP_IBP:
         if (!Timesync_IsSynced()) { sync_then_open(PEND_IBP); }
         else                      { Screen_Switch(&Ibp_Screen); }
         break;
-    case 14: {
+    case APP_DSC: {
         UiV2Radio_Snapshot snap;
         UiV2Radio_GetSnapshot(&snap);
-        const GfxTheme* gt = Gfx_Theme();
-        DigiTextView_Theme dt = {
-            gt->bg, gt->panel, gt->panel_alt, gt->text, gt->text_dim,
-            gt->accent, gt->on_accent, gt->ok, gt->warn, gt->alert
-        };
         if (!DscApp_Open(std_freq_for_band(STD_MODE_DSC, snap.freq_hz))) { UiV2_Toast("SIN MEMORIA"); break; }
-        DigiTextView_SetTheme(&dt);
-        DigiTextView_Init(DTV_MODE_DSC);
-        Screen_Switch(&DigiTextView_Screen);
+        open_dtv(DTV_MODE_DSC);
         break;
     }
-    case 15:
+    case APP_TEXTS:
         Screen_Switch(&Texts_Screen);
         break;
     default:
@@ -2277,7 +2500,7 @@ static void apps_draw_full(void)
 
     char cnt[12];
     const int page = s_apps.selected / APP_PAGE;
-    snprintf(cnt, sizeof(cnt), "PAG. %d/%d >", page + 1, APP_PAGES);
+    snprintf(cnt, sizeof(cnt), "PAG. %d/%d  >", page + 1, APP_PAGES);
     Gfx_TextFixedField(232, 3, 82, cnt, &Gfx_Font10, t->accent, t->panel, GFX_ALIGN_RIGHT);
 
     /* 3x4 tile grid */
@@ -2316,10 +2539,10 @@ static void apps_update(void) { if (s_apps.active && s_apps.dirty) { apps_draw_f
 
 static bool apps_on_key(uint8_t key, bool hold)
 {
+    (void)hold;
     switch (key) {
     case BUTTON_F1_PRESSED:
-        if (hold && s_apps.selected == 1) { open_sstv_tx_app(); }  /* SSTV TX */
-        else                              { apps_launch(s_apps.selected); }
+        apps_launch(s_apps.selected);
         return true;
     case BUTTON_F2_PRESSED:
         s_apps.selected = (s_apps.selected + APP_COUNT - 1) % APP_COUNT;
@@ -2393,6 +2616,13 @@ const Screen AppsLauncher_Screen = {
 };
 
 /* ================================================================ QuickMenu Backend */
+
+static void fax_listen(void)
+{
+    ts.ea2oy_fax = FaxApp_Cfg();
+    s_img.is_wefax = true;
+    Screen_Switch(&SstvWefax_Screen);
+}
 
 static bool s_psk_afc_hold;   /* AFC frozen from the quick menu */
 
@@ -2845,6 +3075,11 @@ static void open_quick_menu_for(uint16_t opt)
 
 static void main_cb_softkey(int idx, bool hold)
 {
+    if (ts.keyer_mode.active) {                       /* the keys show the keyer: do what they say */
+        static const uint8_t k[5] = { BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED };
+        UiV2Radio_KeyerKey(k[idx], hold ? 1u : 0u);
+        return;
+    }
     switch (idx) {
     case 0: /* F1: short = QuickMenu, long = MenuV2 */
         if (hold) { UiV2_OpenMenu(); }
@@ -2853,7 +3088,7 @@ static void main_cb_softkey(int idx, bool hold)
     case 1: /* F2: SPLIT (hold = snap carrier, native F2) */
         if (hold) {
             UiV2Radio_SnapCarrier();
-            UiV2_Toast("SNAP CARRIER");
+            UiV2_Toast("AJUSTE A LA PORTADORA");
         } else {
             UiV2Radio_ToggleSplit();
         }
@@ -2958,6 +3193,38 @@ static void main_cb_clock_touch(bool hold)
     Screen_Switch(&TimesyncWizard_Screen);
 }
 
+static void main_cb_meter_touch(bool hold);
+static void main_cb_volts_touch(bool hold)
+{
+    (void)hold;
+    apps_launch(APP_SUN);                             /* its battery page */
+}
+
+static void main_cb_hdr_touch(int id, bool hold)
+{
+    switch (id) {
+    case MAINSCR_HDR_BAND:  main_cb_freq_touch(MAINSCR_FZ_MHZ_KHZ, false); break;
+    case MAINSCR_HDR_LOCK:  UiV2Radio_ToggleFreqLock(); break;
+    case MAINSCR_HDR_SPLIT: UiV2Radio_ToggleSplit(); break;
+    case MAINSCR_HDR_MEM:   main_cb_meter_touch(true); break;
+    case MAINSCR_HDR_TRX:   /* RX / NO TX / TX / TUNE */
+        if (s_main_t1.active)                             { main_t1_stop(); }
+        else if (MainScreen_State()->tune_active)         { UiV2Radio_ToggleTune(); }
+        else if (UiV2Radio_IsTx())                        { (void)UiV2_StopOwnTx(); }
+        else if (hold || UiV2Radio_TxDisabled())          { UiV2Radio_ToggleTxDisable(); }
+        else                                              { UiV2_Toast("MANTENER: BLOQUEA LA EMISION"); }
+        break;
+    default: break;
+    }
+}
+
+static void main_cb_decoder_touch(bool hold)
+{
+    (void)hold;
+    if (UiV2Kbd_Line()) { apps_launch(APP_TEXTS); }   /* what is being typed */
+    else                { apps_launch(APP_TEXT); }
+}
+
 static void main_cb_vfo_touch(bool hold)
 {
     if (hold) { UiV2Radio_CopyVfoAB(); }
@@ -2969,7 +3236,7 @@ static void main_cb_meter_touch(bool hold)
     if (hold) {
         /* EA2OY G1: memory mode on/off (native F3-hold ToggleVfoMem); "MEM" pill + toast */
         UiV2Radio_ToggleVfoMem();
-        UiV2_Toast(ts.vfo_mem_flag ? "MEMORY MODE" : "VFO MODE");
+        UiV2_Toast(ts.vfo_mem_flag ? "MODO MEMORIA" : "MODO VFO");
         return;
     }
     UiV2Radio_MeterNext();   /* native ts.tx_meter_mode; the screen follows the snapshot */
@@ -3016,6 +3283,9 @@ static const MainScreenCallbacks s_main_cb = {
     .on_band_select    = main_cb_band_select,
     .on_clock_touch    = main_cb_clock_touch,
     .on_vfo_touch      = main_cb_vfo_touch,
+    .on_volts_touch    = main_cb_volts_touch,
+    .on_hdr_touch      = main_cb_hdr_touch,
+    .on_decoder_touch  = main_cb_decoder_touch,
     .on_meter_touch    = main_cb_meter_touch,
     .on_cb_region_touch = main_cb_cbregion_touch,
     .on_spectrum_touch = main_cb_spectrum_touch,
@@ -3403,6 +3673,9 @@ void UiV2_Init(void)
 
     DigiTextView_SetFonts(&Gfx_Font10, &Gfx_Font12);
     DigiTextView_SetExitCallback(on_dtv_exit);
+    DigiTextView_SetActionCallback(dtv_action);
+    FaxApp_Init(fax_listen, UiV2_ReturnToMain);
+    FaxApp_RegisterTouch();
 
     Screen_SetTouchHandler(&MenuV2_Screen, MenuV2_OnTouch);
     Screen_SetTouchHandler(&QuickMenu_Screen, QuickMenu_OnTouch);
@@ -3626,6 +3899,7 @@ void UiV2_Update(void)
         s_last_bat_s = cur_s;
         Tools_SetUtcMs(utc_ms);
         Tools_BatteryUpdate(snap.vbat_mv);
+        FaxApp_SetTime(cur_s / 60u % 1440u);
     }
 
     Contest_Tick(UiV2Radio_NowMs());
@@ -3658,16 +3932,7 @@ void UiV2_Update(void)
             Tools_SwrStep(dt_ms);
         }
     } else if (cs == &DigiTextView_Screen) {
-        dtv_mode_t dm = DigiTextView_Mode();
-        if (dm == DTV_MODE_NAVTEX) {
-            Navtex_Step(2000u);
-        } else if (dm == DTV_MODE_DSC) {
-            DscApp_Step(snap.freq_hz);
-        } else if (dm == DTV_MODE_CW) {
-            Cw2_Step(2000u);
-        } else if (dm == DTV_MODE_PSK31 || dm == DTV_MODE_PSK63 || dm == DTV_MODE_PSK125) {
-            PskAfc_Step(2000u);
-        }
+        dtv_step(&snap, utc_ms);
     }
 
     Screen_Update();
@@ -3760,6 +4025,9 @@ bool UiV2_OnKey(uint8_t key, bool hold)
     if (!hold && (key == BUTTON_BNDP_PRESSED || key == BUTTON_BNDM_PRESSED)) {
         UiV2Radio_Snapshot snap;
         UiV2Radio_GetSnapshot(&snap);
+        const int step = ((key == BUTTON_BNDP_PRESSED) != (snap.band_swap != 0u)) ? +1 : -1;
+        if (Screen_Current() == &SstvWefax_Screen) { img_freq_step(step); return true; }
+        if (Screen_Current() == &FaxList_Screen)   { FaxApp_FreqStep(step); return true; }
         StdFreqMode_t sm = active_std_mode(&snap);
         if (sm != STD_MODE_NONE) {
             if (UiV2Radio_IsTx()) { return true; }   /* never move the LO to another band on air */
@@ -3832,6 +4100,10 @@ bool UiV2_OnEnc(uint8_t enc, int delta)
     }
     if (enc == UIV2_ENC1) {
         return false; /* Keep AF volume active on secondary screens */
+    }
+    if (enc == UIV2_ENCFREQ) {
+        if (cs == &DigiTextView_Screen || cs == &SstvWefax_Screen) { return false; }     /* the dial tunes, with the native step */
+        if (cs == &MenuV2_Screen || cs == &QuickMenu_Screen || cs == &LogUsb_Screen) { enc = UIV2_ENC2; }
     }
     if ((cs == &MenuV2_Screen || cs == &QuickMenu_Screen) && enc == UIV2_ENC2) {
         UiV2Radio_Snapshot snap;

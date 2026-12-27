@@ -18,6 +18,7 @@ t() { # name, sources... (options before them)
 t qso -I"$(W "$D/ftx")" -I"$(W "$M/log")" -I"$(W "$M/timesync")" "$(W "$HERE/test_qso_limits.c")" "$(W "$D/ftx/ftx_qso.c")" "$(W "$M/log/log_util.c")"
 t ops -I"$(W "$D/ftx")" -I"$(W "$M/log")" -I"$(W "$M/timesync")" "$(W "$HERE/test_ftx_ops.c")" "$(W "$D/ftx/ftx_qso.c")" "$(W "$D/ftx/ftx_ops.c")" "$(W "$D/ftx/ftx_cty.c")" "$(W "$M/log/log_util.c")"
 t fax -I"$(W "$D/wefax")" "$(W "$HERE/test_fax_pulse.c")" "$(W "$D/wefax/wefax.c")" "$(W "$D/sstv/fm_demod.c")"
+t nvmsg -I"$(W "$D/navtex")" "$(W "$HERE/test_navtex_msg.c")" "$(W "$D/navtex/navtex_msg.c")"
 t navtex -I"$(W "$ROOT/tests/p9")" -I"$(W "$D/navtex")" -I"$(W "$D/common")" "$(W "$HERE/test_navtex_mid.c")" "$(W "$D/navtex/navtex.c")" "$(W "$D/common/digitext.c")"
 CM="$ROOT/mchf-eclipse/basesw/mcHF/Drivers/CMSIS"; DSP="$CM/DSP_Lib/Source"; F="$D/ftx"
 CMSIS="-D__CSMC__ -DARM_MATH_CM4 -D__CORE_CM4_H_GENERIC -D__CORE_CM4_H_DEPENDANT -wd4267 -wd4244 -wd4305 -wd4090"
@@ -38,7 +39,7 @@ U="$M/ui/v2"
 for part in 1 2 3; do t listen$part -DPART=$part $CMSIS -FI"$(W "$ROOT/tests/p5/shim/host_cm_prelude.h")" -I"$(W "$ROOT/tests/p13/stub")" -I"$(W "$CM/Include")" -I"$(W "$U")" -I"$(W "$D/wspr")" \
   -I"$(W "$D/dsc")" -I"$(W "$D/ftx")" -I"$(W "$D/common")" -I"$(W "$D/cw2")" -I"$(W "$D/navtex")" -I"$(W "$M/timesync")" -I"$(W "$ROOT/sim")" -I"$(W "$ROOT/mchf-eclipse/hardware")" -I"$(W "$M/usb/host/fenix")" \
   "$(W "$HERE/test_listen.c")" "$(W "$U/listen_apps.c")" "$(W "$ROOT/sim/lcd_sim.c")" "$(W "$U/gfx.c")" "$(W "$U/gfx_theme.c")" "$(W "$U/widgets.c")" "$(W "$U/gfx_fonts_gen.c")" "$(W "$U/screen.c")" \
-  "$(W "$D/dsc/dsc.c")" "$(W "$D/dsc/dsc_text.c")" "$(W "$D/wspr/ibp.c")" "$(W "$D/wspr/wspr_rx.c")" "$(W "$D/wspr/wspr.c")" "$(W "$D/ftx/ftx_geo.c")" "$(W "$D/common/digitext.c")" "$(W "$D/common/digitext_view.c")" \
+  "$(W "$D/dsc/dsc.c")" "$(W "$D/dsc/dsc_text.c")" "$(W "$D/wspr/ibp.c")" "$(W "$D/wspr/wspr_rx.c")" "$(W "$D/wspr/wspr.c")" "$(W "$D/ftx/ftx_geo.c")" "$(W "$D/common/digitext.c")" "$(W "$D/common/digitext_view.c")" "$(W "$D/navtex/navtex_msg.c")" \
   "$(W "$DSP/TransformFunctions/arm_cfft_f32.c")" "$(W "$DSP/TransformFunctions/arm_cfft_radix8_f32.c")" \
   "$(W "$DSP/CommonTables/arm_common_tables.c")" "$(W "$DSP/CommonTables/arm_const_structs.c")" "$(W "$ROOT/tests/p5/host_cmsis_shim.c")"; done
 wait

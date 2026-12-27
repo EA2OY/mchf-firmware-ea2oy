@@ -51,6 +51,14 @@ typedef struct { uint16_t* px; uint8_t* got; int maxrows; int rows; int maxy; in
 static void rec_cb(void* ctx, uint16_t y, const uint16_t* rgb, uint16_t w)
 {
     rec_t* r = (rec_t*)ctx;
+    uint16_t third[320];
+    if (w == 960) {                                     /* fax: the mean of three, as the screen shows it */
+        for (int i = 0; i < 320; i++) {
+            const unsigned g = (((rgb[i * 3] >> 5) & 63u) + ((rgb[i * 3 + 1] >> 5) & 63u) + ((rgb[i * 3 + 2] >> 5) & 63u) + 1u) / 3u;
+            third[i] = (uint16_t)(((g >> 1) << 11) | (g << 5) | (g >> 1));
+        }
+        rgb = third; w = 320;
+    }
     if (w != 320) { r->wrong_w++; return; }
     if (y < r->maxrows) {
         memcpy(r->px + (size_t)y * 320, rgb, 320 * sizeof(uint16_t));

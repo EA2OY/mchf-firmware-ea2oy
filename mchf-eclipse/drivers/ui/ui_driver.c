@@ -80,6 +80,7 @@
 #include "sstv.h"
 #include "wefax.h"
 #include "navtex.h"
+#include "digitext.h"
 #include "cw2.h"
 #include "psk_afc.h"
 #include "ui_v2_app.h"
@@ -638,6 +639,7 @@ void UiDriver_TextMsgDisplay()
 
 void UiDriver_TextMsgPutChar(char ch)
 {
+    if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY) { DigiText_Put(ch); }   // FENIX: the text screen shows RTTY too
     if (ch=='\n' || ch == '\r')
     {
         ui_txt_msg_idx=0;
@@ -7248,6 +7250,20 @@ void UiDriver_InjectKey(uint8_t id, uint8_t hold)
     ks.button_id = id;
     ks.press_hold = hold ? 1 : 0;
     ks.button_processed = 1;
+}
+
+/* FENIX: the drawn keyer keys do what the real ones do. Called while a touch is being handled, so not InjectKey */
+void UiDriver_KeyerKey(uint8_t id, uint8_t hold)
+{
+    const keyaction_list_descr_t* k = &key_sets[2];
+    for (uint32_t i = 0; i < k->size; i++)
+    {
+        if (k->actions[i].key_code == id)
+        {
+            void (*fn)() = hold ? k->actions[i].hold_func : k->actions[i].press_func;
+            if (fn != KEYACTION_NOP && fn != KEYACTION_PASS) { (*fn)(); }
+        }
+    }
 }
 
 static void UiDriver_HandleKeyboard()

@@ -294,6 +294,9 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_EA2OY_FT8_CQ_TO, &ts.ea2oy_ft8_cq_to, 0, 0, 31 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_FT8_SPOT, &ts.ea2oy_ft8_spot, 0, 0, 1 },
     { ConfigEntry_UInt8, EEPROM_EA2OY_FT8_PARITY, &ts.ea2oy_ft8_parity, 0, 0, 1 },
+    { ConfigEntry_UInt16, EEPROM_EA2OY_FAX, &ts.ea2oy_fax, 0x0100, 0, 0x0411 },
+    { ConfigEntry_UInt8, EEPROM_EA2OY_PANEL, &ts.ea2oy_panel, 0, 0, 2 },
+    { ConfigEntry_UInt16, EEPROM_EA2OY_NAVTEX_HIDE, &ts.ea2oy_navtex_hide, 0, 0, 0x3FFF },
 	
     // the entry below MUST be the last entry, and only at the last position Stop is allowed
     {

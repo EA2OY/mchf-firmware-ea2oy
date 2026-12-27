@@ -628,7 +628,10 @@ uint16_t    UiConfiguration_SaveEepromValues(void);
 #define EEPROM_EA2OY_FT8_CQ_TO                      445     // FT8 directed CQ: index in the list of ui_v2_app.c, 0=everybody
 #define EEPROM_EA2OY_FT8_SPOT                       446     // FT8: look for a free TX frequency: 0=no, 1=yes
 #define EEPROM_EA2OY_FT8_PARITY                     447     // FT8 slot of the CQ: 0=even, 1=odd
-#define EEPROM_FIRST_UNUSED                         448		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_EA2OY_PANEL                          448     // main screen: 0=classic, 1=needle, 2=relief
+#define EEPROM_EA2OY_NAVTEX_HIDE                    449     // NAVTEX kinds not shown, a bit each
+#define EEPROM_EA2OY_FAX                            450     // fax: station | frequency index << 8
+#define EEPROM_FIRST_UNUSED                         451		// change this if new value ids are introduced, must be correct at any time
 
 #define MAX_VAR_ADDR (EEPROM_FIRST_UNUSED - 1)
 

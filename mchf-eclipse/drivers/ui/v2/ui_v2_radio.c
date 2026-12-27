@@ -714,6 +714,62 @@ void UiV2Radio_ToggleVfoMem(void)
     RadioManagement_ToggleVfoMem();   /* EA2OY G1: native F3-hold action (ts.vfo_mem_flag) */
 }
 
+void UiV2Radio_ToggleFreqLock(void)
+{
+    ts.frequency_lock = !ts.frequency_lock;           /* same as native STEP- + STEP+ held */
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
+void UiV2Radio_KeyerKey(uint8_t key, uint8_t hold)
+{
+    UiDriver_KeyerKey(key, hold);
+}
+
+uint8_t UiV2Radio_TxDisabled(void) { return RadioManagement_IsTxDisabled() ? 1u : 0u; }
+
+void UiV2Radio_SetDigiMode(uint8_t digital_mode)
+{
+    ts.digital_mode = digital_mode;
+    RadioManagement_FixDigiSideband();
+    RadioManagement_SetDemodMode(DEMOD_DIGI);
+}
+
+void UiV2Radio_DigiSpeedNext(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX) { return; }
+    if (ts.digital_mode == DigitalMode_RTTY) {
+        rtty_ctrl_config.speed_idx = (rtty_speed_t)((rtty_ctrl_config.speed_idx + 1) % RTTY_SPEED_NUM);
+        Rtty_Modem_Init(ts.samp_rate);
+    } else if (ts.digital_mode == DigitalMode_BPSK) {
+        psk_ctrl_config.speed_idx = (psk_speed_t)((psk_ctrl_config.speed_idx + 1) % PSK_SPEED_NUM);
+        Psk_Modem_Init(ts.samp_rate);
+    }
+}
+
+void UiV2Radio_RttyShiftNext(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX) { return; }
+    rtty_ctrl_config.shift_idx = (rtty_shift_t)((rtty_ctrl_config.shift_idx + 1) % RTTY_SHIFT_NUM);
+    Rtty_Modem_Init(ts.samp_rate);
+}
+
+void UiV2Radio_DigiParams(float* baud, uint32_t* shift_hz)
+{
+    const bool psk = ts.digital_mode == DigitalMode_BPSK;
+    *baud     = psk ? psk_speeds[psk_ctrl_config.speed_idx].value : rtty_speeds[rtty_ctrl_config.speed_idx].value;
+    *shift_hz = psk ? 0u : rtty_shifts[rtty_ctrl_config.shift_idx].value;
+}
+
+uint16_t UiV2Radio_CwToneHz(void) { return (uint16_t)ts.cw_sidetone_freq; }
+
+void UiV2Radio_CenterSignal(int offset_hz)
+{
+    if (ts.txrx_mode != TRX_MODE_RX || ts.frequency_lock) { return; }
+    const bool lsb = (ts.dmod_mode == DEMOD_CW) ? ts.cw_lsb : ((ts.dmod_mode == DEMOD_DIGI) ? ts.digi_lsb : (ts.dmod_mode == DEMOD_LSB));
+    df.tune_new = (uint32_t)((int32_t)df.tune_new + (lsb ? -offset_hz : offset_hz));
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
 void UiV2Radio_SnapCarrier(void)
 {
     sc.snap = true;                   /* EA2OY G3: native F2 - tune to the carrier after 6 samples */

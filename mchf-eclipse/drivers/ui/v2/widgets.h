@@ -11,6 +11,8 @@
 /* ---- layout constants of the main screen ---- */
 #define WIDGET_STATUSBAR_Y   0
 #define WIDGET_STATUSBAR_H   18
+#define WIDGET_CLOCK_W       54
+#define WIDGET_VOLT_W        34
 #define WIDGET_SOFTKEY_Y     220
 #define WIDGET_SOFTKEY_H     20
 #define WIDGET_SOFTKEY_W     62
