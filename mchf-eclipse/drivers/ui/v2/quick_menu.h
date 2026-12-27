@@ -88,6 +88,7 @@ int  QuickMenu_GetProfileItems(QuickMenuMode_t mode, const QuickMenuItemDef** ou
 int  QuickMenu_SelectedIndex(void);
 /* Pre-selects the tile of option opt_id (QuickMenuOptionId_t) in the current profile; no-op if absent. */
 void QuickMenu_FocusOption(uint16_t opt_id);
+void QuickMenu_FocusFirst(void);
 bool QuickMenu_GetTileCached(int index, char* label_out, int label_cap,
                              char* val_out, int val_cap, uint8_t* clr_out);
 

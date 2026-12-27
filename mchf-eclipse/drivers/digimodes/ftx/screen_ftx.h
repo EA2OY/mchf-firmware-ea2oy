@@ -13,11 +13,12 @@
 
 typedef struct FtxScreenCallbacks {
     void (*on_exit)(void);                     /* F5 SALIR */
-    void (*on_ft_menu)(bool sync_requested);   /* long-press F1 or clock/sync touch */
+    void (*on_ft_menu)(bool sync_requested);   /* true: clock touched (time wizard). false: F1 or the AUTO corner (quick menu) */
     void (*on_tx_freq_changed)(uint16_t hz);   /* ENC3 changed TX audio Hz */
     void (*on_mode_changed)(ftx_proto_t p);    /* FT8/FT4 pill tapped */
     bool (*on_hw_key)(uint8_t key, bool hold); /* unhandled hardware keys */
     void (*on_hw_enc)(uint8_t enc, int delta); /* unhandled encoders */
+    void (*on_stop)(void);                     /* PARAR: cut the message on the air too */
     void (*on_need_call)(void);                /* CQ / reply asked with no callsign set */
 } FtxScreenCallbacks;
 

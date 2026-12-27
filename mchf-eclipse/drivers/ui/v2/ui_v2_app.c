@@ -528,6 +528,10 @@ static void ftx_cb_need_call(void)
 }
 
 static bool s_qm_ftx2;                             /* second page of the FT8 quick menu */
+static bool s_qm_ftx_focus;                        /* the FT8 menu left its page tile selected */
+
+/* F1 while something is sent: the message on the air is cut, drive_ftx_slot_and_step() then unkeys */
+static void ftx_cb_stop(void) { Ftx_TxAbort(); }
 
 static void ftx_cb_menu(bool sync_requested)
 {
@@ -543,6 +547,10 @@ static void ftx_cb_menu(bool sync_requested)
     } else {
         s_qm_ftx2 = false;
         QuickMenu_SetMode(QM_MODE_FTX);
+        /* F1 opens this menu and changes the selected tile: a second press only turns the page,
+         * it must not switch on something that transmits */
+        QuickMenu_FocusOption(QM_OPT_FTX_PAGE);
+        s_qm_ftx_focus = true;
         Screen_Switch(&QuickMenu_Screen);
     }
 }
@@ -631,6 +639,7 @@ static void launch_ftx_now(ftx_proto_t proto)
         .on_mode_changed   = ftx_cb_mode_changed,
         .on_hw_key         = NULL,
         .on_hw_enc         = NULL,
+        .on_stop           = ftx_cb_stop,
         .on_need_call      = ftx_cb_need_call
     };
     ScreenFtx_SetCallbacks(&ftx_cb);
@@ -2819,12 +2828,20 @@ static void main_t1_step(void)
 
 /* ================================================================ MainScreen Callbacks */
 
+/* Opens the quick menu with the tile of `opt` pre-selected (0 = no preselection). */
+static void open_quick_menu_for(uint16_t opt)
+{
+    if (s_qm_ftx_focus) { s_qm_ftx_focus = false; QuickMenu_FocusFirst(); }   /* in CW that tile is the beacon */
+    if (opt) { QuickMenu_FocusOption(opt); }
+    UiV2_OpenQuickMenu();
+}
+
 static void main_cb_softkey(int idx, bool hold)
 {
     switch (idx) {
     case 0: /* F1: short = QuickMenu, long = MenuV2 */
         if (hold) { UiV2_OpenMenu(); }
-        else      { UiV2_OpenQuickMenu(); }
+        else      { open_quick_menu_for(0); }
         break;
     case 1: /* F2: SPLIT (hold = snap carrier, native F2) */
         if (hold) {
@@ -2850,13 +2867,6 @@ static void main_cb_softkey(int idx, bool hold)
     default:
         break;
     }
-}
-
-/* Opens the quick menu with the tile of `opt` pre-selected (0 = no preselection). */
-static void open_quick_menu_for(uint16_t opt)
-{
-    if (opt) { QuickMenu_FocusOption(opt); }
-    UiV2_OpenQuickMenu();
 }
 
 /* Status-bar pills: tap = act on the setting, long press = quick menu focused on that setting. */

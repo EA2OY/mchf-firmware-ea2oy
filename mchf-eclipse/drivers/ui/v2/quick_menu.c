@@ -440,6 +440,8 @@ int QuickMenu_GetProfileItems(QuickMenuMode_t mode, const QuickMenuItemDef** out
 
 int QuickMenu_SelectedIndex(void) { return s_qm.selected; }
 
+void QuickMenu_FocusFirst(void) { s_qm.selected = 0; }
+
 void QuickMenu_FocusOption(uint16_t opt_id)
 {
     QuickMenuMode_t mode = active_mode();

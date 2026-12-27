@@ -491,7 +491,9 @@ static void test_qso_time_guard_and_tx_retry(void)
 static int cb_exit_count, cb_ft_menu_count, cb_tx_hz_count, cb_mode_count;
 
 static void on_ui_exit(void) { cb_exit_count++; }
-static void on_ui_ft_menu(bool sync) { if (sync) { cb_ft_menu_count++; } }
+static int cb_quick_count, cb_stop_count;
+static void on_ui_ft_menu(bool sync) { if (sync) { cb_ft_menu_count++; } else { cb_quick_count++; } }
+static void on_ui_stop(void) { cb_stop_count++; }
 static void on_ui_tx_hz(uint16_t hz) { (void)hz; cb_tx_hz_count++; }
 static void on_ui_mode(ftx_proto_t p) { (void)p; cb_mode_count++; }
 
@@ -545,7 +547,9 @@ static void test_no_callsign_never_transmits(void)
     Screen_Switch(&FtxScreen);
 
     s_need_call = 0;
-    CHECK(Screen_OnTouch(30, 230, false));                 /* CQ */
+    CHECK(Screen_OnTouch(30, 230, false));                 /* short: only the menu */
+    CHECK(s_need_call == 0);
+    CHECK(Screen_OnTouch(30, 230, true));                  /* held: CQ */
     CHECK(s_need_call == 1 && ScreenFtx_Qso()->state == FTX_QSO_IDLE);
 
     ftx_decode_t d[2] = {
@@ -560,8 +564,51 @@ static void test_no_callsign_never_transmits(void)
 
     /* Callsign set, still no locator: a CQ without grid is a valid message */
     snprintf(ScreenFtx_Qso()->cfg.my_call, sizeof ScreenFtx_Qso()->cfg.my_call, "DL1ABC");
-    CHECK(Screen_OnTouch(30, 230, false));
+    CHECK(Screen_OnTouch(30, 230, true));
     CHECK(s_need_call == 1 && strcmp(mr.last_tx_msg, "CQ DL1ABC") == 0);
+}
+
+/* F1: menu when idle, CQ when held, PARAR in one press whatever is going on */
+static void test_f1_menu_cq_stop(void)
+{
+    MockRadio mr;
+    memset(&mr, 0, sizeof mr);
+    ftx_qso_cfg_t cfg = make_cfg(FTX_AUTO_FULL);
+    ftx_qso_hooks_t hk = make_mock_hooks(&mr);
+    FtxScreenCallbacks cbs;
+    memset(&cbs, 0, sizeof cbs);
+    cbs.on_ft_menu = on_ui_ft_menu;
+    cbs.on_stop = on_ui_stop;
+    ScreenFtx_Init(&cfg, &hk);
+    ScreenFtx_SetCallbacks(&cbs);
+    FtxScreenState* st = ScreenFtx_State();
+    st->tx_active = false;
+    st->tx_queued = false;
+    Screen_Switch(&FtxScreen);
+    ftx_qso_t* q = ScreenFtx_Qso();
+    const ftx_decode_t cq = { .slot_utc_s = 0u, .snr = -5, .freq_hz = 1500u, .text = "CQ EA3XYZ JN11" };
+
+    cb_ft_menu_count = cb_quick_count = cb_stop_count = 0;
+    CHECK(Screen_OnKey(TEST_F1, false) && Screen_OnTouch(30, 230, false));
+    CHECK(cb_quick_count == 2 && q->state == FTX_QSO_IDLE && mr.last_tx_msg[0] == '\0' && cb_stop_count == 0);
+    Screen_Update();
+    save_ppm("p6_ft8_f1_menu");
+
+    for (int hold = 0; hold < 2; hold++) {
+        CHECK(Screen_OnKey(TEST_F1, true) && q->state == FTX_QSO_CQ);                      /* CQ */
+        Screen_Update();
+        if (!hold) { save_ppm("p6_ft8_f1_stop"); }
+        CHECK(Screen_OnKey(TEST_F1, hold != 0) && q->state == FTX_QSO_IDLE && !q->tx_armed);
+        CHECK(FtxQso_ReplyTo(q, &cq) && q->state != FTX_QSO_IDLE);                         /* a contact */
+        CHECK(Screen_OnKey(TEST_F1, hold != 0) && q->state == FTX_QSO_IDLE && !q->tx_armed);
+        FtxQso_SetAutoAnswer(q, true);                                                     /* armed to answer CQs */
+        CHECK(Screen_OnKey(TEST_F1, hold != 0) && !q->cfg.auto_answer && q->state == FTX_QSO_IDLE);
+        st->tx_active = true;                                                              /* last message on the air */
+        CHECK(Screen_OnKey(TEST_F1, hold != 0) && q->state == FTX_QSO_IDLE);
+        st->tx_active = false;
+    }
+    CHECK(cb_stop_count == 8 && cb_quick_count == 2 && cb_ft_menu_count == 0);
+    cb_ft_menu_count = 0;
 }
 
 static void test_station_id(void)
@@ -678,11 +725,9 @@ static void test_screen_ftx_and_render(void)
     Screen_Update();
     save_ppm("p6_ft8_tx_auto");
 
-    /* Long-press F1 (hardware key & touch) -> FT menu / SYNC */
-    CHECK(Screen_OnKey(TEST_F1, true));
+    /* clock touch -> SYNC */
+    CHECK(Screen_OnTouch(220, 8, false));
     CHECK(cb_ft_menu_count == 1);
-    CHECK(Screen_OnTouch(220, 8, false)); /* clock touch -> SYNC */
-    CHECK(cb_ft_menu_count == 2);
 
     /* Touch F5 SALIR -> exits */
     CHECK(Screen_OnTouch(290, 230, false));
@@ -757,6 +802,7 @@ int main(int argc, char** argv)
     test_qso_manual_flow();
     test_qso_semi_and_auto();
     test_qso_time_guard_and_tx_retry();
+    test_f1_menu_cq_stop();
     test_station_id();
     test_no_callsign_never_transmits();
     test_screen_ftx_and_render();

@@ -243,10 +243,17 @@ void ScreenFtx_RefreshWorked(void)
     rebuild_visible_list(false);
 }
 
+/* Something is being sent, or will be without another key press: F1 is then PARAR */
+static bool ftx_busy(void)
+{
+    return qso.state != FTX_QSO_IDLE || qso.tx_armed || qso.manual_ready || qso.cfg.auto_answer ||
+           cur_state.tx_active || cur_state.tx_queued;
+}
+
 static uint8_t current_softkey_mask(void)
 {
     uint8_t mask = 0u;
-    if (qso.state == FTX_QSO_CQ) {
+    if (ftx_busy()) {
         mask |= 1u << 0;
     }
     if ((qso.state != FTX_QSO_IDLE && qso.state != FTX_QSO_CQ) || qso.manual_ready) {
@@ -528,7 +535,9 @@ static void draw_tx_bar(const txbar_snap_t* s)
     } else if (s->limit_hit) {
         snprintf(msg_line, sizeof(msg_line), "PARADO: %u TX SIN TOCAR LA RADIO", (unsigned)qso.cfg.tx_limit);
     } else if (s->no_call) {
-        snprintf(msg_line, sizeof(msg_line), "SIN INDICATIVO: pulsa CQ para ponerlo");
+        snprintf(msg_line, sizeof(msg_line), "SIN INDICATIVO: manten F1 y ponlo");
+    } else if (!s->hound && s->state == FTX_QSO_IDLE && !s->tx_active) {
+        snprintf(msg_line, sizeof(msg_line), "Manten F1 para llamar CQ");
     } else {
         snprintf(msg_line, sizeof(msg_line), "TX > (sin mensaje)");
     }
@@ -590,8 +599,8 @@ static void draw_tx_bar(const txbar_snap_t* s)
 
 static void draw_softkeys(uint8_t mask)
 {
-    static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "CQ", "RESPON.", "AUTO", "SOLO CQ", "SALIR"
+    const char* const labels[WIDGET_SOFTKEY_COUNT] = {
+        (mask & 1u) ? "PARAR" : "MENU", "RESPON.", "AUTO", "SOLO CQ", "SALIR"
     };
     Widget_SoftKeys(labels, mask, &Gfx_Font10);
 }
@@ -610,20 +619,26 @@ static bool call_missing(void)
     return true;
 }
 
+static void stop_all(void)
+{
+    FtxQso_Abort(&qso);          /* nothing more will be sent ... */
+    if (callbacks.on_stop) {
+        callbacks.on_stop();     /* ... and the message on the air ends now */
+    }
+}
+
 static void trigger_softkey(int idx, bool hold)
 {
     switch (idx) {
-    case 0: /* F1: CQ / long-press FT menu or SYNC */
-        if (hold) {
+    case 0: /* F1: quick menu as on the main screen; held = CQ. While busy, any press stops */
+        if (ftx_busy()) {
+            stop_all();
+        } else if (!hold || qso.cfg.hound) {      /* a hound never calls CQ */
             if (callbacks.on_ft_menu) {
-                callbacks.on_ft_menu(true);
+                callbacks.on_ft_menu(false);
             }
-        } else {
-            if (qso.state == FTX_QSO_CQ) {
-                FtxQso_Abort(&qso);
-            } else if (!call_missing()) {
-                FtxQso_StartCq(&qso);
-            }
+        } else if (!call_missing()) {
+            FtxQso_StartCq(&qso);
         }
         break;
 
@@ -730,7 +745,7 @@ static bool ftx_on_touch(int x, int y, bool hold)
     /* 3. TX preview & AUTO status bar */
     if (y >= Y_PROGRESS && y < Y_SOFTKEY) {
         if (hold) {
-            FtxQso_Abort(&qso);
+            stop_all();
         } else if (qso.manual_ready) {
             (void)FtxQso_SendNext(&qso);
         } else if (x >= 250 && callbacks.on_ft_menu) {
