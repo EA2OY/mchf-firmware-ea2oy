@@ -23,7 +23,7 @@ Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the 
 - **Tres paneles** para la pantalla principal: clásico, medidor de aguja con los dos VFO y espectro en relieve 3D / **three main-screen panels**: classic, needle meter with both VFOs, and 3D relief spectrum.
 - **MORSE**: entrenador con letras (Koch), grupos, palabras, indicativos y pile-up. No transmite / **Morse trainer**: letters (Koch), groups, words, callsigns and pile-up. It never transmits.
 - **FAX**: 18 emisoras con sus frecuencias y horarios, y ayuda para sintonizar / **weather fax**: 18 stations with frequencies and schedules, and a tuning aid.
-- **NAVTEX**: un aviso por fila y filtro por tipo / one warning per row and a filter by kind.
+- **NAVTEX**: cada aviso con su tipo y su color, sin repetir los ya recibidos, y filtro por tipo / each warning titled and coloured by kind, repeats skipped, and a filter by kind.
 - **WSPR RX**: resumen por banda / summary per band.
 - Analizador: ancho de banda con ROE menor de 2 y tres medidas por punto / bandwidth below SWR 2 and three readings per point.
 

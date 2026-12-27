@@ -169,7 +169,7 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 </table>
 
 - **Elige el aspecto de la pantalla principal:** clásico, aguja o relieve, en **EA2OY Settings → Panel principal** o en la app **PANEL**.
-- **NAVTEX por avisos:** uno por fila, y eliges qué tipos ver.
+- **NAVTEX por avisos:** cada uno con su tipo, sin repetir los ya recibidos, y eliges cuáles ver.
 - **Táctil repasado punto por punto:** lo que parece un botón hace algo, en todas las pantallas.
 - **F1 en FT8, FT4 y FT2, como en la pantalla principal:** toque corto, **menú rápido**; mantenida, **llama CQ (transmite)**. En la 2.9 era al revés: **F1 corto llamaba CQ**. En marcha pone **PARAR** y corta al momento.
 
@@ -355,7 +355,7 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 **SWR warning:** up to 2.9 the radio **could show SWR 1.0 when it was not**, for example with the antenna disconnected. Do not trust a 1.0 on earlier versions. 3.0 shows "--" when it cannot be measured.
 
-**New in 3.0:** three main-screen panels (classic, needle meter with both VFOs, 3D relief), a Morse trainer that never transmits, 18 weather fax stations with schedules, NAVTEX warnings one per row, and touch checked on every screen. In FT8, FT4 and FT2 a short **F1** press opens the quick menu and **holding F1 calls CQ (transmits)**. While calling, in a contact or on the air it reads PARAR (stop), and one press also cuts the message being sent. In 2.9 and earlier a short press called CQ.
+**New in 3.0:** three main-screen panels (classic, needle meter with both VFOs, 3D relief), a Morse trainer that never transmits, 18 weather fax stations with schedules, NAVTEX warnings titled by kind with repeats skipped, and touch checked on every screen. In FT8, FT4 and FT2 a short **F1** press opens the quick menu and **holding F1 calls CQ (transmits)**. While calling, in a contact or on the air it reads PARAR (stop), and one press also cuts the message being sent. In 2.9 and earlier a short press called CQ.
 
 **New in 2.9:** FT8 *fine decoding* reads 758 messages where normal reads 584 on the same PC test recordings. It is **off by default** because its speed on the radio is still unknown: turn it on in **EA2OY Settings → Lectura FT8**, or in the FT8 quick menu (**F1**, page 2), which also shows the time it takes. SSTV now **transmits your callsign** after each picture, if set. FT8, FT4 and FT2 stop after 20 unattended transmissions.
 

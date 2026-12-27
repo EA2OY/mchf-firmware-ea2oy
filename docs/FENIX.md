@@ -112,7 +112,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | **SSTV**: PD50, PD160, PD180, PD240, PD290, Scottie DX y SC2-180 (RX y TX, además Martin, Scottie, PD90 y PD120), e **indicativo tras la imagen** (FSKID) en los dos sentidos | B2.9 | `sstv_modes.c`, `fskid.c` | Probado PC: FSKID 40 de 40 hasta −6 dB |
 | WEFAX: fase con pulso blanco; NAVTEX: vigila todas las fases de bit | B2.9 | `wefax.c`, `navtex/` | Probado PC |
 | **FAX**: 18 emisoras con frecuencias y horario (712 mapas), ayuda para sintonizar y paso automático al mapa siguiente | B3.0 | `ui/v2/fax_app.c`, `digimodes/wefax/fax_data.h` | Probado PC |
-| **NAVTEX por avisos**: un mensaje por fila, con su tipo; se eligen los tipos que se ven | B3.0 | `digimodes/navtex/`, `common/digitext_view.c` | Probado PC |
+| **NAVTEX por avisos**: cada uno con su tipo y su color, sin repetir los ya recibidos; se eligen los tipos que se ven | B3.0 | `digimodes/navtex/`, `common/digitext_view.c` | Probado PC |
 | **WSPR RX, resumen por banda** (F3) | B3.0 | `listen_apps.c` | Probado PC (sin datos reales) |
 
 ### 1.4 Hora, log y herramientas

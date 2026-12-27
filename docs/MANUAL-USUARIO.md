@@ -389,8 +389,9 @@ Los horarios los cambia cada servicio cuando quiere: tómalos como una guía.
 
 ## 10. NAVTEX / CW / PSK (vista de texto)
 
-**Entrar:** APPS tile 2. Vista de texto común. NAVTEX tiene además su propia app, en la segunda página. Allí sale
-un aviso por fila, con su tipo; al tocarlo se lee entero, y en los tipos eliges cuáles quieres ver:
+**Entrar:** APPS → **CW PSK RTTY**, o APPS → **NAVTEX** (segunda página). Es la misma vista de texto. En NAVTEX,
+cada aviso empieza con su tipo como título, los importantes van en color y los que ya tienes completos no se repiten. **F2 AVISOS**
+elige qué tipos ver; búsqueda y rescate sale siempre:
 
 - **NAVTEX / SITOR-B**: canal de 4209,5 kHz; **el dial marca 4207,8 kHz** (la señal se oye a 1700 Hz). *Cobertura RX sin verificar en
   radio (`FENIX.md` §3).*
@@ -840,8 +841,8 @@ Las tres **solo reciben**. WSPR RX y BALIZAS necesitan la hora puesta y, si falt
 
 Escucha turnos de 2 minutos y luego lee: las estaciones aparecen unos segundos después de acabar el turno, con hora, dB,
 indicativo, locator, potencia y distancia. **BANDA+** cambia entre 160 y 10 m, **SALTO** cambia de banda en cada turno,
-**BORRAR** vacía la lista y **TX** abre la pantalla de transmitir WSPR (§11). **RESUMEN** enseña lo oído en cada banda;
-tocar una banda va a ella.
+**TX** abre la pantalla de transmitir WSPR (§11). **RESUMEN** enseña lo oído en cada banda; tocar una banda va a ella.
+Dentro del resumen, **BORRAR** vacía lo oído y **LISTA** vuelve.
 
 ### 29.2 BALIZAS
 
