@@ -499,9 +499,10 @@ static void draw_meter(bool full_reset)
         Gfx_TextFixedField(287, 21, 31, buf, &Gfx_Font10, t->text, t->bg, GFX_ALIGN_RIGHT);
     }
     if (full_reset || cur_state.swr_x100 != drawn_state.swr_x100) {
-        uint16_t s = cur_state.swr_x100 < 100u ? 100u : cur_state.swr_x100;
-        uint16_t col = s >= 250u ? t->alert : (s >= 200u ? t->warn : t->ok);
-        snprintf(buf, sizeof buf, "%u.%u", (unsigned)(s / 100u), (unsigned)((s % 100u) / 10u));
+        uint16_t s = cur_state.swr_x100;
+        uint16_t col = s < 100u ? t->text_dim : s >= 250u ? t->alert : (s >= 200u ? t->warn : t->ok);
+        if (s < 100u) { snprintf(buf, sizeof buf, "--"); }       /* not enough power to measure it */
+        else { snprintf(buf, sizeof buf, "%u.%u", (unsigned)(s / 100u), (unsigned)((s % 100u) / 10u)); }
         Gfx_TextFixedField(287, 39, 31, buf, &Gfx_Font10, col, t->bg, GFX_ALIGN_RIGHT);
     }
     if (full_reset || cur_state.alc_pct != drawn_state.alc_pct || cur_state.audio_pct != drawn_state.audio_pct) {

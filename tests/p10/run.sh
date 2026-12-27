@@ -10,7 +10,7 @@ WSPR="$ROOT/mchf-eclipse/drivers/digimodes/wspr"
 mkdir -p "$HERE/obj" "$HERE/out"
 cd "$HERE/obj"
 cmd //c "$(cygpath -w "$ROOT/tools/hostcc.bat")" -nologo -std:c11 -W3 -WX -O2 -DGFX_SIM -D_CRT_SECURE_NO_WARNINGS \
-  -I"$(cygpath -w "$WSPR")" -I"$(cygpath -w "$V2")" -I"$(cygpath -w "$TS")" -I"$(cygpath -w "$ROOT/sim")" \
+  -I"$(cygpath -w "$WSPR")" -I"$(cygpath -w "$V2")" -I"$(cygpath -w "$V2/..")" -I"$(cygpath -w "$TS")" -I"$(cygpath -w "$ROOT/sim")" \
   "$(cygpath -w "$HERE/test_p10.c")" \
   "$(cygpath -w "$WSPR/wspr.c")" \
   "$(cygpath -w "$WSPR/beacon.c")" \

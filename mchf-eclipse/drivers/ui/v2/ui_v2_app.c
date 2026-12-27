@@ -2140,6 +2140,13 @@ static void launch_prop_now(void)
     Screen_Switch(&PropScannerScreen);
 }
 
+static void swr_configure_from_radio(void)
+{
+    uint32_t lo = 0u, hi = 0u, dial = 0u;
+    (void)UiV2Radio_GetBandBounds(&lo, &hi, &dial);
+    Tools_SwrConfigureBand(lo, hi, dial);
+}
+
 static void apps_launch(int idx)
 {
     if (s_ftx_open) { return; }   /* the FT8 engine owns the shared buffers until its own SALIR */
@@ -2178,10 +2185,8 @@ static void apps_launch(int idx)
     case 4: {
         uint32_t ovl_bytes = 0u;
         (void)Overlay_Acquire(OVL_TOOLS, &ovl_bytes);
-        uint32_t bmin = 0u, bmax = 0u, bc = 0u;
-        UiV2Radio_GetBandBounds(&bmin, &bmax, &bc);
         Tools_SwrSetT1TargetWatts(UiV2Radio_GetT1TargetWatts());
-        Tools_SwrConfigureBand(bmin, bmax, bc);
+        swr_configure_from_radio();
         Screen_Switch(&SwrAnalyzerScreen);
         break;
     }
@@ -2664,6 +2669,7 @@ static void on_dtv_exit(void)
 static void swr_cb_set_freq(uint32_t hz)               { UiV2Radio_SetFreqHz(hz); }
 static void swr_cb_set_tx(bool on, float d)            { UiV2Radio_SetTxDrive(on ? 1u : 0u, d); }
 static bool swr_cb_read_coupler(float* fw, float* swr) { return UiV2Radio_ReadCoupler(fw, swr) != 0u; }
+static uint32_t swr_cb_coupler_seq(bool restart)       { return UiV2Radio_CouplerSeq(restart ? 1u : 0u); }
 static void swr_cb_t1_tune_start(uint32_t hz, uint8_t band_id)
 {
     UiV2Radio_T1StartTune(hz, band_id);
@@ -2679,7 +2685,8 @@ static const ToolsSwrCallbacks s_swr_cb = {
     .set_tx_drive    = swr_cb_set_tx,
     .read_coupler    = swr_cb_read_coupler,
     .on_t1_tune_start = swr_cb_t1_tune_start,
-    .on_exit         = swr_cb_exit
+    .on_exit         = swr_cb_exit,
+    .coupler_seq     = swr_cb_coupler_seq
 };
 
 static void prop_cb_set_freq(uint32_t hz) { UiV2Radio_SetFreqHz(hz); }
@@ -2815,7 +2822,7 @@ static void main_t1_step(void)
         return;
     }
     UiV2Radio_SetTxDrive(1u, drive);
-    if (fwd_w >= 0.35f && swr <= 1.50f) {
+    if (fwd_w >= 0.35f && swr >= 1.0f && swr <= 1.50f) {      /* 0 = not measured */
         s_main_t1.settled_ms += dt_ms;
         /* manual p. 8: once SWR has stayed stable for a few seconds, stop transmitting */
         if (s_main_t1.settled_ms >= T1_SETTLED_MS) {
@@ -3775,6 +3782,13 @@ bool UiV2_OnKey(uint8_t key, bool hold)
         /* EA2OY CB: otherwise step the band cycle (CB included) instead of the native one */
         bool up = (key == BUTTON_BNDP_PRESSED);
         if (snap.band_swap) { up = !up; }
+        if (Screen_Current() == &SwrAnalyzerScreen) {
+            if (UiV2Radio_IsTx()) { return true; }
+            Tools_SwrStop();                      /* also a T1 tune still waiting to key */
+            UiV2_BandStep(up);
+            swr_configure_from_radio();
+            return true;
+        }
         UiV2_BandStep(up);
         return true;
     }

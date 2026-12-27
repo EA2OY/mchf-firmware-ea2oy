@@ -4862,6 +4862,7 @@ static void UiDriver_HandleTXMeters()
 	if(ts.txrx_mode != TRX_MODE_TX)
 	{
 		swrm.vswr_dampened = 0;		// reset averaged readings when not in TX mode
+		swrm.vswr = 0;
 		swrm.fwd_pwr_avg = -1;
 		swrm.rev_pwr_avg = -1;
 

@@ -24,12 +24,22 @@ typedef enum {
     TOOLS_SWR_ABORTED
 } ToolsSwrMode;
 
+typedef enum {
+    TOOLS_SWR_WHY_NONE = 0,
+    TOOLS_SWR_WHY_HIGH,         /* SWR too high for too long: no antenna? */
+    TOOLS_SWR_WHY_NO_POWER,     /* the coupler sees no power: nothing can be measured */
+    TOOLS_SWR_WHY_TIMEOUT
+} ToolsSwrWhy;
+
+#define TOOLS_SWR_READS 3u      /* averages per point; the median counts */
+
 typedef struct ToolsSwrCallbacks {
     void (*set_freq_hz)(uint32_t freq_hz);
     void (*set_tx_drive)(bool tx_on, float drive_0_to_1);
-    bool (*read_coupler)(float* out_fwd_w, float* out_swr);
+    bool (*read_coupler)(float* out_fwd_w, float* out_swr);    /* *out_swr = 0: not enough power to tell */
     void (*on_t1_tune_start)(uint32_t freq_hz, uint8_t t1_band_id);
     void (*on_exit)(void);
+    uint32_t (*coupler_seq)(bool restart);  /* number of the last finished average; restart: drop the half-made one */
 } ToolsSwrCallbacks;
 
 typedef struct ToolsSwrState {
@@ -54,6 +64,18 @@ typedef struct ToolsSwrState {
     uint32_t     t1_wait_ms;        /* T1 tune: time since the TUNE pulse started */
     bool         t1_keyed;          /* T1 tune: carrier keyed (after the TUNE hold) */
     uint8_t      t1_band_id;
+    bool         no_band;           /* the dial is outside the bands: nothing to sweep */
+    bool         away;              /* the radio is not on home_hz */
+    uint32_t     home_hz;           /* where the operator was: always goes back there */
+    bool         pt_ready;          /* this point: the frequency change has settled */
+    bool         warm;              /* the sweep has reached its power */
+    uint8_t      pt_n;
+    uint8_t      gaps;              /* points in a row without a measurement */
+    uint8_t      bad;               /* points in a row with the SWR of a missing antenna */
+    uint32_t     pt_seq;
+    float        pt_swr[TOOLS_SWR_READS];
+    uint8_t      why;               /* ToolsSwrWhy, after TOOLS_SWR_ABORTED */
+    bool         was_t1;            /* what was aborted: the T1 tune, not the sweep */
     T1_Limiter   limiter;
 } ToolsSwrState;
 
@@ -68,6 +90,9 @@ void Tools_SwrStop(void);
 void Tools_SwrStep(uint32_t dt_ms);
 void Tools_SwrSetPoints(const uint16_t* swr_x100, uint8_t count); /* for tests/presets */
 const ToolsSwrState* Tools_SwrState(void);
+/* Edges of the stretch around the minimum with SWR <= limit. False if the minimum is above it. *open: bit 0 / bit 1 = the
+ * low / high edge was not reached (end of the sweep, or a point not measured). */
+bool Tools_SwrBandwidth(uint16_t limit_x100, uint32_t* lo_hz, uint32_t* hi_hz, uint8_t* open);
 /* What the antenna needs to have its minimum at want_hz: centimetres for each half of a dipole, or for a quarter-wave
  * vertical (71.25 / MHz metres). > 0: longer. */
 int32_t Tools_SwrWireCm(uint32_t min_hz, uint32_t want_hz);

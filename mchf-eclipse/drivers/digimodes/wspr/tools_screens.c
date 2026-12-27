@@ -177,11 +177,32 @@ void Tools_SwrSetCallbacks(const ToolsSwrCallbacks* cb)
     else    { memset(&swr_cb, 0, sizeof swr_cb); }
 }
 
+static void swr_clear_curve(void)
+{
+    memset(swr_st.swr_x100, 0, sizeof swr_st.swr_x100);
+    swr_st.min_swr_x100 = 0u;
+    swr_st.min_freq_hz  = 0u;
+    swr_st.min_idx      = 0u;
+    swr_st.mode         = TOOLS_SWR_IDLE;
+    swr_dirty_graph = true;
+    swr_dirty_info  = true;
+}
+
 void Tools_SwrConfigureBand(uint32_t band_min_hz, uint32_t band_max_hz, uint32_t center_hz)
 {
     if (band_max_hz <= band_min_hz) {
+        swr_st.no_band    = true;
+        swr_st.center_hz  = center_hz;
+        swr_st.t1_band_id = T1_BandFromFreqHz(center_hz);
+        swr_clear_curve();
+        swr_dirty_all = true;
         return;
     }
+    if (swr_st.no_band || band_min_hz != swr_st.band_min_hz || band_max_hz != swr_st.band_max_hz) {
+        swr_clear_curve();                  /* it belongs to another band */
+        swr_st.cursor_idx = 0u;
+    }
+    swr_st.no_band     = false;
     swr_st.band_min_hz = band_min_hz;
     swr_st.band_max_hz = band_max_hz;
     swr_st.center_hz   = (center_hz >= band_min_hz && center_hz <= band_max_hz)
@@ -220,18 +241,54 @@ static void start_point_limiter(bool for_t1)
     T1_LimiterCfg cfg;
     T1_LimiterInitTuneCfg(&cfg, swr_t1_target_w);
     if (!for_t1) {
-        /* Analyzer sweep: allow high-SWR points to be measured safely at <= 1.0 W. */
+        /* Analyzer sweep: allow high-SWR points to be measured safely at <= 1.0 W. One limiter for the whole sweep: it
+         * keeps the power from point to point. The antenna that is not there is seen by the points themselves. */
         cfg.target_watts     = T1_LIM_DEFAULT_TARGET_W;
-        cfg.max_swr_abort    = 25.0f;
-        cfg.max_refl_watts   = 1.50f;
-        cfg.swr_transient_ms = 500u;
-        cfg.timeout_ms       = 1000u;
+        cfg.max_swr_abort    = 1000.0f;
+        cfg.max_refl_watts   = 1000.0f;
+        cfg.drive_max        = 0.70f;
+        cfg.timeout_ms       = 45000u;
     }
     T1_LimiterStart(&swr_st.limiter, &cfg);
 }
 
+/* The only way out of a sweep or a tune: carrier off first, then back to the operator's frequency. */
+static void swr_finish(ToolsSwrMode mode, ToolsSwrWhy why)
+{
+    if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(false, 0.0f); }
+    T1_LimiterStop(&swr_st.limiter);
+    if (swr_st.away) {
+        swr_st.away = false;
+        if (swr_cb.set_freq_hz) { swr_cb.set_freq_hz(swr_st.home_hz); }
+    }
+    swr_st.was_t1 = swr_st.mode == TOOLS_SWR_T1_TUNING;
+    swr_st.why    = (uint8_t)why;
+    swr_st.mode   = mode;
+    swr_dirty_graph = true;
+    swr_dirty_info  = true;
+    swr_dirty_keys  = true;
+}
+
+static void swr_go(uint32_t hz)
+{
+    if (!swr_st.away) { swr_st.home_hz = swr_st.center_hz; }
+    swr_st.away = true;
+    if (swr_cb.set_freq_hz) { swr_cb.set_freq_hz(hz); }
+}
+
+static void swr_begin_point(void)
+{
+    swr_st.point_elapsed_ms = 0u;
+    swr_st.pt_ready = false;
+    swr_st.pt_n     = 0u;
+    swr_go(swr_point_freq(swr_st.sweep_idx));
+    if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(true, swr_st.limiter.drive); }
+}
+
 void Tools_SwrStartSweep(void)
 {
+    if (swr_st.no_band) { return; }
+    Tools_SwrStop();
     if (swr_st.npoints < 2u || swr_st.npoints > TOOLS_SWR_MAX_POINTS) {
         swr_st.npoints = TOOLS_SWR_DEFAULT_PTS;
     }
@@ -239,12 +296,12 @@ void Tools_SwrStartSweep(void)
     memset(swr_st.swr_x100, 0, sizeof swr_st.swr_x100);
     swr_st.sweep_idx        = 0u;
     swr_st.min_swr_x100     = 0u;
-    swr_st.point_elapsed_ms = 0u;
+    swr_st.gaps             = 0u;
+    swr_st.bad              = 0u;
+    swr_st.warm             = false;
     swr_st.mode             = TOOLS_SWR_SWEEPING;
     start_point_limiter(false);
-    uint32_t f = swr_point_freq(0u);
-    if (swr_cb.set_freq_hz)  { swr_cb.set_freq_hz(f); }
-    if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(true, swr_st.limiter.drive); }
+    swr_begin_point();
     swr_dirty_graph = true;
     swr_dirty_info  = true;
     swr_dirty_keys  = true;
@@ -252,6 +309,8 @@ void Tools_SwrStartSweep(void)
 
 void Tools_SwrStartT1Tune(void)
 {
+    if (swr_st.no_band) { return; }
+    Tools_SwrStop();
     uint32_t f = swr_point_freq(swr_st.cursor_idx);
     swr_st.t1_band_id      = T1_BandFromFreqHz(f);
     swr_st.tune_settled_ms = 0u;
@@ -259,7 +318,7 @@ void Tools_SwrStartT1Tune(void)
     swr_st.t1_wait_ms      = 0u;
     swr_st.t1_keyed        = false;
     start_point_limiter(true);
-    if (swr_cb.set_freq_hz)      { swr_cb.set_freq_hz(f); }
+    swr_go(f);
     if (swr_cb.on_t1_tune_start) { swr_cb.on_t1_tune_start(f, swr_st.t1_band_id); }
     /* the carrier is keyed in Tools_SwrStep once the TUNE hold is over */
     swr_dirty_info = true;
@@ -268,15 +327,53 @@ void Tools_SwrStartT1Tune(void)
 
 void Tools_SwrStop(void)
 {
-    if (swr_cb.set_tx_drive) {
-        swr_cb.set_tx_drive(false, 0.0f);
+    const bool busy = swr_st.mode == TOOLS_SWR_SWEEPING || swr_st.mode == TOOLS_SWR_T1_TUNING;
+    swr_finish(busy ? TOOLS_SWR_IDLE : swr_st.mode, (ToolsSwrWhy)swr_st.why);
+}
+
+/* Frequency change over: how long until the radio and the coupler can be believed, and the most a point may take. */
+#define SWR_SETTLE_MS   40u
+#define SWR_POINT_MS   500u
+#define SWR_WARM_MS   2000u     /* the first one, that also has to find the power */
+#define SWR_MAX_GAPS     3u
+#define SWR_NO_ANT      25.0f
+#define SWR_MAX_BAD     20u     /* points in a row like that: there is no antenna (a magnetic loop does come back) */
+
+/* One new average of the coupler. Returns true when the point is over. */
+static bool swr_sweep_point(uint32_t dt_ms, float fwd_w, float swr)
+{
+    static uint32_t calls;
+    const float target = swr_st.limiter.cfg.target_watts;
+    swr_st.point_elapsed_ms += dt_ms;
+    if (swr_st.point_elapsed_ms < SWR_SETTLE_MS) { return false; }
+    calls++;
+    if (!swr_st.pt_ready) {                 /* what was being averaged has a bit of the previous point */
+        swr_st.pt_ready = true;
+        swr_st.pt_seq   = swr_cb.coupler_seq ? swr_cb.coupler_seq(true) : calls;
+        return false;
     }
-    T1_LimiterStop(&swr_st.limiter);
-    if (swr_st.mode == TOOLS_SWR_SWEEPING || swr_st.mode == TOOLS_SWR_T1_TUNING) {
-        swr_st.mode = TOOLS_SWR_IDLE;
+    const uint32_t seq = swr_cb.coupler_seq ? swr_cb.coupler_seq(false) : calls;
+    if (seq != swr_st.pt_seq) {
+        swr_st.pt_seq = seq;
+        if (fwd_w >= 0.6f * target) { swr_st.warm = true; }
+        if (swr_st.warm && swr >= 1.0f) { swr_st.pt_swr[swr_st.pt_n++] = swr; }
+        if (swr_st.pt_n >= TOOLS_SWR_READS) {
+            float a = swr_st.pt_swr[0], b = swr_st.pt_swr[1], c = swr_st.pt_swr[2];
+            if (a > b) { const float x = a; a = b; b = x; }
+            if (b > c) { b = c; }
+            if (a > b) { b = a; }
+            swr_st.swr_x100[swr_st.sweep_idx] = (uint16_t)(clampf_val(b, 1.0f, 99.0f) * 100.0f + 0.5f);
+            swr_st.gaps = 0u;
+            swr_st.bad  = b >= SWR_NO_ANT ? (uint8_t)(swr_st.bad + 1u) : 0u;
+            return true;
+        }
     }
-    swr_dirty_info = true;
-    swr_dirty_keys = true;
+    if (swr_st.point_elapsed_ms >= (swr_st.warm ? SWR_POINT_MS : SWR_WARM_MS)) {
+        swr_st.swr_x100[swr_st.sweep_idx] = 0u;     /* a gap in the curve, never a made-up value */
+        swr_st.gaps++;
+        return true;
+    }
+    return false;
 }
 
 void Tools_SwrStep(uint32_t dt_ms)
@@ -307,12 +404,8 @@ void Tools_SwrStep(uint32_t dt_ms)
 
     float drive = T1_LimiterStep(&swr_st.limiter, fwd_w, swr, dt_ms);
     if (!T1_LimiterIsActive(&swr_st.limiter)) {
-        if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(false, 0.0f); }
-        swr_st.mode = (swr_st.limiter.state == T1_LIM_ABORT_SWR ||
-                       swr_st.limiter.state == T1_LIM_ABORT_TIMEOUT)
-                      ? TOOLS_SWR_ABORTED : TOOLS_SWR_DONE;
-        swr_dirty_info = true;
-        swr_dirty_keys = true;
+        swr_finish(TOOLS_SWR_ABORTED, swr_st.limiter.state == T1_LIM_ABORT_SWR ? TOOLS_SWR_WHY_HIGH
+                                      : fwd_w < 0.1f ? TOOLS_SWR_WHY_NO_POWER : TOOLS_SWR_WHY_TIMEOUT);
         return;
     }
     if (swr_cb.set_tx_drive) {
@@ -320,40 +413,26 @@ void Tools_SwrStep(uint32_t dt_ms)
     }
 
     if (swr_st.mode == TOOLS_SWR_SWEEPING) {
-        swr_st.point_elapsed_ms += dt_ms;
-        if ((swr_st.point_elapsed_ms >= 30u && fwd_w >= 0.40f) || swr_st.point_elapsed_ms >= 150u) {
-            float clamped_swr = clampf_val(swr, 1.0f, 9.99f);
-            swr_st.swr_x100[swr_st.sweep_idx] = (uint16_t)(clamped_swr * 100.0f + 0.5f);
+        if (swr_sweep_point(dt_ms, fwd_w, swr)) {
             swr_recalc_min();
-            swr_st.sweep_idx++;
-            swr_st.point_elapsed_ms = 0u;
             swr_dirty_graph = true;
             swr_dirty_info  = true;
-
-            if (swr_st.sweep_idx >= swr_st.npoints) {
-                if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(false, 0.0f); }
-                T1_LimiterStop(&swr_st.limiter);
+            if (!swr_st.warm || swr_st.gaps >= SWR_MAX_GAPS) {
+                swr_finish(TOOLS_SWR_ABORTED, TOOLS_SWR_WHY_NO_POWER);
+            } else if (swr_st.bad >= SWR_MAX_BAD) {
+                swr_finish(TOOLS_SWR_ABORTED, TOOLS_SWR_WHY_HIGH);
+            } else if (++swr_st.sweep_idx >= swr_st.npoints) {
                 swr_st.cursor_idx = swr_st.min_idx;
-                swr_st.mode = TOOLS_SWR_DONE;
-                if (swr_cb.set_freq_hz) { swr_cb.set_freq_hz(swr_st.center_hz); }
-                swr_dirty_keys = true;
+                swr_finish(TOOLS_SWR_DONE, TOOLS_SWR_WHY_NONE);
             } else {
-                start_point_limiter(false);
-                uint32_t f = swr_point_freq(swr_st.sweep_idx);
-                if (swr_cb.set_freq_hz)  { swr_cb.set_freq_hz(f); }
-                if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(true, swr_st.limiter.drive); }
+                swr_begin_point();
             }
         }
     } else {
         /* T1 tuning: detect settled low SWR (<= 1.50 for T1_SETTLED_MS). */
-        if (fwd_w >= 0.35f && swr <= 1.50f) {
+        if (fwd_w >= 0.35f && swr >= 1.0f && swr <= 1.50f) {      /* 0 = not measured */
             swr_st.tune_settled_ms += dt_ms;
-            if (swr_st.tune_settled_ms >= T1_SETTLED_MS) {
-                if (swr_cb.set_tx_drive) { swr_cb.set_tx_drive(false, 0.0f); }
-                T1_LimiterStop(&swr_st.limiter);
-                swr_st.mode = TOOLS_SWR_DONE;
-                swr_dirty_keys = true;
-            }
+            if (swr_st.tune_settled_ms >= T1_SETTLED_MS) { swr_finish(TOOLS_SWR_DONE, TOOLS_SWR_WHY_NONE); }
         } else {
             swr_st.tune_settled_ms = 0u;
         }
@@ -386,10 +465,48 @@ static void swr_draw_header(void)
     if (swr_st.mode == TOOLS_SWR_SWEEPING)      { st_txt = "BARR. 1W"; st_pill = WPILL_WARN; }
     else if (swr_st.mode == TOOLS_SWR_T1_TUNING){ st_txt = "TUNE T1";  st_pill = WPILL_ACCENT; }
     else if (swr_st.mode == TOOLS_SWR_DONE)     { st_txt = "OK";       st_pill = WPILL_OK; }
-    else if (swr_st.mode == TOOLS_SWR_ABORTED)  { st_txt = "ABORT";    st_pill = WPILL_ALERT; }
+    else if (swr_st.mode == TOOLS_SWR_ABORTED)  { st_txt = "PARADO";   st_pill = WPILL_ALERT; }
 
     int pw = Widget_PillWidth(st_txt, &Gfx_Font10);
     Widget_PillState(GFX_SCR_W - pw - 4, 2, 15, st_txt, &Gfx_Font10, st_pill, t->panel);
+
+    uint32_t lo = 0u, hi = 0u;
+    uint8_t open = 0u;
+    if (swr_st.mode == TOOLS_SWR_DONE && Tools_SwrBandwidth(200u, &lo, &hi, &open)) {
+        char b[24];
+        snprintf(b, sizeof b, "ROE<2: %s%lu kHz", open ? ">" : "", (unsigned long)((hi - lo + 500u) / 1000u));
+        Gfx_TextFixedField(px, 3, GFX_SCR_W - pw - 8 - px, b, &Gfx_Font10, t->text, t->panel, GFX_ALIGN_LEFT);
+    }
+}
+
+bool Tools_SwrBandwidth(uint16_t limit_x100, uint32_t* lo_hz, uint32_t* hi_hz, uint8_t* open)
+{
+    if (swr_st.min_swr_x100 < 100u || swr_st.min_swr_x100 > limit_x100) { return false; }
+    uint32_t edge[2];
+    uint8_t op = 0u;
+    for (int side = 0; side < 2; side++) {
+        const int step = side ? 1 : -1;
+        int i = swr_st.min_idx;
+        for (;;) {
+            const int k = i + step;
+            if (k < 0 || k >= (int)swr_st.npoints || swr_st.swr_x100[k] < 100u) {
+                op |= (uint8_t)(1u << side);
+                edge[side] = swr_point_freq((uint8_t)i);
+                break;
+            }
+            if (swr_st.swr_x100[k] > limit_x100) {
+                const float a = swr_st.swr_x100[i], b = swr_st.swr_x100[k];
+                const float fa = (float)swr_point_freq((uint8_t)i), fb = (float)swr_point_freq((uint8_t)k);
+                edge[side] = (uint32_t)(fa + (fb - fa) * ((float)limit_x100 - a) / (b - a));
+                break;
+            }
+            i = k;
+        }
+    }
+    *lo_hz = edge[0];
+    *hi_hz = edge[1];
+    *open  = op;
+    return true;
 }
 
 int32_t Tools_SwrWireCm(uint32_t min_hz, uint32_t want_hz)
@@ -399,14 +516,22 @@ int32_t Tools_SwrWireCm(uint32_t min_hz, uint32_t want_hz)
     return (int32_t)(d < 0.0f ? d - 0.5f : d + 0.5f);
 }
 
+/* what the SWR depends on in a straight way near resonance: the square of the reflection coefficient */
+static float swr_rho2(float s_x100)
+{
+    const float r = (s_x100 - 100.0f) / (s_x100 + 100.0f);
+    return r * r;
+}
+
 /* the minimum between the measured points: parabola through the lowest one and its neighbours */
 static uint32_t swr_true_min(void)
 {
     const uint8_t i = swr_st.min_idx;
     if (i == 0u || i + 1u >= swr_st.npoints) { return swr_st.min_freq_hz; }
-    const float a = swr_st.swr_x100[i - 1u], b = swr_st.swr_x100[i], c = swr_st.swr_x100[i + 1u];
+    if (swr_st.swr_x100[i - 1u] < 100u || swr_st.swr_x100[i + 1u] < 100u) { return swr_st.min_freq_hz; }
+    const float a = swr_rho2(swr_st.swr_x100[i - 1u]), b = swr_rho2(swr_st.swr_x100[i]), c = swr_rho2(swr_st.swr_x100[i + 1u]);
     const float den = a - 2.0f * b + c;
-    if (a < 100.0f || c < 100.0f || den <= 0.0f) { return swr_st.min_freq_hz; }
+    if (den <= 0.0f) { return swr_st.min_freq_hz; }
     const float step = (float)(swr_st.span_max_hz - swr_st.span_min_hz) / (float)(swr_st.npoints - 1u);
     return (uint32_t)((float)swr_st.min_freq_hz + 0.5f * (a - c) / den * step);
 }
@@ -449,7 +574,8 @@ static void swr_draw_info(void)
     uint16_t min_col = (swr_st.min_swr_x100 == 0u) ? t->text_dim
                      : (swr_st.min_swr_x100 <= 200u ? t->ok
                      : (swr_st.min_swr_x100 <= 300u ? t->warn : t->alert));
-    snprintf(line, sizeof line, "MIN %s @ %s", sbuf, fbuf);
+    if (swr_st.min_swr_x100 < 100u) { snprintf(line, sizeof line, "MIN ---"); }
+    else { snprintf(line, sizeof line, "MIN %s @ %s", sbuf, fbuf); }
     Gfx_TextFixedField(6, SWR_INFO_Y + 3, 152, line, &Gfx_Font12, min_col, t->bg, GFX_ALIGN_LEFT);
 
     uint16_t cur_s = (swr_st.cursor_idx < swr_st.npoints) ? swr_st.swr_x100[swr_st.cursor_idx] : 0u;
@@ -464,23 +590,26 @@ static void swr_draw_info(void)
     unsigned fwd_mw = swr_st.last_fwd_w > 0.0f ? (unsigned)(swr_st.last_fwd_w * 1000.0f + 0.5f) : 0u;
     unsigned drv_pct = swr_st.limiter.drive > 0.0f ? (unsigned)(swr_st.limiter.drive * 100.0f + 0.5f) : 0u;
     if (swr_st.mode == TOOLS_SWR_T1_TUNING) {
-        snprintf(line, sizeof line, "T1 Band %u (%s)  Po %u.%02uW  Drv %u%%",
-                 (unsigned)swr_st.t1_band_id, T1_BandName(swr_st.t1_band_id),
+        snprintf(line, sizeof line, "T1 en %s  Po %u.%02u W  mando %u%%",
+                 T1_BandName(swr_st.t1_band_id),
                  fwd_mw / 1000u, (fwd_mw % 1000u) / 10u, drv_pct);
     } else if (swr_st.mode == TOOLS_SWR_SWEEPING) {
-        snprintf(line, sizeof line, "Sweeping %u/%u  Po %u.%02uW (1W limit)",
+        snprintf(line, sizeof line, "TRANSMITE  punto %u de %u  Po %u.%02u W",
                  (unsigned)(swr_st.sweep_idx + 1u), (unsigned)swr_st.npoints,
                  fwd_mw / 1000u, (fwd_mw % 1000u) / 10u);
     } else if (swr_st.mode == TOOLS_SWR_ABORTED) {
-        snprintf(line, sizeof line, "T1 Aborted: %s",
-                 swr_st.limiter.state == T1_LIM_ABORT_SWR ? "High SWR" : "Timeout");
+        snprintf(line, sizeof line, "%s: %s", swr_st.was_t1 ? "Acoplador" : "Barrido",
+                 swr_st.why == TOOLS_SWR_WHY_HIGH ? "ROE muy alta. Mira la antena"
+                 : swr_st.why == TOOLS_SWR_WHY_NO_POWER ? "no sale potencia, no se puede medir" : "se acabo el tiempo");
+    } else if (swr_st.no_band) {
+        snprintf(line, sizeof line, "Fuera de banda: elige una con BAND- / BAND+");
     } else if (swr_wire_text(line, sizeof line)) {
         /* written */
     } else {
         char lo[12], hi[12];
         fmt_mhz_khz(lo, sizeof lo, swr_st.span_min_hz);
         fmt_mhz_khz(hi, sizeof hi, swr_st.span_max_hz);
-        snprintf(line, sizeof line, "Span: %s - %s MHz  (%u pts)",
+        snprintf(line, sizeof line, "De %s a %s MHz, %u puntos",
                  lo, hi, (unsigned)swr_st.npoints);
     }
     Gfx_TextFixedField(6, SWR_STATUS_Y + 3, 308, line, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
@@ -629,13 +758,7 @@ static void swr_handle_softkey(int idx)
         swr_st.span_mode = (uint8_t)((swr_st.span_mode + 1u) % 4u);
         swr_recompute_span();
         /* the measured curve belongs to the old span: nothing to say until the next sweep */
-        memset(swr_st.swr_x100, 0, sizeof swr_st.swr_x100);
-        swr_st.min_swr_x100 = 0u;
-        swr_st.min_freq_hz  = 0u;
-        swr_st.min_idx      = 0u;
-        swr_st.mode         = TOOLS_SWR_IDLE;
-        swr_dirty_graph = true;
-        swr_dirty_info  = true;
+        swr_clear_curve();
         break;
     case 2:
         Tools_SwrStartT1Tune();

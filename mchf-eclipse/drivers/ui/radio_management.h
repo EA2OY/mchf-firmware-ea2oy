@@ -251,6 +251,7 @@ typedef struct SWRMeter
     uint8_t coupling_calc[COUPLING_MAX];
 
     bool high_vswr_detected;
+    uint32_t seq;           // EA2OY: count of finished averages (fwd_pwr, rev_pwr)
 
 } SWRMeter;
 

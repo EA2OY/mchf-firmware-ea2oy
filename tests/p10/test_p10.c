@@ -8,6 +8,7 @@
 #include "beacon.h"
 #include "elecraft_t1.h"
 #include "tools_screens.h"
+#include "vswr_calc.h"
 #include "timesync_util.h"
 #include "lcd_sim.h"
 #include "gfx.h"
@@ -445,6 +446,122 @@ static bool sim_read_coupler(float* fwd, float* swr)
     *swr = mock_swr_at_freq(sim_freq_hz);
     return true;
 }
+/* A coupler like the one of the radio: averages that take 36 ms, and what comes out belongs to the time they were made. */
+static struct { float acc_f, acc_r; int n; uint32_t seq; float fwd, rev, vswr; int fault; } cp;
+enum { CP_OK, CP_DEAD, CP_OPEN, CP_SPIKES, CP_HOLE };
+static void cp_tick(void)
+{
+    if (cp.n < 5) {
+        float f = sim_tx ? sim_drive * 5.0f : 0.0f, s = mock_swr_at_freq(sim_freq_hz);
+        float g = (s - 1.0f) / (s + 1.0f), r = f * g * g;
+        if (cp.fault == CP_DEAD) { f = r = 0.0f; }
+        if (cp.fault == CP_OPEN) { r = f * 1.04f; }                  /* reads more back than forward */
+        if (cp.fault == CP_SPIKES && cp.seq % 3u == 0u) { r = f * 0.7f; }
+        if (cp.fault == CP_HOLE && sim_freq_hz > 14100000u && sim_freq_hz < 14110000u) { f = r = 0.0f; }
+        cp.acc_f += f; cp.acc_r += r; cp.n++;
+        return;
+    }
+    cp.fwd = cp.acc_f / 5.0f; cp.rev = cp.acc_r / 5.0f;
+    if (cp.fwd >= 0.25f) { cp.vswr = Vswr_FromPower(cp.fwd, cp.rev); }
+    cp.acc_f = cp.acc_r = 0.0f; cp.n = 0; cp.seq++;
+}
+static bool cp_read(float* fwd, float* swr)
+{
+    cp_tick(); cp_tick(); cp_tick();                                 /* the main loop and this call, in 20 ms */
+    *fwd = cp.fwd;
+    *swr = cp.fwd >= 0.25f ? cp.vswr : 0.0f;
+    return true;
+}
+static uint32_t cp_seq(bool restart) { if (restart) { cp.acc_f = cp.acc_r = 0.0f; cp.n = 0; } return cp.seq; }
+static int run_swr(int most)
+{
+    int k = 0;
+    for (; k < most && (Tools_SwrState()->mode == TOOLS_SWR_SWEEPING || Tools_SwrState()->mode == TOOLS_SWR_T1_TUNING); k++) { Tools_SwrStep(20u); }
+    return k;
+}
+static void sim_on_t1_tune(uint32_t f, uint8_t bid);
+static void sim_on_exit(void);
+
+static void test_swr_coupler(void)
+{
+    const ToolsSwrCallbacks cb = { sim_set_freq, sim_set_tx, cp_read, sim_on_t1_tune, sim_on_exit, cp_seq };
+    const ToolsSwrState* s = Tools_SwrState();
+    const uint32_t home = 14234560u;
+
+    CHECK(fabsf(Vswr_FromPower(1.0f, 0.25f) - 3.0f) < 0.01f);
+    CHECK(Vswr_FromPower(1.0f, 0.0f) == 1.0f && Vswr_FromPower(1.0f, 1.0f) == VSWR_MAX && Vswr_FromPower(1.0f, 1.3f) == VSWR_MAX);
+    CHECK(Vswr_FromPower(0.0f, 0.0f) == 1.0f && Vswr_FromPower(0.0f, 0.1f) == VSWR_MAX);
+
+    Tools_SwrSetCallbacks(&cb);
+    Screen_Switch(&SwrAnalyzerScreen);
+    for (int fault = CP_OK; fault <= CP_HOLE; fault++) {
+        memset(&cp, 0, sizeof cp);
+        cp.fault = fault;
+        sim_freq_hz = home;
+        Tools_SwrConfigureBand(14000000u, 14350000u, home);
+        Tools_SwrStartSweep();
+        CHECK(sim_tx);
+        const int k = run_swr(5000);
+        printf("  sweep fault %d: mode %d why %d, %d ms, min %u at %lu\n", fault, (int)s->mode, s->why, k * 20,
+               (unsigned)s->min_swr_x100, (unsigned long)s->min_freq_hz);
+        CHECK(!sim_tx && sim_freq_hz == home);                       /* always: carrier off and back home */
+        if (fault == CP_OK || fault == CP_SPIKES || fault == CP_HOLE) {
+            CHECK(s->mode == TOOLS_SWR_DONE);
+            for (uint8_t i = 0; i < s->npoints; i++) {
+                const uint32_t f = 14000000u + 350000u * i / (s->npoints - 1u);
+                const float want = mock_swr_at_freq(f) * 100.0f;
+                if (fault == CP_HOLE && f > 14100000u && f < 14110000u) { CHECK(s->swr_x100[i] == 0u); continue; }
+                CHECK(fabsf((float)s->swr_x100[i] - want) < 4.0f);   /* nothing of the point before */
+            }
+        } else {
+            CHECK(s->mode == TOOLS_SWR_ABORTED && s->min_swr_x100 != 100u);
+            CHECK(s->why == (fault == CP_DEAD ? TOOLS_SWR_WHY_NO_POWER : TOOLS_SWR_WHY_HIGH));
+            for (uint8_t i = 0; i < s->npoints; i++) { CHECK(s->swr_x100[i] == 0u || s->swr_x100[i] > 2000u); }
+            CHECK(k * 20 < 5000);
+        }
+        Screen_Update();
+        save_ppm(fault == CP_DEAD ? "swr_dead" : fault == CP_OPEN ? "swr_open" : fault == CP_HOLE ? "swr_hole" : "swr_ok");
+        if (fault == CP_OK) {
+            uint32_t lo = 0, hi = 0; uint8_t open = 9;
+            CHECK(Tools_SwrBandwidth(200u, &lo, &hi, &open) && open == 0u);
+            CHECK(labs((long)lo - 14070400) < 3000 && labs((long)hi - 14279600) < 3000);
+            CHECK(!Tools_SwrBandwidth(110u, &lo, &hi, &open));
+        }
+    }
+    /* stopped half way, by the key and by leaving the screen */
+    for (int how = 0; how < 2; how++) {
+        memset(&cp, 0, sizeof cp);
+        Tools_SwrStartSweep();
+        for (int k = 0; k < 60; k++) { Tools_SwrStep(20u); }
+        CHECK(sim_tx && sim_freq_hz != home);
+        if (how) { Screen_Switch(NULL); } else { CHECK(Screen_OnKey(TEST_F4, false)); }
+        CHECK(!sim_tx && sim_freq_hz == home && s->mode == TOOLS_SWR_IDLE);
+    }
+    Screen_Switch(&SwrAnalyzerScreen);
+    /* T1: an open antenna is never "tuned"; a good one ends well. Both come back home */
+    for (int fault = CP_OK; fault <= CP_OPEN; fault++) {
+        memset(&cp, 0, sizeof cp);
+        cp.fault = fault;
+        Tools_SwrSetPoints((const uint16_t[]){ 300u, 200u, 118u, 200u, 300u }, 5u);      /* cursor in the middle: 14.175 */
+        Tools_SwrStartT1Tune();
+        CHECK(sim_freq_hz == 14175000u);
+        run_swr(5000);
+        CHECK(!sim_tx && sim_freq_hz == home);
+        CHECK(s->mode == (fault == CP_OK ? TOOLS_SWR_DONE : TOOLS_SWR_ABORTED));
+    }
+    /* outside the bands nothing is transmitted */
+    sim_freq_hz = 5000000u;
+    Tools_SwrConfigureBand(0u, 0u, 5000000u);
+    Tools_SwrStartSweep();
+    Tools_SwrStartT1Tune();
+    CHECK(!sim_tx && sim_freq_hz == 5000000u && s->mode == TOOLS_SWR_IDLE);
+    Screen_Update();
+    save_ppm("swr_noband");
+    Tools_SwrConfigureBand(14000000u, 14350000u, 14175000u);         /* and another band does not keep the curve */
+    CHECK(s->min_swr_x100 == 0u && s->npoints >= 2u);
+    sim_t1_tune_calls = 0;
+}
+
 static void sim_on_t1_tune(uint32_t f, uint8_t bid) { (void)f; (void)bid; sim_t1_tune_calls++; }
 static void sim_on_exit(void) { sim_exit_calls++; }
 
@@ -578,6 +695,7 @@ int main(int argc, char** argv)
     test_beacon();
     test_elecraft_t1();
     test_solar_and_battery();
+    test_swr_coupler();
     test_screens_and_renders();
 
     if (fails == 0) {

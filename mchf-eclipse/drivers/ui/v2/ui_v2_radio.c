@@ -609,7 +609,7 @@ void UiV2Radio_GetSnapshot(UiV2Radio_Snapshot* out)
     out->po_mw     = (uint16_t)(fwd * 1000.0f + 0.5f);
     out->po_max_mw = (uint16_t)((mchf_pa.max_power > 0) ? mchf_pa.max_power : 10000);
     float vswr = swrm.vswr_dampened >= 1.0f ? swrm.vswr_dampened : swrm.vswr;
-    if (vswr < 1.0f) { vswr = 1.0f; }
+    if (!(vswr >= 1.0f)) { vswr = 0.0f; }      /* not measured (yet) */
     if (vswr > 9.99f) { vswr = 9.99f; }
     out->swr_x100 = (uint16_t)(vswr * 100.0f + 0.5f);
 
@@ -841,6 +841,7 @@ void UiV2Radio_SetTxDrive(uint8_t tx_on, float drive_0_to_1)
     }
 }
 
+/* *out_swr = 0: not enough power to tell. Never a made-up 1.0: with it a missing or open antenna looked perfect. */
 uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr)
 {
     RadioManagement_UpdatePowerAndVSWR();
@@ -848,30 +849,41 @@ uint8_t UiV2Radio_ReadCoupler(float* out_fwd_w, float* out_swr)
         *out_fwd_w = (swrm.fwd_pwr >= 0.0f) ? swrm.fwd_pwr : 0.0f;
     }
     if (out_swr) {
-        float s = (swrm.vswr >= 1.0f) ? swrm.vswr : 1.0f;
-        *out_swr = s;
+        *out_swr = (swrm.fwd_pwr >= (float)SWR_MIN_CALC_POWER && swrm.vswr >= 1.0f) ? swrm.vswr : 0.0f;
     }
     return 1u;
 }
 
-void UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz)
+/* Number of the last finished average. restart: what is half added up is thrown away, so the next number is a
+ * measurement made entirely from now on. */
+uint32_t UiV2Radio_CouplerSeq(uint8_t restart)
 {
+    if (restart) {
+        swrm.p_curr   = 0;
+        swrm.fwd_calc = 0;
+        swrm.rev_calc = 0;
+    }
+    return swrm.seq;
+}
+
+/* 0: the dial is outside the bands (nothing to sweep there): min and max come back as 0 */
+uint8_t UiV2Radio_GetBandBounds(uint32_t* min_hz, uint32_t* max_hz, uint32_t* center_hz)
+{
+    if (center_hz) { *center_hz = df.tune_new; }
     /* EA2OY CB: the CB band rides the generic band; report the CB window, not the 20m fallback */
     if (ts.band && RadioManagement_IsGenericBand(ts.band) && Cb_InBand(df.tune_new)) {
         if (min_hz)    { *min_hz = CB_MIN_HZ; }
         if (max_hz)    { *max_hz = CB_MAX_HZ; }
-        if (center_hz) { *center_hz = df.tune_new; }
-        return;
+        return 1u;
     }
     if (ts.band && !RadioManagement_IsGenericBand(ts.band) && ts.band->size > 0u) {
         if (min_hz)    { *min_hz = ts.band->tune; }
         if (max_hz)    { *max_hz = ts.band->tune + ts.band->size; }
-        if (center_hz) { *center_hz = df.tune_new; }
-    } else {
-        if (min_hz)    { *min_hz = 14000000u; }
-        if (max_hz)    { *max_hz = 14350000u; }
-        if (center_hz) { *center_hz = 14175000u; }
+        return 1u;
     }
+    if (min_hz) { *min_hz = 0u; }
+    if (max_hz) { *max_hz = 0u; }
+    return 0u;
 }
 
 static uint16_t find_wide_digi_filter_path(void)

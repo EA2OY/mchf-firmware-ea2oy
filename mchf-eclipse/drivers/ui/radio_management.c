@@ -15,6 +15,7 @@
 // Common
 #include <assert.h>
 #include "radio_management.h"
+#include "vswr_calc.h"
 #include "profiling.h"
 #include "adc.h"
 
@@ -1853,7 +1854,12 @@ bool RadioManagement_UpdatePowerAndVSWR()
         swrm.rev_calc = 0;
         // Calculate VSWR from power readings
 
-        swrm.vswr = (1+sqrtf(swrm.rev_pwr/swrm.fwd_pwr))/(1-sqrtf(swrm.rev_pwr/swrm.fwd_pwr));
+        // EA2OY: below the minimum power there is no SWR to speak of: the last good one stays
+        if (swrm.fwd_pwr >= SWR_MIN_CALC_POWER)
+        {
+            swrm.vswr = Vswr_FromPower(swrm.fwd_pwr, swrm.rev_pwr);
+        }
+        swrm.seq++;
 
 		// Perform VSWR protection iff threshold is > 1 AND enough forward power exists for a valid calculation
         if ( ts.vswr_protection_threshold > 1 && swrm.fwd_pwr >= SWR_MIN_CALC_POWER)
