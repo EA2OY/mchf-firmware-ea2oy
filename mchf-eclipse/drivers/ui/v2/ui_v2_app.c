@@ -39,6 +39,7 @@
 #include "ui_v2_kbd.h"
 #include "wefax.h"
 #include "fax_app.h"
+#include "morse_app.h"
 #include "digitext.h"
 #include "digitext_view.h"
 #include "cw2.h"
@@ -636,6 +637,7 @@ static void launch_ftx_now(ftx_proto_t proto)
     static const FtxScreenCallbacks ftx_cb = {
         .on_exit           = ftx_cb_exit,
         .on_ft_menu        = ftx_cb_menu,
+        .on_next_band      = UiV2_BandNext,
         .on_tx_freq_changed = ftx_cb_tx_freq,
         .on_mode_changed   = ftx_cb_mode_changed,
         .on_hw_key         = NULL,
@@ -1294,6 +1296,20 @@ static void wb_exit(void)
     Wspr_TxKill();
 }
 
+static void wb_draw_live(void)                                /* what changes every second */
+{
+    const GfxTheme* t = Gfx_Theme();
+    char line[48], clk[16];
+    format_utc_clock(Timesync_NowMs(), clk);
+    snprintf(line, sizeof(line), "Hora UTC: %s  (%s)", clk, Timesync_IsSynced() ? "OK" : "SIN SYNC");
+    Gfx_TextFixedField(16, 114, 280, line, &Gfx_Font12, Timesync_IsSynced() ? t->ok : t->warn, t->panel, GFX_ALIGN_LEFT);
+    const int pct = Wspr_TxActive() ? (int)Wspr_TxProgressPct() : 0, px = pct * 288 / 100;
+    Gfx_Fill(16, 144, px, 12, t->tx);
+    Gfx_Fill(16 + px, 144, 288 - px, 12, t->panel_alt);
+    snprintf(line, sizeof(line), "Progreso TX WSPR: %d%%", pct);
+    Gfx_TextFixedField(16, 164, 288, line, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
+}
+
 static void wb_draw_full(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -1326,23 +1342,11 @@ static void wb_draw_full(void)
     snprintf(line, sizeof(line), "Modo baliza: %s", bcn_names[s_wb.beacon_mode % 3u]);
     Gfx_Text(16, 88, line, &Gfx_Font12, t->text_dim, t->panel, GFX_ALIGN_LEFT);
 
-    char clk[16];
-    format_utc_clock(Timesync_NowMs(), clk);
-    snprintf(line, sizeof(line), "Hora UTC: %s  (%s)",
-             clk, Timesync_IsSynced() ? "OK" : "SIN SYNC");
-    Gfx_Text(16, 114, line, &Gfx_Font12,
-             Timesync_IsSynced() ? t->ok : t->warn, t->panel, GFX_ALIGN_LEFT);
-
-    uint8_t pct = Wspr_TxActive() ? Wspr_TxProgressPct() : 0u;
-    Gfx_Fill(16, 144, 288, 12, t->panel_alt);
-    if (pct > 0u) {
-        Gfx_Fill(16, 144, ((int)pct * 288) / 100, 12, t->tx);
-    }
-    snprintf(line, sizeof(line), "Progreso TX WSPR: %u%%", (unsigned)pct);
-    Gfx_Text(16, 164, line, &Gfx_Font10, t->text_dim, t->panel, GFX_ALIGN_LEFT);
+    for (int i = 0; i < 4; i++) { Gfx_Text(306, 36 + i * 26, ">", &Gfx_Font12, t->accent, t->panel, GFX_ALIGN_RIGHT); }   /* rows that open or change */
+    wb_draw_live();
 
     Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
-    Gfx_Text(6, 203, s_wb.note ? s_wb.note : "ENC2: Banda  ENC3: Baliza  F1 larga: 9 bandas",
+    Gfx_Text(6, 203, s_wb.note ? s_wb.note : "Toca una linea para cambiarla. F1 larga: 9 bandas",
              &Gfx_Font10, s_wb.note ? t->warn : t->text_dim, t->bg, GFX_ALIGN_LEFT);
 
     const char* sk[WIDGET_SOFTKEY_COUNT] = { "WSPR", "BALIZA", "BANDA+", "PARAR", "SALIR" };
@@ -1426,7 +1430,7 @@ static void wb_update(void)
     uint32_t cur_s = (uint32_t)(utc_ms / 1000u);
     if (cur_s != last_s) {
         last_s = cur_s;
-        s_wb.dirty = true;
+        if (!s_wb.dirty) { wb_draw_live(); }
     }
     if (s_wb.dirty) {
         wb_draw_full();
@@ -1535,7 +1539,25 @@ static bool wb_on_touch(int x, int y, bool hold)
         };
         return wb_on_key(kmap[sk], hold);
     }
-    return false;
+    if (y < 19 && x >= 220) { wb_stop_all(); return true; }       /* the state */
+    if (y < 26 || y >= 134 || UiV2Radio_IsTx()) { return false; }
+    if (y < 56) { return wb_on_key(BUTTON_F3_PRESSED, false); }
+    if (y < 82) {
+        if (x < 170)      { wb_stop_all(); s_wb_return_band = (int8_t)s_wb.band_idx; UiV2_OpenCallGridEditor(false, &WsprBeacon_Screen); }
+        else if (x < 246) { wb_stop_all(); s_wb_return_band = (int8_t)s_wb.band_idx; UiV2_OpenCallGridEditor(true, &WsprBeacon_Screen); }
+        else {                                                    /* the power the message says, 20 mW to 100 W */
+            int d = Wspr_SnapDbm(s_wb.dbm) + 1;
+            while (Wspr_SnapDbm(d) < d) { d++; }
+            wb_stop_all();
+            s_wb.dbm = (int8_t)(d > 50 ? 13 : Wspr_SnapDbm(d));
+        }
+        return true;
+    }
+    if (y < 108) { wb_stop_all(); wb_on_enc(UIV2_ENC3, 1); return true; }
+    wb_stop_all();
+    s_wb_return_band = (int8_t)s_wb.band_idx;
+    sync_then_open(PEND_WSPR);
+    return true;
 }
 
 const Screen WsprBeacon_Screen = {
@@ -1799,6 +1821,7 @@ static struct {
     QsoRec   recent[3];
     uint8_t  recent_n;
     char     msg[40];
+    uint16_t back;          /* contacts skipped from the newest */
 } s_logui;
 
 static void logui_refresh_cache(void)
@@ -1806,9 +1829,11 @@ static void logui_refresh_cache(void)
     s_logui.cached_cnt = Log_Count();
     s_logui.recent_n = 0u;
     if (!Log_Busy() && s_logui.cached_cnt > 0u) {
+        const uint16_t most = s_logui.cached_cnt > 3u ? (uint16_t)(s_logui.cached_cnt - 3u) : 0u;
+        if (s_logui.back > most) { s_logui.back = most; }
         uint8_t want = (s_logui.cached_cnt < 3u) ? (uint8_t)s_logui.cached_cnt : 3u;
         for (uint8_t i = 0u; i < want; i++) {
-            uint16_t idx = (uint16_t)(s_logui.cached_cnt - 1u - i);
+            uint16_t idx = (uint16_t)(s_logui.cached_cnt - 1u - i - s_logui.back);
             if (Log_Get(idx, &s_logui.recent[s_logui.recent_n])) {
                 s_logui.recent_n++;
             }
@@ -1839,9 +1864,7 @@ static void logui_draw_full(void)
 
     bool usb_ok = UsbDrive_IsReady();
     const char* u_txt = usb_ok ? "USB OK" : "SIN USB";
-    int pw = Widget_PillWidth(u_txt, &Gfx_Font10);
-    Widget_PillState(GFX_SCR_W - pw - 4, 2, 14, u_txt, &Gfx_Font10,
-                     usb_ok ? WPILL_OK : WPILL_OFF, t->panel);
+    Gfx_Text(GFX_SCR_W - 6, 3, u_txt, &Gfx_Font10, usb_ok ? t->ok : t->text_dim, t->panel, GFX_ALIGN_RIGHT);
 
     Gfx_RRectAA(6, 24, 308, 172, 5, t->panel, t->bg);
 
@@ -1877,6 +1900,12 @@ static void logui_draw_full(void)
         }
     }
 
+    if (s_logui.cached_cnt > 3u) {                                /* place in the log */
+        const int h = 60 * 3 / s_logui.cached_cnt > 6 ? 60 * 3 / s_logui.cached_cnt : 6;
+        Gfx_Fill(308, 56, 3, 60, t->panel_alt);
+        Gfx_Fill(308, 56 + (60 - h) * s_logui.back / (s_logui.cached_cnt - 3), 3, h, t->accent);
+    }
+
     UsbJobState jst = UsbJob_Status();
     uint8_t pct = UsbJob_Percent();
     Gfx_Fill(14, 130, 292, 12, t->panel_alt);
@@ -1899,7 +1928,7 @@ static void logui_draw_full(void)
                        (jst == UJ_ERROR) ? t->alert : t->text, t->panel, GFX_ALIGN_LEFT);
 
     Gfx_Fill(0, 200, GFX_SCR_W, 20, t->bg);
-    Gfx_Text(6, 203, "F1:ADIF  F2:Copia  F3:Rest.(x2)  F4:Borrar(x2)",
+    Gfx_Text(6, 203, "Dial o tacto en la lista: contactos anteriores",
              &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
 
     static const char* const sk[WIDGET_SOFTKEY_COUNT] = {
@@ -1916,6 +1945,7 @@ static void logui_enter(void)
     s_logui.active = true;
     s_logui.confirm = 0u;
     s_logui.msg[0] = '\0';
+    s_logui.back = 0u;
     logui_refresh_cache();
     s_logui.last_usb = UsbDrive_IsReady();
     s_logui.last_jst = (uint8_t)UsbJob_Status();
@@ -2023,8 +2053,19 @@ static bool logui_on_key(uint8_t key, bool hold)
     }
 }
 
+static void logui_on_enc(uint8_t enc, int delta)
+{
+    (void)enc;
+    const int b = (int)s_logui.back + delta;
+    if (delta == 0 || UsbJob_Status() == UJ_RUNNING) { return; }
+    s_logui.back = (uint16_t)(b < 0 ? 0 : b);
+    logui_refresh_cache();
+    s_logui.dirty = true;
+}
+
 static bool logui_on_touch(int x, int y, bool hold)
 {
+    if (y >= 52 && y < 122) { logui_on_enc(0u, y < 87 ? -3 : 3); return true; }
     int sk = softkey_hit(x, y);
     if (sk >= 0) {
         static const uint8_t kmap[5] = {
@@ -2042,7 +2083,7 @@ const Screen LogUsb_Screen = {
     .draw_full = logui_draw_full,
     .update    = logui_update,
     .on_key    = logui_on_key,
-    .on_enc    = NULL
+    .on_enc    = logui_on_enc
 };
 
 /* ================================================================ Callsign / Locator Editor Screen */
@@ -2231,7 +2272,7 @@ const Screen CallGridEditor_Screen = {
 /* ================================================================ Apps Launcher (pages of 3x4 tiles) */
 
 enum { APP_FT8 = 0, APP_SSTV, APP_TEXT, APP_WSPR, APP_SWR, APP_PROP, APP_SUN, APP_TIME, APP_LOG, APP_JTTY, APP_CONTEST, APP_MEM,
-       APP_WSPRRX, APP_IBP, APP_DSC, APP_TEXTS, APP_NAVTEX, APP_SSTVTX, APP_FAX, APP_COUNT };
+       APP_WSPRRX, APP_IBP, APP_DSC, APP_TEXTS, APP_NAVTEX, APP_SSTVTX, APP_FAX, APP_MORSE, APP_PANEL, APP_COUNT };
 static void apps_launch(int idx);
 #define APP_PAGE  12
 #define APP_PAGES ((APP_COUNT + APP_PAGE - 1) / APP_PAGE)
@@ -2264,6 +2305,8 @@ static const AppTileDef k_app_tiles[APP_COUNT] = {
     { "NAVTEX",       "Avisos barcos",  "Avisos a la navegacion: temporales, rescates" },
     { "SSTV TX",      "Enviar foto",    "Enviar por SSTV una imagen del pendrive" },
     { "FAX",          "Mapas tiempo",   "Mapas del tiempo de 18 emisoras, con horarios" },
+    { "MORSE",        "Entrenador",     "Aprender y practicar: suena, no transmite" },
+    { "PANEL",        "Cambia el aspecto", "Clasico, aguja con dos VFO, o relieve 3D" },
 };
 
 static struct {
@@ -2399,6 +2442,15 @@ static void apps_launch(int idx)
         open_dtv(DTV_MODE_NAVTEX);
         break;
     }
+    case APP_PANEL:                                           /* the next one, shown at once */
+        ts.ea2oy_panel = (uint8_t)((ts.ea2oy_panel + 1u) % MAINSCR_PANEL_COUNT);
+        MainScreen_SetPanel(ts.ea2oy_panel);
+        UiV2_ReturnToMain();
+        UiV2_Toast(MainScreen_PanelName(ts.ea2oy_panel));
+        break;
+    case APP_MORSE:
+        Screen_Switch(&Morse_Screen);
+        break;
     case APP_FAX: {
         const uint64_t ms = Timesync_NowMs();
         FaxApp_Load(ts.ea2oy_fax);
@@ -2916,7 +2968,8 @@ static const ToolsSwrCallbacks s_swr_cb = {
     .read_coupler    = swr_cb_read_coupler,
     .on_t1_tune_start = swr_cb_t1_tune_start,
     .on_exit         = swr_cb_exit,
-    .coupler_seq     = swr_cb_coupler_seq
+    .coupler_seq     = swr_cb_coupler_seq,
+    .on_next_band    = UiV2_BandNext
 };
 
 static void prop_cb_set_freq(uint32_t hz) { UiV2Radio_SetFreqHz(hz); }
@@ -3210,7 +3263,7 @@ static void main_cb_hdr_touch(int id, bool hold)
     case MAINSCR_HDR_TRX:   /* RX / NO TX / TX / TUNE */
         if (s_main_t1.active)                             { main_t1_stop(); }
         else if (MainScreen_State()->tune_active)         { UiV2Radio_ToggleTune(); }
-        else if (UiV2Radio_IsTx())                        { (void)UiV2_StopOwnTx(); }
+        else if (UiV2Radio_IsTx())                        { if (!UiV2_StopOwnTx()) { UiV2_Toast("TRANSMITE EL PTT O EL CAT:\nSUELTALO PARA PARAR"); } }
         else if (hold || UiV2Radio_TxDisabled())          { UiV2Radio_ToggleTxDisable(); }
         else                                              { UiV2_Toast("MANTENER: BLOQUEA LA EMISION"); }
         break;
@@ -3316,13 +3369,13 @@ static OsdPrev s_op;
 static const char* enc_title(const char* l)
 {
     static const struct { const char* s; const char* t; } m[] = {
-        { "AF", "AF GAIN" }, { "RF", "RF GAIN" }, { "SQL", "SQUELCH" }, { "NB", "NOISE BLANKER" },
-        { "NR", "NOISE RED." }, { "RIT", "RIT" }, { "WPM", "CW SPEED" }, { "PSK", "PSK SPEED" },
-        { "BD", "RTTY BAUD" }, { "SFT", "RTTY SHIFT" }, { "STG", "SIDETONE" }, { "CMP", "COMPRESSION" },
-        { "BAS", "BASS" }, { "TRE", "TREBLE" }, { "NTC", "NOTCH FREQ" }, { "PK", "PEAK FREQ" },
-        { "MIC", "MIC GAIN" }, { "L>L", "LINE GAIN" }, { "L>R", "LINE GAIN" }, { "DIG", "DIGITAL IN" },
-        { "DIQ", "DIGITAL IQ" }, { "vLO", "AGC DECAY" }, { "LON", "AGC DECAY" }, { "SLO", "AGC DECAY" },
-        { "MED", "AGC DECAY" }, { "FAS", "AGC DECAY" }, { "OFF", "AGC DECAY" } };
+        { "AF", "VOLUMEN" }, { "RF", "GANANCIA RF" }, { "SQL", "SILENCIADOR" }, { "NB", "ANTIRRUIDO NB" },
+        { "NR", "REDUC. RUIDO" }, { "RIT", "RIT" }, { "WPM", "VELOCIDAD CW" }, { "PSK", "VELOCIDAD PSK" },
+        { "BD", "VELOCIDAD RTTY" }, { "SFT", "SEPARACION RTTY" }, { "STG", "TONO CW" }, { "CMP", "COMPRESOR" },
+        { "BAS", "GRAVES" }, { "TRE", "AGUDOS" }, { "NTC", "FREC. NOTCH" }, { "PK", "FREC. PICO" },
+        { "MIC", "GANANCIA MICRO" }, { "L>L", "GANANCIA LINEA" }, { "L>R", "GANANCIA LINEA" }, { "DIG", "ENTRADA DIGITAL" },
+        { "DIQ", "IQ DIGITAL" }, { "vLO", "CAIDA AGC" }, { "LON", "CAIDA AGC" }, { "SLO", "CAIDA AGC" },
+        { "MED", "CAIDA AGC" }, { "FAS", "CAIDA AGC" }, { "OFF", "CAIDA AGC" } };
     for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++) {
         if (strcmp(l, m[i].s) == 0) { return m[i].t; }
     }
@@ -3390,29 +3443,29 @@ static void osd_track(const UiV2Radio_Snapshot* s, MainScreenState* ms, uint32_t
     }
     if (strcmp(s->power_str, p->power) != 0) {
         int pct = (s->power_count > 1u) ? (int)((unsigned)s->tx_power_level * 100u / (s->power_count - 1u)) : -1;
-        Osd_Show("TX POWER", s->power_str, pct, now);
+        Osd_Show("POTENCIA", s->power_str, pct, now);
     }
     if (s->tuning_step_hz != p->step) {
         if (s->tuning_step_hz >= 1000000u)     { snprintf(b, sizeof b, "%lu MHz", (unsigned long)(s->tuning_step_hz / 1000000u)); }
         else if (s->tuning_step_hz >= 1000u)   { snprintf(b, sizeof b, "%lu kHz", (unsigned long)(s->tuning_step_hz / 1000u)); }
         else                                   { snprintf(b, sizeof b, "%lu Hz", (unsigned long)s->tuning_step_hz); }
-        Osd_Show("TUNING STEP", b, -1, now);
+        Osd_Show("PASO", b, -1, now);
     }
-    if (strcmp(s->filter_name, p->filter) != 0) { Osd_Show("FILTER", s->filter_name, -1, now); }
+    if (strcmp(s->filter_name, p->filter) != 0) { Osd_Show("FILTRO", s->filter_name, -1, now); }
     if (s->agc_mode != p->agc)                  { Osd_Show("AGC", agc_pill_text(s->agc_mode), -1, now); }
     if (strcmp(s->dsp_text, p->dsp) != 0)       { Osd_Show("DSP", s->dsp_text, -1, now); }
-    if (s->nb_on != p->nb)                      { Osd_Show("NOISE BLANKER", s->nb_on ? "ON" : "OFF", -1, now); }
-    if (s->att_on != p->att)                    { Osd_Show("RF ATT", s->att_on ? "ON" : "OFF", -1, now); }
-    if (strcmp(s->tx_src, p->tx_src) != 0)      { Osd_Show("TX INPUT", s->tx_src, -1, now); }
-    if (s->tx_disabled != p->tx_dis)            { Osd_Show("TX", s->tx_disabled ? "DISABLED" : "ENABLED", -1, now); }
-    if (s->split != p->split)                   { Osd_Show("SPLIT", s->split ? "ON" : "OFF", -1, now); }
+    if (s->nb_on != p->nb)                      { Osd_Show("ANTIRRUIDO NB", s->nb_on ? "SI" : "NO", -1, now); }
+    if (s->att_on != p->att)                    { Osd_Show("ATENUADOR", s->att_on ? "SI" : "NO", -1, now); }
+    if (strcmp(s->tx_src, p->tx_src) != 0)      { Osd_Show("ENTRADA TX", s->tx_src, -1, now); }
+    if (s->tx_disabled != p->tx_dis)            { Osd_Show("EMISION", s->tx_disabled ? "BLOQUEADA" : "PERMITIDA", -1, now); }
+    if (s->split != p->split)                   { Osd_Show("SPLIT", s->split ? "SI" : "NO", -1, now); }
     if (s->active_vfo != p->vfo)                { Osd_Show("VFO", s->active_vfo ? "B" : "A", -1, now); }
-    if (s->freq_lock != p->lock)                { Osd_Show("FREQ LOCK", s->freq_lock ? "ON" : "OFF", -1, now); }
+    if (s->freq_lock != p->lock)                { Osd_Show("BLOQUEO DIAL", s->freq_lock ? "SI" : "NO", -1, now); }
     if (s->tx_meter_mode != p->meter) {
-        Osd_Show("TX METER", s->tx_meter_mode == 1u ? "AUDIO" : (s->tx_meter_mode == 2u ? "ALC" : "SWR"), -1, now);
+        Osd_Show("MEDIDOR TX", s->tx_meter_mode == 1u ? "AUDIO" : (s->tx_meter_mode == 2u ? "ALC" : "ROE"), -1, now);
     }
-    if (s->dmod_mode != p->dmod || s->digital_mode != p->digi) { Osd_Show("MODE", demod_pill_text(s), -1, now); }
-    if (s->band_mode != p->band)                { Osd_Show("BAND", s->band_name, -1, now); }
+    if (s->dmod_mode != p->dmod || s->digital_mode != p->digi) { Osd_Show("MODO", demod_pill_text(s), -1, now); }
+    if (s->band_mode != p->band)                { Osd_Show("BANDA", s->band_name, -1, now); }
     osd_store(s);
 }
 
@@ -3666,6 +3719,7 @@ void UiV2_Init(void)
 
     MainScreen_InitDefaults(MainScreen_State());
     MainScreen_SetCallbacks(&s_main_cb);
+    MainScreen_SetPanel(ts.ea2oy_panel);
 
     Tools_SwrSetCallbacks(&s_swr_cb);
     Tools_PropSetCallbacks(&s_prop_cb);
@@ -3676,6 +3730,8 @@ void UiV2_Init(void)
     DigiTextView_SetActionCallback(dtv_action);
     FaxApp_Init(fax_listen, UiV2_ReturnToMain);
     FaxApp_RegisterTouch();
+    MorseApp_Init((uint16_t*)ts.ea2oy_morse, HAL_GetTick, UiV2_ReturnToMain);
+    Screen_SetTouchHandler(&Morse_Screen, MorseApp_OnTouch);
 
     Screen_SetTouchHandler(&MenuV2_Screen, MenuV2_OnTouch);
     Screen_SetTouchHandler(&QuickMenu_Screen, QuickMenu_OnTouch);
@@ -4088,6 +4144,16 @@ bool UiV2_OnKey(uint8_t key, bool hold)
     return false;
 }
 
+/* a touch on the band of a screen: the same as its BAND+ key */
+void UiV2_BandNext(void)
+{
+    UiV2Radio_Snapshot snap;
+    UiV2Radio_GetSnapshot(&snap);
+    (void)UiV2_OnKey(snap.band_swap ? BUTTON_BNDM_PRESSED : BUTTON_BNDP_PRESSED, false);
+}
+
+void UiV2_OpenSstvRx(void) { s_img.is_wefax = false; Screen_Switch(&SstvWefax_Screen); }
+
 bool UiV2_OnEnc(uint8_t enc, int delta)
 {
     if (!s_uiv2_active || delta == 0) {
@@ -4102,7 +4168,7 @@ bool UiV2_OnEnc(uint8_t enc, int delta)
         return false; /* Keep AF volume active on secondary screens */
     }
     if (enc == UIV2_ENCFREQ) {
-        if (cs == &DigiTextView_Screen || cs == &SstvWefax_Screen) { return false; }     /* the dial tunes, with the native step */
+        if (cs == &DigiTextView_Screen || cs == &SstvWefax_Screen || (cs == &SstvTx_Screen && SstvTx_DialTunes())) { return false; }     /* the dial tunes, with the native step */
         if (cs == &MenuV2_Screen || cs == &QuickMenu_Screen || cs == &LogUsb_Screen) { enc = UIV2_ENC2; }
     }
     if ((cs == &MenuV2_Screen || cs == &QuickMenu_Screen) && enc == UIV2_ENC2) {

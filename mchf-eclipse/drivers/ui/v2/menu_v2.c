@@ -522,11 +522,11 @@ static void draw_softkeys(const MenuV2Entry* sel_entry, bool has_sel, bool force
         "ATRAS", "ANT.", "SIG.", "DEF.", "SALIR"
     };
     uint8_t st[WIDGET_SOFTKEY_COUNT];
-    st[0] = (s_menu.depth > 0) ? WKEY_NORMAL : WKEY_DISABLED;
-    st[1] = (s_menu.first > 0 || s_menu.vis_count > MENUV2_VISIBLE_ROWS) ? WKEY_NORMAL : WKEY_DISABLED;
-    st[2] = (s_menu.first + MENUV2_VISIBLE_ROWS < s_menu.vis_count || s_menu.vis_count > MENUV2_VISIBLE_ROWS)
-            ? WKEY_NORMAL : WKEY_DISABLED;
-    st[3] = (has_sel && sel_entry->kind == MENUV2_KIND_ITEM) ? WKEY_NORMAL : WKEY_DISABLED;
+    (void)sel_entry;
+    st[0] = WKEY_NORMAL;                                    /* at the root it leaves the menu */
+    st[1] = (s_menu.selected > 0) ? WKEY_NORMAL : WKEY_DISABLED;
+    st[2] = (s_menu.selected + 1 < s_menu.vis_count) ? WKEY_NORMAL : WKEY_DISABLED;
+    st[3] = has_sel ? WKEY_NORMAL : WKEY_DISABLED;
     st[4] = WKEY_NORMAL;
 
     if (force) {

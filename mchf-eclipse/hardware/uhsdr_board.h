@@ -722,6 +722,7 @@ typedef struct TransceiverState
     uint8_t ea2oy_ft8_spot;    /* FENIX: FT8 looks for a free TX frequency */
     uint16_t ea2oy_navtex_hide; /* FENIX: kinds of NAVTEX warning not shown, a bit each */
     uint16_t ea2oy_fax;        /* FENIX: fax station | frequency << 8 */
+    uint16_t ea2oy_morse[7];   /* FENIX: Morse trainer, see morse_app.h */
     uint8_t ea2oy_panel;       /* FENIX: layout of the main screen */
     uint8_t ea2oy_ft8_parity;  /* FENIX: FT8 slot of the CQ, 0 = even, 1 = odd */
     uint8_t ea2oy_iq96;        /* FENIX: 0 = 48 kHz, 1 = 96 kHz IQ sampling (scope width), applied at boot */

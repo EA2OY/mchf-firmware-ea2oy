@@ -701,6 +701,10 @@ static bool ftx_on_touch(int x, int y, bool hold)
             callbacks.on_ft_menu(true);
             return true;
         }
+        if (x < SB_MODE_X && callbacks.on_next_band) {
+            callbacks.on_next_band();
+            return true;
+        }
         return false;
     }
 

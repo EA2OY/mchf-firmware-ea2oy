@@ -74,9 +74,9 @@ static void cs_draw_body(void)
         const int y = ROW_Y + i * ROW_H;
         Gfx_Fill(10, y, 300, ROW_H - 2, bg);
         switch (i) {
-        case ROW_NUM:  snprintf(b, sizeof(b), "%03u", (unsigned)c->serial); break;
+        case ROW_NUM:  snprintf(b, sizeof(b), "-  %03u  +", (unsigned)c->serial); break;
         case ROW_KIND: snprintf(b, sizeof(b), "%s", c->use_text ? "TEXTO FIJO" : "NUMERO"); break;
-        case ROW_TEXT: snprintf(b, sizeof(b), "%s", c->text[0] ? c->text : "(mantener F4)"); break;
+        case ROW_TEXT: snprintf(b, sizeof(b), "%s", c->text[0] ? c->text : "(toca para escribir)"); break;
         case ROW_CUT:  snprintf(b, sizeof(b), "%s", c->cut ? "SI (T y N)" : "NO"); break;
         default:       snprintf(b, sizeof(b), "GRABAR / AJUSTES"); break;
         }
@@ -232,12 +232,17 @@ static bool cs_touch(int x, int y, bool hold)
         const int i = (x - 1) / (WIDGET_SOFTKEY_W + WIDGET_SOFTKEY_GAP);
         return i >= 0 && i < WIDGET_SOFTKEY_COUNT && cs_key(kmap[i], hold);
     }
+    if (y < 19) {                                                 /* the frequency: next band; TX: stop */
+        if (S.tx || VoiceTx_Busy()) { stop_tx(); } else if (x >= 104 && x < 224) { UiV2_BandNext(); }
+        return true;
+    }
+    if (y >= 23 && y < ROW_Y) { return cs_key(BUTTON_F4_PRESSED, true); }      /* what is sent: write it */
     if (y >= ROW_Y && y < ROW_Y + ROW_COUNT * ROW_H) {
         const int r = (y - ROW_Y) / ROW_H;
-        if (r == S.row && r == ROW_TEXT) { return cs_key(BUTTON_F4_PRESSED, true); }
-        if (r == S.row && r != ROW_NUM) { cs_enc(UIV2_ENC3, 1); }
-        S.row = r;
+        S.row = r;                                                /* one touch does it; the number: right half +, left half - */
         S.dirty_body = true;
+        if (r == ROW_TEXT) { return cs_key(BUTTON_F4_PRESSED, true); }
+        cs_enc(UIV2_ENC3, r == ROW_NUM && x < 160 ? -1 : 1);
         return true;
     }
     return false;

@@ -20,6 +20,10 @@ static struct {
     uint32_t expire_ms;
 } o;
 
+static int s_pop_y = 79;
+int  Osd_Y(void)     { return s_pop_y; }
+void Osd_SetY(int y) { s_pop_y = y; }
+
 void Osd_Reset(void)
 {
     memset(&o, 0, sizeof o);

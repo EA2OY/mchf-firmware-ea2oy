@@ -606,13 +606,13 @@ static void test_quick_menu(void)
     /* Verify 8 mode-specific options per profile */
     const QuickMenuItemDef* items = NULL;
     CHECK(QuickMenu_GetProfileItems(QM_MODE_SSB, &items) == 8);
-    CHECK_STR(items[0].label, "Noise Reduction");
+    CHECK_STR(items[0].label, "Reduc. ruido");
     CHECK(QuickMenu_GetProfileItems(QM_MODE_CW, &items) == 8);
-    CHECK_STR(items[0].label, "Keyer Speed");
+    CHECK_STR(items[0].label, "Velocidad CW");
     CHECK(QuickMenu_GetProfileItems(QM_MODE_FTX, &items) == 8);
-    CHECK_STR(items[0].label, "Protocol");
+    CHECK_STR(items[0].label, "Protocolo");
     CHECK(QuickMenu_GetProfileItems(QM_MODE_SSTV, &items) == 8);
-    CHECK_STR(items[0].label, "SSTV Mode");
+    CHECK_STR(items[0].label, "Modo SSTV");
 
     QuickMenu_Screen.enter();
     CHECK(QuickMenu_IsActive());

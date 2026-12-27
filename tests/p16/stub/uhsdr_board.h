@@ -26,7 +26,7 @@ typedef struct BandInfo { uint32_t tune, size; const char* name; uint32_t band_m
 typedef struct {
     uint8_t dmod_mode, digital_mode, cw_keyer_mode, txrx_mode, tx_audio_source, tx_mic_boost, fm_sql_threshold, tx_meter_mode;
     uint8_t cat_band_index, vfo_mem_flag, ser_eeprom_type;
-    uint8_t ea2oy_ft8_fine, ea2oy_ft8_cq_to, ea2oy_ft8_spot, ea2oy_ft8_parity, ea2oy_panel; uint16_t ea2oy_navtex_hide, ea2oy_fax;
+    uint8_t ea2oy_ft8_fine, ea2oy_ft8_cq_to, ea2oy_ft8_spot, ea2oy_ft8_parity, ea2oy_panel; uint16_t ea2oy_navtex_hide, ea2oy_fax, ea2oy_morse[7];
     const BandInfo* band;
     bool tune, ptt_req;
     uint8_t tx_gain[TX_AUDIO_NUM];

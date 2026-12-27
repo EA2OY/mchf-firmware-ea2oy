@@ -87,7 +87,7 @@ typedef struct {
 } Line;
 
 static struct {
-    bool     open, dirty, hop;
+    bool     open, dirty, hop, sum;  /* sum: the summary per band is shown */
     uint8_t  band, heard_band;       /* on the dial; of the slot being stored or decoded */
     uint8_t  max;                    /* lines that fit in the memory left over */
     uint16_t minute;                 /* of the slot stored */
@@ -198,6 +198,46 @@ static void wspr_draw_list(void)
     }
 }
 
+/* one row per band: stations heard, the best one and the farthest */
+static void wspr_draw_summary(void)
+{
+    const GfxTheme* t = Gfx_Theme();
+    for (int b = 0; b < (int)WSPR_BANDS; b++) {
+        const int y = W_LIST_Y + b * W_ROW_H;
+        const uint16_t bg = b == W.band ? t->pill_on : (b & 1) ? t->panel : t->bg, fg = b == W.band ? t->pill_text : t->text;
+        int n = 0;
+        const Line *best = NULL, *far = NULL;
+        uint32_t far_km = 0u;
+        char s[24];
+        for (int i = 0; i < (int)W.count; i++) {
+            const Line* l = &W.l[(W.head + i) % W.max];
+            uint32_t km = 0u;
+            uint16_t az;
+            int k = 0;
+            if (l->band != b) { continue; }
+            if (!best || l->snr > best->snr) { best = l; }
+            if (Ftx_GridDistanceBearing(UiV2_GetGrid(), l->grid, &km, &az) && km > far_km) { far_km = km; far = l; }
+            while (k < i && (W.l[(W.head + k) % W.max].band != b || strcmp(W.l[(W.head + k) % W.max].call, l->call) != 0)) { k++; }
+            n += k == i;                                          /* its first time on this band */
+        }
+        Gfx_Fill(0, y, GFX_SCR_W, W_ROW_H, bg);
+        snprintf(s, sizeof s, "%s m", k_wspr_band[b]);
+        Gfx_Text(6, y + 2, s, &Gfx_Font10, fg, bg, GFX_ALIGN_LEFT);
+        snprintf(s, sizeof s, "%d", n);
+        Gfx_Text(78, y + 1, n ? s : "-", &Gfx_Font12, n ? fg : t->text_dim, bg, GFX_ALIGN_RIGHT);
+        if (best) {
+            snprintf(s, sizeof s, "%s %d", best->call, best->snr);
+            Gfx_Text(92, y + 2, s, &Gfx_Font10, fg, bg, GFX_ALIGN_LEFT);
+        }
+        if (far) {
+            snprintf(s, sizeof s, "%s %lukm", far->call, (unsigned long)far_km);
+            Gfx_Text(GFX_SCR_W - 3, y + 2, s, &Gfx_Font10, fg, bg, GFX_ALIGN_RIGHT);
+        }
+    }
+    Gfx_Fill(0, W_LIST_Y + (int)WSPR_BANDS * W_ROW_H, GFX_SCR_W, W_ROW_H, t->bg);
+    Gfx_Text(160, W_LIST_Y + (int)WSPR_BANDS * W_ROW_H + 3, "Toca una banda para escucharla", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_CENTER);
+}
+
 static void wspr_draw_header(void)
 {
     char clk[12], mid[48];
@@ -215,9 +255,19 @@ static void wspr_draw_header(void)
 static void wspr_draw_full(void)
 {
     const GfxTheme* t = Gfx_Theme();
-    static const char* const sk[WIDGET_SOFTKEY_COUNT] = { "BANDA+", "SALTO", "BORRAR", "TX", "SALIR" };
+    const char* sk[WIDGET_SOFTKEY_COUNT] = { "BANDA+", "SALTO", W.sum ? "LISTA" : "RESUMEN", W.sum ? "BORRAR" : "TX", "SALIR" };
     Gfx_Fill(0, 0, GFX_SCR_W, WIDGET_SOFTKEY_Y, t->bg);
     wspr_draw_header();
+    if (W.sum) {
+        Gfx_Text(6, 21, "BANDA", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+        Gfx_Text(78, 21, "EST.", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_RIGHT);
+        Gfx_Text(92, 21, "MAS FUERTE", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
+        Gfx_Text(GFX_SCR_W - 3, 21, "MAS LEJOS", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_RIGHT);
+        wspr_draw_summary();
+        Widget_SoftKeys(sk, W.hop ? 2u : 0u, &Gfx_Font10);
+        W.dirty = false;
+        return;
+    }
     Gfx_Text(3, 21, "UTC", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_LEFT);
     Gfx_Text(60, 21, "m", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_RIGHT);
     Gfx_Text(92, 21, "dB", &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_RIGHT);
@@ -272,7 +322,14 @@ static void wspr_scroll(int d)
     const int most = (int)W.count > W_ROWS ? (int)W.count - W_ROWS : 0;
     int b = W.back + d;
     b = b < 0 ? 0 : b > most ? most : b;
-    if (b != W.back) { W.back = (int16_t)b; wspr_draw_list(); }
+    if (b != W.back && !W.sum) { W.back = (int16_t)b; wspr_draw_list(); }
+}
+
+static void wspr_set_band(int b)
+{
+    W.band = (uint8_t)((b + (int)WSPR_BANDS) % (int)WSPR_BANDS);
+    UiV2Radio_SetFreqHz(k_wspr_dial[W.band]);
+    wspr_restart();
 }
 
 static bool wspr_on_key(uint8_t key, bool hold)
@@ -280,26 +337,40 @@ static bool wspr_on_key(uint8_t key, bool hold)
     (void)hold;
     switch (key_index(key)) {
     case 0:
-        W.band = (uint8_t)((W.band + 1u) % WSPR_BANDS);
-        UiV2Radio_SetFreqHz(k_wspr_dial[W.band]);
-        wspr_restart();
+        wspr_set_band(W.band + 1);
         return true;
     case 1: W.hop = !W.hop; W.dirty = true; return true;
-    case 2: W.head = W.count = 0u; W.back = 0; W.dirty = true; return true;
-    case 3: Screen_Switch(&WsprBeacon_Screen); return true;
+    case 2: W.sum = !W.sum; W.dirty = true; return true;
+    case 3:
+        if (!W.sum) { Screen_Switch(&WsprBeacon_Screen); return true; }
+        W.head = W.count = 0u; W.back = 0; W.dirty = true;
+        return true;
     case 4: UiV2_ReturnToMain(); return true;
     default: return false;
     }
 }
 
-static void wspr_on_enc(uint8_t enc, int delta) { if (enc == UIV2_ENC3 && delta) { wspr_scroll(-delta); } }
+static void wspr_on_enc(uint8_t enc, int delta) {
+    if (!delta) { return; }
+    if (enc == UIV2_ENC2) { wspr_set_band(W.band + (delta > 0 ? 1 : -1)); } else { wspr_scroll(-delta); }
+}
 
 static bool wspr_on_touch(int x, int y, bool hold)
 {
     static const uint8_t k[5] = { BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED };
     const int i = softkey_at(x, y);
     if (i >= 0) { return wspr_on_key(k[i], hold); }
-    if (y >= W_LIST_Y && y < WIDGET_SOFTKEY_Y) { wspr_scroll(y < 120 ? 5 : -5); return true; }
+    if (y < 19) {                                                 /* band, or the state: other band in each turn */
+        if (x < 230) { wspr_set_band(W.band + 1); } else { (void)wspr_on_key(k[1], false); }
+        return true;
+    }
+    if (y < W_LIST_Y) { return wspr_on_key(k[2], false); }        /* the titles: list <-> summary */
+    if (W.sum) {
+        const int b = (y - W_LIST_Y) / W_ROW_H;
+        if (b < (int)WSPR_BANDS && b != W.band) { wspr_set_band(b); }
+        return true;
+    }
+    if (y < WIDGET_SOFTKEY_Y) { wspr_scroll(y < 120 ? 5 : -5); return true; }
     return false;
 }
 
@@ -324,7 +395,9 @@ static struct {
     uint32_t drawn;
     int8_t   db[IBP_N][IBP_BANDS];
     char     note[44];
-} I = { .cycle = true };
+    int8_t   ask;                   /* beacon touched: its data on top for a while; -1 = none */
+    uint32_t ask_s;
+} I = { .cycle = true, .ask = -1 };
 
 static void ibp_tune(uint8_t band)
 {
@@ -394,10 +467,12 @@ static void ibp_draw_top(void)
     hhmmss(Timesync_NowMs(), clk);
     snprintf(s, sizeof s, "%lu.%03lu  %s", (unsigned long)(Ibp_Hz[I.band] / 1000000u), (unsigned long)(Ibp_Hz[I.band] / 1000u % 1000u), clk);
     header("BALIZAS", s, I.cycle ? "5 BANDAS" : "FIJA", I.cycle ? WPILL_OK : WPILL_OFF);
-    if (Ftx_GridDistanceBearing(UiV2_GetGrid(), Ibp_List[I.now].grid, &km, &az)) {
-        snprintf(s, sizeof s, "%s %s  %lu km  %u gr", Ibp_List[I.now].call, Ibp_List[I.now].name, (unsigned long)km, (unsigned)az);
+    if (I.ask >= 0 && (uint32_t)(Timesync_NowMs() / 1000u) - I.ask_s > 10u) { I.ask = -1; }
+    const uint8_t w = I.ask >= 0 ? (uint8_t)I.ask : I.now;
+    if (Ftx_GridDistanceBearing(UiV2_GetGrid(), Ibp_List[w].grid, &km, &az)) {
+        snprintf(s, sizeof s, "%s %s  %lu km  %u gr", Ibp_List[w].call, Ibp_List[w].name, (unsigned long)km, (unsigned)az);
     } else {
-        snprintf(s, sizeof s, "%s %s", Ibp_List[I.now].call, Ibp_List[I.now].name);
+        snprintf(s, sizeof s, "%s %s", Ibp_List[w].call, Ibp_List[w].name);
     }
     Gfx_TextFixedField(4, 21, 180, s, &Gfx_Font10, t->accent, t->bg, GFX_ALIGN_LEFT);
     Gfx_TextFixedField(186, 21, 132, I.open ? I.note : "Sin memoria", &Gfx_Font10, t->text, t->bg, GFX_ALIGN_RIGHT);
@@ -405,7 +480,7 @@ static void ibp_draw_top(void)
 
 static void ibp_draw_full(void)
 {
-    static const char* const sk[WIDGET_SOFTKEY_COUNT] = { "BANDA+", "5 BANDAS", "BORRAR", "", "SALIR" };
+    static const char* const sk[WIDGET_SOFTKEY_COUNT] = { "BANDA+", "5 BANDAS", "BORRAR", "BANDA-", "SALIR" };
     static const char* const mhz[IBP_BANDS] = { "14", "18", "21", "24", "28" };
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, 0, GFX_SCR_W, WIDGET_SOFTKEY_Y, t->bg);
@@ -457,19 +532,26 @@ static void ibp_update(void)
     if (s != I.drawn) { I.drawn = s; ibp_draw_top(); }
 }
 
+static void ibp_set_band(int b)
+{
+    I.cycle = false;
+    ibp_tune((uint8_t)((b + (int)IBP_BANDS) % (int)IBP_BANDS));
+    I.now = (uint8_t)Ibp_Turn((uint32_t)(I.turn % 18u) * 10u, I.band);
+    I.dirty = true;
+}
+
+static void ibp_on_enc(uint8_t enc, int delta) { (void)enc; if (delta) { ibp_set_band(I.band + (delta > 0 ? 1 : -1)); } }
+
 static bool ibp_on_key(uint8_t key, bool hold)
 {
     (void)hold;
     switch (key_index(key)) {
     case 0:
-        I.cycle = false;
-        ibp_tune((uint8_t)((I.band + 1u) % IBP_BANDS));
-        I.now = (uint8_t)Ibp_Turn((uint32_t)(I.turn % 18u) * 10u, I.band);
-        I.dirty = true;
+        ibp_set_band(I.band + 1);
         return true;
     case 1: I.cycle = !I.cycle; I.dirty = true; return true;
     case 2: memset(I.db, DB_NONE, sizeof I.db); I.note[0] = '\0'; I.dirty = true; return true;
-    case 3: return true;
+    case 3: ibp_set_band(I.band - 1); return true;
     case 4: UiV2_ReturnToMain(); return true;
     default: return false;
     }
@@ -479,12 +561,23 @@ static bool ibp_on_touch(int x, int y, bool hold)
 {
     static const uint8_t k[5] = { BUTTON_F1_PRESSED, BUTTON_F2_PRESSED, BUTTON_F3_PRESSED, BUTTON_F4_PRESSED, BUTTON_F5_PRESSED };
     const int i = softkey_at(x, y);
-    return i >= 0 && ibp_on_key(k[i], hold);
+    if (i >= 0)  { return ibp_on_key(k[i], hold); }
+    if (y < 19)  { if (x < 220) { ibp_set_band(I.band + 1); } else { (void)ibp_on_key(k[1], false); } return true; }
+    if (y < 36)  { return false; }
+    const int cx = x < 160 ? x - 2 : x - 162, row = (y - I_TOP) / I_ROW;
+    if (cx >= 56 && cx < 156) { ibp_set_band((cx - 56) / 20); return true; }                        /* a column: its band */
+    if (cx >= 0 && cx < 56 && y >= I_TOP && row < 9) {                                              /* a name: where it is */
+        I.ask = (int8_t)(row + (x < 160 ? 0 : 9));
+        I.ask_s = (uint32_t)(Timesync_NowMs() / 1000u);
+        ibp_draw_top();
+        return true;
+    }
+    return false;
 }
 
 const Screen Ibp_Screen = {
     .name = "BALIZAS", .enter = ibp_enter, .exit = ibp_exit, .draw_full = ibp_draw_full,
-    .update = ibp_update, .on_key = ibp_on_key, .on_enc = NULL
+    .update = ibp_update, .on_key = ibp_on_key, .on_enc = ibp_on_enc
 };
 
 void ListenApps_RegisterTouch(void)

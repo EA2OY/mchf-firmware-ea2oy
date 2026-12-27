@@ -144,6 +144,10 @@ void             MainScreen_InitDefaults(MainScreenState* st);
 MainScreenState* MainScreen_State(void);
 void             MainScreen_SetCallbacks(const MainScreenCallbacks* cb);
 void             MainScreen_Invalidate(void);
+/* How the screen is arranged. The three have the same labels, keys and touch zones. */
+enum { MAINSCR_PANEL_CLASSIC = 0, MAINSCR_PANEL_NEEDLE, MAINSCR_PANEL_RELIEF, MAINSCR_PANEL_COUNT };
+void             MainScreen_SetPanel(uint8_t panel);
+const char*      MainScreen_PanelName(uint8_t panel);
 /* Set / replace a status-bar pill (copies text). */
 void             MainScreen_SetPill(int slot, uint8_t id, const char* text, uint8_t state);
 /* Opens the v2 band selector over the scope (items from the native band table). */

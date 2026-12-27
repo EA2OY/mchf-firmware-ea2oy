@@ -13,6 +13,7 @@
 
 typedef struct FtxScreenCallbacks {
     void (*on_exit)(void);                     /* F5 SALIR */
+    void (*on_next_band)(void);                /* the band or the frequency was touched */
     void (*on_ft_menu)(bool sync_requested);   /* true: clock touched (time wizard). false: F1 or the AUTO corner (quick menu) */
     void (*on_tx_freq_changed)(uint16_t hz);   /* ENC3 changed TX audio Hz */
     void (*on_mode_changed)(ftx_proto_t p);    /* FT8/FT4 pill tapped */

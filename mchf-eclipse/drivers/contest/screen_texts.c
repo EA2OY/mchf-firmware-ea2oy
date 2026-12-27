@@ -53,7 +53,7 @@ static void tx_draw_body(void)
         Gfx_Fill(0, y, GFX_SCR_W, ROW_H, bg);
         Gfx_TextFixedField(4, y + 3, 58, Msg_Name(i), &Gfx_Font10, sel ? fg : t->text_dim, bg, GFX_ALIGN_LEFT);
         (void)Msg_Expand(Msg_Text(i), b, sizeof b, ts.dmod_mode == DEMOD_CW, NULL);
-        Gfx_TextFixedField(66, y + 3, 250, b[0] ? b : "(vacio: F3 para escribirlo)", &Gfx_Font10, b[0] || sel ? fg : t->text_dim, bg, GFX_ALIGN_LEFT);
+        Gfx_TextFixedField(66, y + 3, 250, b[0] ? b : "(vacio: tocalo dos veces para escribirlo)", &Gfx_Font10, b[0] || sel ? fg : t->text_dim, bg, GFX_ALIGN_LEFT);
     }
     snprintf(b, sizeof b, "Su indicativo: %s", Msg_His()[0] ? Msg_His() : "---");
     Gfx_TextFixedField(4, 178, 310, b, &Gfx_Font12, Msg_His()[0] ? t->ok : t->text_dim, t->bg, GFX_ALIGN_LEFT);
@@ -140,7 +140,7 @@ static bool tx_key(uint8_t key, bool hold)
         /* one recorded with the paddle may be longer than the editor: then it starts empty */
         TextEdit_Open(Msg_Name(S.row), strlen(Msg_Text(S.row)) <= TEXT_EDIT_MAX ? Msg_Text(S.row) : "", TEXT_EDIT_MAX, false, text_done, &Texts_Screen);
         return true;
-    case BUTTON_F4_PRESSED: Contest_Advance(); S.dirty_body = true; return true;
+    case BUTTON_F4_PRESSED: { char b[32]; Contest_Advance(); snprintf(b, sizeof b, "Numero que se envia: %03u", (unsigned)Contest_Get()->serial); say(b); return true; }
     case BUTTON_F5_PRESSED: if (tx) { stop_tx(); } else { UiV2_ReturnToMain(); } return true;
     default: return false;
     }
@@ -169,7 +169,18 @@ static bool tx_touch(int x, int y, bool hold)
         const int i = (x - 1) / (WIDGET_SOFTKEY_W + WIDGET_SOFTKEY_GAP);
         return i >= 0 && i < WIDGET_SOFTKEY_COUNT && tx_key(kmap[i], hold);
     }
-    if (y >= ROW_Y && y < ROW_Y + MSG_COUNT * ROW_H) { S.row = (y - ROW_Y) / ROW_H; S.dirty_body = true; return true; }    /* only F1 transmits */
+    if (y >= ROW_Y && y < ROW_Y + MSG_COUNT * ROW_H) {                          /* only F1 transmits; a second touch on one of yours edits it */
+        const int r = (y - ROW_Y) / ROW_H;
+        if (r == S.row && r >= MSG_FIXED) { return tx_key(BUTTON_F3_PRESSED, false); }
+        S.row = r; S.dirty_body = true;
+        return true;
+    }
+    if (y < 19) {
+        if (UiV2Radio_IsTx()) { stop_tx(); }
+        else if (x >= 76 && x < 172) { UiV2_BandNext(); }
+        else if (x >= 172 && x < 280) { UiV2Radio_NextDemodMode(0u); }
+        return true;
+    }
     if (y >= 174 && y < 196) { return tx_key(BUTTON_F2_PRESSED, hold); }
     return false;
 }

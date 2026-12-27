@@ -91,6 +91,9 @@ uint32_t RadioManagement_GetTXDialFrequency(void) { return df.tune_new; }
 void     RadioManagement_Request_TxOn(void) { n_tx_on++; if (!refuse_tx) { on_air = true; } }
 int32_t  DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t s) { size_t n = strlen(digi); (void)s; digi[n] = (char)c; digi[n + 1] = 0; return 0; }
 void     DigiModes_TxBufferReset(void) { digi[0] = 0; }
+void     UiV2_BandNext(void) {}
+void     UiV2Radio_NextDemodMode(uint8_t a) { (void)a; }
+bool     MorseApp_OnUsbKey(uint8_t u, char c) { (void)u; (void)c; return false; }
 void     UiV2_OperatorHere(void) {}
 static int n_eeprom; static char grid[8] = "IN91";
 uint16_t ConfigStorage_CopyArray2Serial(uint32_t a, const uint8_t* b, uint16_t n) { CHECK(a == 0x1000u && b == ts.keyer_mode.macro[0] && n == 600u); n_eeprom++; return 0; }

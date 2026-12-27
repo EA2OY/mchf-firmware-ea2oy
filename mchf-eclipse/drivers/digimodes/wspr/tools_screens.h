@@ -40,6 +40,7 @@ typedef struct ToolsSwrCallbacks {
     void (*on_t1_tune_start)(uint32_t freq_hz, uint8_t t1_band_id);
     void (*on_exit)(void);
     uint32_t (*coupler_seq)(bool restart);  /* number of the last finished average; restart: drop the half-made one */
+    void (*on_next_band)(void);             /* the band pill was touched */
 } ToolsSwrCallbacks;
 
 typedef struct ToolsSwrState {

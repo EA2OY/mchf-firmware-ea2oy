@@ -7,7 +7,9 @@
 
 /* The popup hangs from the top edge of the scope area (y = 79) and covers 212 x 38 px. */
 #define POP_X       54
-#define POP_Y       79
+#define POP_Y       Osd_Y()     /* the top of the scope: each panel has its own */
+int     Osd_Y(void);
+void    Osd_SetY(int y);
 #define POP_W       212
 #define POP_H       40
 #define OSD_SHOW_MS 1500u    /* value popups */

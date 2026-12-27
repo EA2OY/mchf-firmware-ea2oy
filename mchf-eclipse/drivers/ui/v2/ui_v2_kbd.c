@@ -14,6 +14,7 @@
 #include "ui_v2_kbd.h"
 #include "screen.h"
 #include "menu_v2.h"
+#include "morse_app.h"
 #include "screen_ftx.h"
 #include "screen_jtty.h"
 #include "screen_contest.h"
@@ -175,6 +176,6 @@ void UiV2Kbd_OnKey(const usbkbd_key_t* k)
         return;
     }
     if (k->repeat && (k->usage == UK_ENTER || k->usage == UK_KP_ENTER)) { return; }
-    if (JttyScreen_OnUsbKey(k->usage, k->ch)) { return; }
+    if (MorseApp_OnUsbKey(k->usage, k->ch) || JttyScreen_OnUsbKey(k->usage, k->ch)) { return; }
     if (on_main) { main_text(k); }
 }

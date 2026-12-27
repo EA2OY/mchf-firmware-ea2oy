@@ -41,6 +41,8 @@ void UiV2_OpenApps(void);
 void UiV2_OpenLogUsb(void);
 void UiV2_OpenCallGridEditor(bool edit_grid, const Screen* return_to);
 void UiV2_ReturnToMain(void);
+void UiV2_BandNext(void);         /* the band of a screen was touched: the same as its BAND+ key */
+void UiV2_OpenSstvRx(void);
 bool UiV2_OnMainScreen(void);
 void UiV2_OperatorHere(void);     /* any key, dial or touch */
 bool UiV2_StopOwnTx(void);                           /* ends the T1 carrier of the main screen or the FT8 under a menu; false if neither */

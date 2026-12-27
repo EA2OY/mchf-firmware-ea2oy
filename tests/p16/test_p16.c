@@ -4,6 +4,7 @@
  *   test_p16 touch  [scene]    <scene>.touch.ppm: green = something happened, red = taken but nothing changed; text report
  *   test_p16 keys   [scene]    text report of F1..F5, BAND, STEP and the dials
  * GPLv3. */
+#include "morse_app.h"
 #include "stub_radio.h"
 #include "radio_management.h"
 #include "ui_driver.h"
@@ -92,7 +93,7 @@ static void sc_main(void) { }
 static void sc_main_tx(void) { UiV2Radio_TxStart(); run(200); }
 static void sc_main_split(void) { sim.split = 1; sim.lock = 1; sim.att = 1; ts.vfo_mem_flag = 1; run(200); }
 static void sc_main_cw(void) { ts.dmod_mode = DEMOD_CW; sim.cwdec = 1; run(3500); }
-static void sc_main_band(void) { UiV2_OnTouch(60, 42, false); run(60); }
+static void sc_main_band(void) { UiV2_OnTouch(170, 50, false); run(60); }
 static void sc_main_osd(void) { UiV2Radio_AdjustFilter(1); run(60); }
 static void sc_main_toast(void) { UiV2_Toast("MENSAJE DE PRUEBA"); run(60); }
 static void sc_main_oob(void) { UiV2Radio_SetFreqHz(13500000); run(3500); }
@@ -169,11 +170,81 @@ static void sc_qm_sstv(void) { ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = Digi
 static void sc_call(void) { UiV2_OpenCallGridEditor(false, NULL); run(60); }
 static void sc_grid(void) { UiV2_OpenCallGridEditor(true, NULL); run(60); }
 
+static void morse_cfg(void) { ts.ea2oy_morse[0] = 0x120A; ts.ea2oy_morse[1] = 0x118; ts.ea2oy_morse[5] = 4210; }
+static void sc_morse(void) { morse_cfg(); app(19); }
+static void sc_morse_let(void) { sc_morse(); key(BUTTON_F1_PRESSED); run(900); }
+static void sc_morse_call(void) { sc_morse(); keyn(BUTTON_F3_PRESSED, 3); key(BUTTON_F1_PRESSED); run(900); (void)MorseApp_OnUsbKey(0, 'e'); (void)MorseApp_OnUsbKey(0, 'a'); run(40); }
+static void sc_morse_bad(void) { sc_morse_call(); key(BUTTON_F3_PRESSED); run(40); }
+static void sc_morse_pile(void) { sc_morse(); keyn(BUTTON_F3_PRESSED, 4); key(BUTTON_F1_PRESSED); run(900); }
+static void sc_morse_set(void) { sc_morse(); key(BUTTON_F4_PRESSED); }
+static void sc_morse_res(void) { sc_morse_bad(); key(BUTTON_F5_PRESSED); }
+
+/* the trainer played by ear: the sound is decoded and what is heard is typed */
+static int morse_game(int game, int n, int* heard_ms)
+{
+    int good = 0;
+    sc_morse(); keyn(BUTTON_F3_PRESSED, game); key(BUTTON_F1_PRESSED);
+    for (int q = 0; q < n; q++) {
+        char el[8] = "", word[16] = ""; int hi = 0, lo = 0, dot = 57600 / (18 + (game ? good : 0)), started = 0, best = 0; float pk = 0.0f;
+        for (int ms = 0; ms < 20000; ms++) {
+            float b[48];
+            if (ms % 20 == 0) { run(20); }
+            if (!Morse_Isr(b, 48)) { return -1; }
+            pk = 0.0f; for (int i = 0; i < 48; i++) { if (fabsf(b[i]) > pk) { pk = fabsf(b[i]); } }
+            if (pk > 8000.0f) { return -2; }
+            if (pk > 3000.0f) { if (lo) { lo = 0; } hi += 48; started = 1; continue; }
+            if (hi) { if (strlen(el) < 6) { strcat(el, hi > dot * 2 ? "-" : "."); } if (hi > best) { best = hi; } if (hi < dot * 2) { *heard_ms = hi / 48; } hi = 0; }
+            lo += 48;
+            if (started && lo > dot * 2 && el[0]) {
+                for (const char* c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.,?"; *c; c++) { if (!strcmp(Morse_Code(*c), el)) { char x[2] = { *c, 0 }; strcat(word, x); } }
+                el[0] = 0;
+            }
+            if (started && lo > dot * 9) { break; }
+        }
+        for (const char* c = word; *c; c++) { (void)MorseApp_OnUsbKey(0, *c); }
+        if (game) { (void)MorseApp_OnUsbKey(0x28, 0); }
+        const uint16_t* fb = Sim_Framebuffer(); int green = 0;
+        for (int y = 61; y < 75; y++) { for (int x = 60; x < 260; x++) { if (fb[y * SIM_W + x] == Gfx_Theme()->ok) { green++; } } }
+        good += green > 10; if (green <= 10) { printf("  %d: heard \"%s\"\n", q, word); }
+        run(400);
+    }
+    return good;
+}
+static int morse_test(void)
+{
+    static const char* const nm[4] = { "letters", "groups", "words", "calls" };
+    int bad = 0;
+    State st = state_save();
+    for (int g = 0; g < 4; g++) { state_load(&st); boot(); int ms = 0; const int r = morse_game(g, 12, &ms); printf("morse %s: %d/12 heard and right, dot %d ms\n", nm[g], r, ms); bad += r != 12; }
+    state_load(&st); state_free(&st); boot(); sc_morse_pile(); run(182000); bad += strcmp(Screen_Current()->name, "MORSE") != 0;
+    key(BUTTON_F5_PRESSED); key(BUTTON_F5_PRESSED); { float b[8]; bad += Morse_Isr(b, 8) || Screen_Current() != &MainScreen; }
+    printf("morse: %s\n", bad ? "FAILED" : "ok");
+    return bad;
+}
+/* the same in the other two panels */
+static void panel(uint8_t n) { ts.ea2oy_panel = n; MainScreen_SetPanel(n); run(3500); }
+static void sc_pn_main(void) { panel(1); sc_main(); }
+static void sc_pn_main_tx(void) { panel(1); sc_main_tx(); }
+static void sc_pn_main_split(void) { panel(1); sc_main_split(); }
+static void sc_pn_main_cw(void) { panel(1); sc_main_cw(); }
+static void sc_pn_main_band(void) { panel(1); sc_main_band(); }
+static void sc_pn_main_osd(void) { panel(1); sc_main_osd(); }
+static void sc_pn_main_oob(void) { panel(1); sc_main_oob(); }
+static void sc_pn_main_keyer(void) { panel(1); sc_main_keyer(); }
+static void sc_pr_main(void) { panel(2); sc_main(); }
+static void sc_pr_main_tx(void) { panel(2); sc_main_tx(); }
+static void sc_pr_main_split(void) { panel(2); sc_main_split(); }
+static void sc_pr_main_cw(void) { panel(2); sc_main_cw(); }
+static void sc_pr_main_band(void) { panel(2); sc_main_band(); }
+static void sc_pr_main_osd(void) { panel(2); sc_main_osd(); }
+static void sc_pr_main_oob(void) { panel(2); sc_main_oob(); }
+static void sc_pr_main_keyer(void) { panel(2); sc_main_keyer(); }
+
 typedef struct { const char* name; void (*open)(void); } Scene;
 #define S(n) { #n, sc_##n }
 static const Scene k_sc[] = { S(main), S(main_tx), S(main_split), S(main_cw), S(main_band), S(main_osd), S(main_toast), S(main_oob), S(main_cb), S(main_keyer),
     S(apps1), S(apps2), S(ft8), S(ft8_qm), S(sstv), S(sstvtx), S(faxlist), S(faxsched), S(wefax), S(faxtune), S(faxpic), S(nvkinds), S(navtex), S(cw), S(psk), S(rtty), S(wspr), S(swr), S(swr_run), S(swr_done), S(prop), S(sun), S(wiz),
-    S(log), S(jtty), S(contest), S(mem), S(wsprrx), S(ibp), S(dsc), S(texts), S(voice), S(menu), S(menu2), S(qm_ssb), S(qm_cw), S(qm_digi), S(qm_sstv), S(call), S(grid) };
+    S(log), S(jtty), S(contest), S(mem), S(wsprrx), S(ibp), S(dsc), S(texts), S(voice), S(menu), S(menu2), S(qm_ssb), S(qm_cw), S(qm_digi), S(qm_sstv), S(call), S(grid), S(morse), S(morse_let), S(morse_call), S(morse_bad), S(morse_pile), S(morse_set), S(morse_res), S(pn_main), S(pn_main_tx), S(pn_main_split), S(pn_main_cw), S(pn_main_band), S(pn_main_osd), S(pn_main_oob), S(pn_main_keyer), S(pr_main), S(pr_main_tx), S(pr_main_split), S(pr_main_cw), S(pr_main_band), S(pr_main_osd), S(pr_main_oob), S(pr_main_keyer) };
 #define NSC ((int)(sizeof k_sc / sizeof k_sc[0]))
 
 /* ---- what an input did ---- */
@@ -281,6 +352,7 @@ int main(int argc, char** argv)
     if (strchr(only, '/')) { sscanf(only, "%d/%d", &part, &parts); only = ""; }
     CreateDirectoryA("stick", NULL);
     state_find();
+    if (!strcmp(what, "morse")) { return morse_test() ? 1 : 0; }
     State st = state_save();
     for (int i = 0; i < NSC; i++) {
         if ((*only && strcmp(only, k_sc[i].name)) || i % parts != part % parts) { continue; }

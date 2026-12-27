@@ -294,11 +294,11 @@ static void txs_draw_body_normal(void)
         snprintf(line, sizeof(line), "IMG: %s (%u filas)", s_txs.sel_rel,
                  (unsigned)s_txs.sel_rows);
     } else {
-        snprintf(line, sizeof(line), "IMG: ninguna - F1 ARCH.");
+        snprintf(line, sizeof(line), "IMG: ninguna. Toca aqui para elegirla");
     }
     Gfx_TextFixedField(8, 26, GFX_SCR_W - 16, line, &Gfx_Font10, t->text, t->panel_alt, GFX_ALIGN_LEFT);
 
-    snprintf(line, sizeof(line), "Modo TX: %s  (F2 cambia)", Sstv_ModeName(txs_mode()));
+    snprintf(line, sizeof(line), "Modo TX: %s  (toca para cambiarlo)", Sstv_ModeName(txs_mode()));
     Gfx_TextFixedField(8, 42, GFX_SCR_W - 16, line, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
 
     if (s_txs.sending) {
@@ -348,12 +348,12 @@ static void txs_draw_keys(void)
     const char* labels[WIDGET_SOFTKEY_COUNT];
     uint8_t mask = 0u;
     if (s_txs.explorer) {
-        labels[0] = "ABRIR"; labels[1] = "SUBIR"; labels[2] = "";
-        labels[3] = "";      labels[4] = "CERRAR";
+        labels[0] = "ABRIR"; labels[1] = "SUBIR"; labels[2] = "ANT.";
+        labels[3] = "SIG.";  labels[4] = "CERRAR";
     } else {
         labels[0] = "ARCH."; labels[1] = "MODO";
         labels[2] = s_txs.sending ? "PARAR" : "ENVIAR";
-        labels[3] = "";      labels[4] = "SALIR";
+        labels[3] = "RECIBIR"; labels[4] = "SALIR";
         if (s_txs.sending) { mask = (uint8_t)(1u << 2); }
     }
     Widget_SoftKeys(labels, mask, &Gfx_Font10);
@@ -433,6 +433,8 @@ static bool txs_on_key(uint8_t key, bool hold)
         switch (key) {
         case BUTTON_F1_PRESSED: txs_open_entry();  return true;
         case BUTTON_F2_PRESSED: txs_up_dir();      return true;
+        case BUTTON_F3_PRESSED: txs_move(-1);     return true;
+        case BUTTON_F4_PRESSED: txs_move(1);      return true;
         case BUTTON_F5_PRESSED:
             s_txs.explorer = false;
             s_txs.dirty = true;
@@ -449,6 +451,9 @@ static bool txs_on_key(uint8_t key, bool hold)
     case BUTTON_F3_PRESSED:
         if (s_txs.sending) { txs_stop_feed(true); }
         else               { txs_send(); }
+        return true;
+    case BUTTON_F4_PRESSED:
+        if (!s_txs.sending) { UiV2_OpenSstvRx(); }
         return true;
     case BUTTON_F5_PRESSED:
         UiV2_ReturnToMain();
@@ -483,15 +488,25 @@ static bool txs_on_touch(int x, int y, bool hold)
             txs_open_entry();
             return true;
         }
+        if (y >= TXS_HDR_H && y < 35) { return txs_on_key(BUTTON_F2_PRESSED, false); }       /* the folder: up */
+        return false;
     }
+    if (s_txs.sending) { return false; }
+    if (y >= 22 && y < 40)                                      { return txs_on_key(BUTTON_F1_PRESSED, false); }
+    if ((y >= 40 && y < 58) || (y < TXS_HDR_H && x >= 70 && x < 220)) { return txs_on_key(BUTTON_F2_PRESSED, false); }
     return false;
 }
 
 static void txs_on_enc(uint8_t enc, int delta)
 {
     (void)enc;
-    if (s_txs.explorer && delta != 0) { txs_move(delta > 0 ? 1 : -1); }
+    if (delta == 0 || s_txs.sending) { return; }
+    if (s_txs.explorer) { txs_move(delta > 0 ? 1 : -1); return; }
+    s_txs.mode_idx = (uint8_t)((s_txs.mode_idx + (delta > 0 ? 1u : TXS_MODES - 1u)) % TXS_MODES);
+    s_txs.dirty = true;
 }
+
+bool SstvTx_DialTunes(void) { return !s_txs.explorer && !s_txs.sending; }
 
 const Screen SstvTx_Screen = {
     .name      = "SSTV TX",

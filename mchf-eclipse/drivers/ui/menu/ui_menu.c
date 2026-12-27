@@ -111,6 +111,7 @@ void float2fixedstr(char* buf, int maxchar, float32_t f, uint16_t digitsBefore, 
 #include "ui_v2_radio.h"
 #include "gfx_theme.h"
 #include "menu_v2.h"
+#include "screen_main.h"
 #include "tools_screens.h"
 #include "qso_log.h"
 #include "log_usb.h"
@@ -4574,6 +4575,15 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             }
             uint8_t idx = (ts.ea2oy_ui_theme <= 2u) ? ts.ea2oy_ui_theme : 0u;
             txt_ptr = tnames[idx];
+            break;
+        }
+
+        case MENU_EA2OY_PANEL:
+        {
+            static const char* const pnames[3] = { "Clasico", "Aguja+2VFO", "Relieve 3D" };
+            var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.ea2oy_panel, 0, 2, 0, 1);
+            if (var_change) { MainScreen_SetPanel(ts.ea2oy_panel); }
+            txt_ptr = pnames[(ts.ea2oy_panel <= 2u) ? ts.ea2oy_panel : 0u];
             break;
         }
 

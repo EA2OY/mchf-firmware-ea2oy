@@ -17,6 +17,7 @@
 #include "overlay.h"
 #include "qso_log.h"
 #include "station_id.h"
+#include "text_edit.h"
 #include "timesync.h"
 #include "timesync_util.h"
 #include "ui_v2_app.h"
@@ -373,6 +374,26 @@ static void jtty_draw_full(void)
 
 void JttyScreen_SetDial(uint32_t freq_hz) { S.dial = freq_hz; }
 
+static char s_next_dx[12];                          /* written in the editor: this screen starts again when it closes */
+
+static bool dx_done(const char* s)
+{
+    if (s[0] && !Station_CallValid(s)) { return false; }
+    snprintf(s_next_dx, sizeof(s_next_dx), "%s", s);
+    return true;
+}
+
+static bool exch_done(const char* s)                /* only figures: the running number. Anything else: a fixed text */
+{
+    int n = 0;
+    const char* p = s;
+    while (*p >= '0' && *p <= '9') { n = n * 10 + (*p++ - '0'); }
+    if (s[0] && !*p) { Contest_SetUseText(false); Contest_SetSerial(n); return true; }
+    if (!Contest_SetText(s)) { return false; }
+    Contest_SetUseText(s[0] != '\0');
+    return true;
+}
+
 static void jtty_enter(void)
 {
     uint32_t b1 = 0u, b2 = 0u;
@@ -388,6 +409,8 @@ static void jtty_enter(void)
     memset(S.seen, 0, sizeof(S.seen));
     S.seen_n = 0u;
     S.typed[0] = S.dx[0] = S.rx_exch[0] = S.msg[0] = '\0';
+    snprintf(S.dx, sizeof(S.dx), "%s", s_next_dx);
+    s_next_dx[0] = '\0';
     S.dirty = true;
     if (!S.open) { say("Sin memoria para JTTY"); }
     UiV2_WorkedBegin();
@@ -538,12 +561,24 @@ static bool jtty_on_touch(int x, int y, bool hold)
         return i >= 0 && i < WIDGET_SOFTKEY_COUNT && jtty_on_key(kmap[i], hold);
     }
     if (y < Y_SPEC) {
-        if (x < 90 && !S.keyed) { S.snp = !S.snp; S.dirty_hdr = S.dirty_info = true; }
+        if (x >= 280)     { if (S.keyed) { Jtty_TxAbort(); return true; } return false; }
+        if (S.keyed)      { return false; }
+        if (x < 90)       { S.snp = !S.snp; S.dirty_hdr = S.dirty_info = true; return true; }
+        if (x < 168)      { UiV2_BandNext(); return true; }
+        if (x >= 234)     { return false; }
+        char ex[CONTEST_TEXT_LEN + 1];
+        Contest_Exchange(ex, false);
+        TextEdit_Open("NUMERO O INTERCAMBIO", ex, CONTEST_TEXT_LEN, true, exch_done, &Jtty_Screen);
         return true;
     }
     if (y < Y_SPEC + H_SPEC) { set_tx_hz(JTTY_F_MIN_HZ + (x * 1000) / 128 - 47); return true; }
     if (y >= Y_LIST && y < Y_LIST + ROWS * ROW_H) { pick_line(S.first + (y - Y_LIST) / ROW_H); return true; }
-    return true;
+    if (y >= Y_INFO - 2 && y < Y_NEXT && !S.keyed) {
+        if (x < 240) { TextEdit_Open("INDICATIVO DE LA OTRA ESTACION", S.dx, 11, true, dx_done, &Jtty_Screen); }
+        else         { set_tx_hz(1500); }                                         /* back to the middle */
+        return true;
+    }
+    return false;
 }
 
 bool JttyScreen_OnUsbKey(uint8_t keycode, char ascii)

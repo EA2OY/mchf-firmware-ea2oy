@@ -62,6 +62,7 @@
 #include "tsig_detect.h"
 #include "voice_tx.h"
 #include "voice_rec.h"
+#include "morse_app.h"
 #ifdef bool
 #undef bool
 #endif
@@ -3130,7 +3131,7 @@ void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t
         {
             // EA2OY: a voice message in the loudspeaker instead of the receiver. Both outputs with the levels of AudioDriver_RxProcessor
             float32_t v[blockSize];
-            if (VoiceTx_IsrListen(v, blockSize))
+            if (VoiceTx_IsrListen(v, blockSize) || Morse_Isr(v, blockSize))
             {
                 const float32_t g = (ts.rx_gain[RX_AUDIO_SPKR].value > CODEC_SPEAKER_MAX_VOLUME ? (float32_t)ts.rx_gain[RX_AUDIO_SPKR].active_value : 1.0f) / LINE_OUT_SCALING_FACTOR;
                 for (int i = 0; i < blockSize; i++)

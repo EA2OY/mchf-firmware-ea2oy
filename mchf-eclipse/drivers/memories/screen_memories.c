@@ -90,7 +90,7 @@ static void draw_info(void)
     } else {
         Gfx_TextFixedField(4, Y_INFO + 5, 190, S.msg, &Gfx_Font10, t->warn, t->bg, GFX_ALIGN_LEFT);
     }
-    snprintf(b, sizeof(b), "Umbral %d dBm", S.thr);
+    snprintf(b, sizeof(b), "-  Umbral %d  +", S.thr);
     Gfx_TextFixedField(200, Y_INFO + 5, 116, b, &Gfx_Font10, t->text_dim, t->bg, GFX_ALIGN_RIGHT);
     S.dirty_info = false;
 }
@@ -232,6 +232,7 @@ static bool ms_touch(int x, int y, bool hold)
         const int i = (x - 1) / (WIDGET_SOFTKEY_W + WIDGET_SOFTKEY_GAP);
         return i >= 0 && i < WIDGET_SOFTKEY_COUNT && ms_key(kmap[i], hold);
     }
+    if (y >= Y_INFO && x >= 196) { ms_enc(UIV2_ENC3, x >= 258 ? 1 : -1); return true; }
     if (S.scanning) { scan_stop(); return true; }
     if (y >= Y_LIST && y < Y_LIST + ROWS * ROW_H) {
         const int i = S.first + (y - Y_LIST) / ROW_H;

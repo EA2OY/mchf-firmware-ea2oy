@@ -12,6 +12,7 @@
 #include "gfx_theme.h"
 #include "gfx_fonts_gen.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -37,17 +38,20 @@ enum { ENC1 = 0, ENC2 = 1, ENC3 = 2, ENCFREQ = 3 };
 #define H_VFO        60
 #define X_METER      218
 #define W_METER      100
-#define Y_SPEC_TOP   78
-#define Y_SPEC       79
-#define H_SPEC       MAINSCR_SPEC_H   /* 56 -> y=79..135 */
-#define Y_BANDPLAN   135
+#define Y_SPEC_TOP   (Y_SPEC - 1)
+#define Y_SPEC       (L->y_spec)
+#define H_SPEC       (L->h_spec)
+#define Y_BANDPLAN   (L->y_bp)
 #define H_BANDPLAN   8                /* y=135..143 */
-#define Y_WFALL      143
-#define H_WFALL      MAINSCR_WFALL_H  /* 56 -> y=143..199 */
+#define Y_WFALL      (L->y_wf)
+#define H_WFALL      (L->h_wf)
+#define X_VFO        (L->x_vfo)        /* the big digits go from here ... */
+#define R_VFO        (L->r_vfo)        /* ... to here */
 #define Y_ENC        200
 #define H_ENC        20
 #define Y_SOFTKEY    WIDGET_SOFTKEY_Y /* 220..240 */
 
+#define Y_STRIP      ((L->relief ? Y_SPEC + H_SPEC : Y_WFALL + H_WFALL) - H_STRIP)
 #define H_STRIP      14               /* decoder text strip at the bottom of the waterfall */
 
 #define X_SPEC       MAINSCR_SPEC_X
@@ -55,6 +59,18 @@ enum { ENC1 = 0, ENC2 = 1, ENC3 = 2, ENCFREQ = 3 };
 
 /* EA2OY G4: native "Orange" of ui_lcd_hy28.h, RGB(0xFF,0xA8,0x20) in RGB565 */
 #define LO_CLR_ORANGE 0xFD44u
+
+typedef struct {
+    int16_t y_spec, h_spec, y_bp, y_wf, h_wf, x_vfo, r_vfo, r_hdr;     /* r_hdr: right end of the row of labels */
+    bool    needle, relief;
+    const char* name;
+} Layout;
+static const Layout k_lay[MAINSCR_PANEL_COUNT] = {
+    {  79, MAINSCR_SPEC_H, 135, 143, MAINSCR_WFALL_H,   4, X_METER,   X_METER,   false, false, "CLASICO" },
+    { 120, 42,             162, 170, 30,              142, GFX_SCR_W, GFX_SCR_W, true,  false, "AGUJA Y 2 VFO" },
+    {  79, 112,            191, 199, 0,                 4, X_METER,   X_METER,   false, true,  "RELIEVE 3D" },
+};
+static const Layout* L = &k_lay[0];
 
 static MainScreenState     cur_state;
 static MainScreenState     drawn_state;
@@ -68,6 +84,7 @@ static uint16_t   pill_x0[MAINSCR_MAX_PILLS];
 static uint16_t   pill_x1[MAINSCR_MAX_PILLS];
 static uint8_t    pill_slot[MAINSCR_MAX_PILLS];   /* state slot of each pill on the screen */
 static uint8_t    pill_shown_count;
+static int        needle_val = -1;          /* drawn; -1 = the face too */
 static int        freq_split_x = X_METER;   /* x of the "last 3 digits" boundary of the big VFO digits */
 static int        step_lbl_x   = X_METER;   /* x of the small step label ("1k") right of the big digits */
 static int        pwr_x0, pwr_x1;           /* hit zone of the power pill in the VFO header */
@@ -210,7 +227,7 @@ static void draw_status_bar(bool clock_only)
 static int hdr_pill(int x, const char* txt, uint8_t state, uint8_t id, int reserve)
 {
     const int pw = Widget_PillWidth(txt, &Gfx_Font10);
-    if (x + pw + reserve > X_METER - 4 || hdr_hits >= sizeof hdr_hit / sizeof hdr_hit[0]) { return x; }
+    if (x + pw + reserve > L->r_hdr - 4 || hdr_hits >= sizeof hdr_hit / sizeof hdr_hit[0]) { return x; }
     (void)Widget_PillState(x, Y_VFO + 2, 14, txt, &Gfx_Font10, state, Gfx_Theme()->bg);
     hdr_hit[hdr_hits].x0 = (int16_t)(x - 1);
     hdr_hit[hdr_hits].x1 = (int16_t)(x + pw + 2);
@@ -219,11 +236,29 @@ static int hdr_pill(int x, const char* txt, uint8_t state, uint8_t id, int reser
     return x + pw + 3;
 }
 
+/* needle panel: the other VFO, with a box of its own under the big digits. A touch changes to it. */
+#define VB_Y 82
+#define VB_H 34
+static void draw_vfo_b(void)
+{
+    if (BandSel_IsOpen()) { return; }
+    const GfxTheme* t = Gfx_Theme();
+    const uint32_t f = cur_state.vfo_b_freq_hz;
+    const int x = X_VFO, w = GFX_SCR_W - 2 - x;
+    char b[20];
+    Gfx_RRectAA(x, VB_Y, w, VB_H, 5, t->panel, t->bg);
+    (void)Widget_PillState(x + 6, VB_Y + 10, 14, cur_state.active_vfo ? "A" : "B", &Gfx_Font10, cur_state.split ? WPILL_WARN : WPILL_ON, t->panel);
+    if (f) { snprintf(b, sizeof b, "%lu.%03lu.%02lu", (unsigned long)(f / 1000000u), (unsigned long)(f / 1000u % 1000u), (unsigned long)(f / 10u % 100u)); }
+    else   { snprintf(b, sizeof b, "---"); }
+    Gfx_Text(x + 34, VB_Y + (VB_H - Gfx_Font16.height) / 2, b, &Gfx_Font16, cur_state.split ? t->warn : t->text_dim, t->panel, GFX_ALIGN_LEFT);
+    if (cur_state.split) { Gfx_Text(x + w - 6, VB_Y + 11, "TX", &Gfx_Font10, t->tx, t->panel, GFX_ALIGN_RIGHT); }
+}
+
 static void draw_vfo_header(void)
 {
     const GfxTheme* t = Gfx_Theme();
-    const int x_max = X_METER - 4;
-    Gfx_Fill(0, Y_VFO, X_METER, 18, t->bg);
+    const int x_max = L->r_hdr - 4;
+    Gfx_Fill(0, Y_VFO, L->r_hdr, 18, t->bg);
     pwr_x0 = pwr_x1 = 0;
     hdr_hits = 0;
     btag_cb = false;
@@ -231,7 +266,7 @@ static void draw_vfo_header(void)
     int x = 4;
     int pw;
     /* in split the TX (VFO-B) frequency is essential: optional pills must leave room for it */
-    const int reserve = (cur_state.split && cur_state.vfo_b_freq_hz > 0u) ? 50 : 0;
+    const int reserve = (cur_state.split && cur_state.vfo_b_freq_hz > 0u && !L->needle) ? 50 : 0;
     const char* vfo_lbl = (cur_state.split || cur_state.vfo_b_freq_hz > 0u)
                           ? (cur_state.active_vfo ? "B" : "A")
                           : (cur_state.active_vfo ? "VFO B" : "VFO A");
@@ -287,7 +322,7 @@ static void draw_vfo_header(void)
             snprintf(btag, sizeof btag, "%s %s", bname, BandPlan_ModeName(bm));
         }
         /* keep room for the VFO-B frequency in split mode: then only the band name */
-        if (cur_state.split || x + Widget_PillWidth(btag, &Gfx_Font10) > x_max) {
+        if ((cur_state.split && !L->needle) || x + Widget_PillWidth(btag, &Gfx_Font10) > x_max) {
             snprintf(btag, sizeof btag, "%s", bname);
         }
     } else {
@@ -300,7 +335,9 @@ static void draw_vfo_header(void)
     if (cur_state.split)        { x = hdr_pill(x, "SPL", WPILL_WARN, MAINSCR_HDR_SPLIT, reserve); }
     if (cur_state.mem_label[0]) { x = hdr_pill(x, cur_state.mem_label, WPILL_WARN, MAINSCR_HDR_MEM, reserve); }
 
-    if (cur_state.vfo_b_freq_hz > 0u) {
+    if (L->needle) {
+        draw_vfo_b();
+    } else if (cur_state.vfo_b_freq_hz > 0u) {
         uint32_t bf = cur_state.vfo_b_freq_hz;
         char bstr[20];
         snprintf(bstr, sizeof bstr, "%lu.%03lu.%01lu",
@@ -360,7 +397,7 @@ static void draw_step_underline(const char* big, int big_x, const char* small, i
         ux = small_x + Gfx_TextWidth(pre, &Gfx_Font16);
         uw = Gfx_TextWidth(one, &Gfx_Font16);
     }
-    if (ux >= 0 && uw > 0 && ux + uw <= X_METER) {
+    if (ux >= 0 && uw > 0 && ux + uw <= R_VFO) {
         Gfx_Fill(ux, Y_VFO + 20 + Gfx_FontVfo32.height, uw, 2, col);   /* y = 76..77, below the glyph field */
     }
 }
@@ -382,7 +419,7 @@ static void draw_vfo_freq(bool force_clear)
 
     int big_w = Gfx_TextWidth(big, &Gfx_FontVfo32);
     if (force_clear || big_w != drawn_vfo_big_w) {
-        Gfx_Fill(0, Y_VFO + 18, X_METER, H_VFO - 18, t->bg);
+        Gfx_Fill(L->needle ? X_VFO - 2 : 0, Y_VFO + 18, R_VFO - (L->needle ? X_VFO - 2 : 0), H_VFO - 18, t->bg);
         drawn_vfo_big_w = big_w;
     }
 
@@ -401,12 +438,12 @@ static void draw_vfo_freq(bool force_clear)
         }
     }
 #endif
-    Gfx_TextFixedField(4, Y_VFO + 20, big_w, big, &Gfx_FontVfo32, fcol, t->bg, GFX_ALIGN_LEFT);
+    Gfx_TextFixedField(X_VFO, Y_VFO + 20, big_w, big, &Gfx_FontVfo32, fcol, t->bg, GFX_ALIGN_LEFT);
 
-    int sub_x = 4 + big_w + 2;
+    int sub_x = X_VFO + big_w + 2;
     step_lbl_x = sub_x;
     int sub_y = (Y_VFO + 20) + Gfx_FontVfo32.baseline - Gfx_Font16.baseline;
-    int sub_w = X_METER - 4 - sub_x;
+    int sub_w = R_VFO - 4 - sub_x;
     if (sub_w > 0) {
         Gfx_TextFixedField(sub_x, sub_y, sub_w, small, &Gfx_Font16, t->text_dim, t->bg, GFX_ALIGN_LEFT);
     }
@@ -416,12 +453,12 @@ static void draw_vfo_freq(bool force_clear)
         size_t n = strlen(big);
         memcpy(pre, big, n - 1);
         pre[n - 1] = '\0';
-        freq_split_x = 4 + Gfx_TextWidth(pre, &Gfx_FontVfo32);
+        freq_split_x = X_VFO + Gfx_TextWidth(pre, &Gfx_FontVfo32);
     }
 
     /* tuning step: underline under the edited digit + compact step label and DYN tag */
     if (cur_state.tuning_step_hz) {
-        draw_step_underline(big, 4, small, sub_x, cur_state.tuning_step_hz,
+        draw_step_underline(big, X_VFO, small, sub_x, cur_state.tuning_step_hz,
                             cur_state.step_temp ? t->warn : t->accent);
         if (sub_w >= 20) {
             char sl[10];
@@ -438,8 +475,98 @@ static void draw_vfo_freq(bool force_clear)
     }
 }
 
+/* ---- needle panel: a round meter. The needle only crosses an empty part of the face, so it is moved by drawing
+ * again the few points of each row it leaves and takes: no copy of the picture, and it does not blink. ---- */
+#define ND_X   2
+#define ND_Y   37
+#define ND_W   134
+#define ND_H   80
+#define ND_CX  (ND_X + ND_W / 2)
+#define ND_CY  147                 /* below the box */
+#define ND_R   88                  /* the scale */
+#define ND_Y0  62                  /* rows of the needle */
+#define ND_Y1  98
+#define ND_RAD(v) (((float)(v) - 50.0f) * 0.0143f)      /* 0..100 -> +-41 degrees */
+
+static int needle_x(int v, int y)  /* centre of the needle in that row, or -1 */
+{
+    const float a = ND_RAD(v);
+    if (v < 0 || (float)(ND_CY - y) > (float)(ND_R - 5) * cosf(a)) { return -1; }
+    return ND_CX + (int)floorf((float)(ND_CY - y) * tanf(a) + 0.5f);
+}
+
+static void needle_move(int v)
+{
+    const GfxTheme* t = Gfx_Theme();
+    if (v == needle_val) { return; }
+    for (int y = ND_Y0; y <= ND_Y1; y++) {
+        uint16_t px[ND_W];
+        const int a = needle_x(needle_val, y), b = needle_x(v, y);
+        if (a == b) { continue; }
+        int x0 = (a < 0 ? b : b < 0 ? a : a < b ? a : b) - 1, x1 = (a > b ? a : b) + 1;
+        if (x0 < ND_X + 1)         { x0 = ND_X + 1; }
+        if (x1 > ND_X + ND_W - 2)  { x1 = ND_X + ND_W - 2; }
+        for (int x = x0; x <= x1; x++) { px[x - x0] = b >= 0 && x >= b - 1 && x <= b + 1 ? (x == b ? t->alert : Gfx_Blend16(t->alert, t->panel, 8)) : t->panel; }
+        Gfx_Blit(x0, y, x1 - x0 + 1, 1, px);
+    }
+    needle_val = v;
+}
+
+static void needle_face(void)
+{
+    static const WScaleMark s_marks[] = { { 5, "1" }, { 16, "3" }, { 27, "5" }, { 38, "7" }, { 50, "9" }, { 70, "+20" }, { 90, "+40" } };
+    static const WScaleMark p_marks[] = { { 0, "" }, { 25, "25" }, { 50, "50%" }, { 75, "75" }, { 100, "" } };
+    const GfxTheme* t = Gfx_Theme();
+    const bool tx = cur_state.tx_active;
+    const WScaleMark* m = tx ? p_marks : s_marks;
+    const int nm = tx ? 5 : 7, red = tx ? (cur_state.meter_mode == MAINSCR_METER_PO_SWR ? 101 : 75) : 50;
+    Gfx_RRectAA(ND_X, ND_Y, ND_W, ND_H, 6, t->panel, t->bg);
+    for (int v = 0; v <= 100; v++) {                        /* the arc */
+        const float a = ND_RAD(v);
+        Gfx_Fill(ND_CX + (int)floorf((float)ND_R * sinf(a) + 0.5f), ND_CY - (int)floorf((float)ND_R * cosf(a) + 0.5f), 2, 2, v > red ? t->alert : t->text);
+    }
+    for (int i = 0; i < nm; i++) {
+        const float a = ND_RAD(m[i].pos), sa = sinf(a), ca = cosf(a);
+        const uint16_t c = m[i].pos > red ? t->alert : t->text;
+        for (int r = ND_R; r < ND_R + 5; r++) { Gfx_Fill(ND_CX + (int)floorf((float)r * sa + 0.5f), ND_CY - (int)floorf((float)r * ca + 0.5f), 1, 1, c); }
+        Gfx_Text(ND_CX + (int)((float)(ND_R + 12) * sa), ND_CY - (int)((float)(ND_R + 12) * ca) - Gfx_Font10.height / 2, m[i].label, &Gfx_Font10, c, t->panel, GFX_ALIGN_CENTER);
+    }
+    needle_val = -1;
+}
+
+static void draw_needle_meter(bool full_reset)
+{
+    const GfxTheme* t = Gfx_Theme();
+    char a[16];
+    if (BandSel_IsOpen()) { return; }
+    if (full_reset) { needle_face(); }
+    if (!cur_state.tx_active) {
+        needle_move(cur_state.s_val > 100u ? 100 : cur_state.s_val);
+        if (full_reset || strcmp(cur_state.s_text, drawn_state.s_text) != 0) {
+            Gfx_TextFixedField(ND_X + 8, ND_Y1 + 3, 64, cur_state.s_text, &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
+        }
+        if (full_reset || strcmp(cur_state.temp_str, drawn_state.temp_str) != 0 || cur_state.tcxo_on != drawn_state.tcxo_on) {
+            Gfx_TextFixedField(ND_X + 76, ND_Y1 + 4, ND_W - 84, cur_state.temp_str, &Gfx_Font10, cur_state.tcxo_on ? t->ok : t->warn, t->panel, GFX_ALIGN_RIGHT);
+        }
+        return;
+    }
+    const uint32_t max_mw = cur_state.po_max_mw ? cur_state.po_max_mw : 10000u, mw = cur_state.po_mw;
+    const int v = cur_state.meter_mode == MAINSCR_METER_AUDIO ? (int)cur_state.audio_pct
+                : cur_state.meter_mode == MAINSCR_METER_ALC ? (int)cur_state.alc_pct : (int)((mw * 100u + max_mw / 2u) / max_mw);
+    needle_move(v > 100 ? 100 : v);
+    if (cur_state.meter_mode == MAINSCR_METER_AUDIO)    { snprintf(a, sizeof a, "AUD %d%%", v); }
+    else if (cur_state.meter_mode == MAINSCR_METER_ALC) { snprintf(a, sizeof a, "ALC %d%%", v); }
+    else { snprintf(a, sizeof a, "Po %u.%uW", (unsigned)(mw / 1000u), (unsigned)(mw % 1000u / 100u)); }
+    Gfx_TextFixedField(ND_X + 6, ND_Y1 + 4, 58, a, &Gfx_Font10, t->text, t->panel, GFX_ALIGN_LEFT);
+    const uint16_t s = cur_state.swr_x100;
+    if (s < 100u) { snprintf(a, sizeof a, "ROE --"); }
+    else          { snprintf(a, sizeof a, "ROE %u.%u", (unsigned)(s / 100u), (unsigned)(s % 100u / 10u)); }
+    Gfx_TextFixedField(ND_X + 66, ND_Y1 + 4, ND_W - 72, a, &Gfx_Font10, s < 100u ? t->text_dim : s >= 250u ? t->alert : s >= 200u ? t->warn : t->ok, t->panel, GFX_ALIGN_RIGHT);
+}
+
 static void draw_meter(bool full_reset)
 {
+    if (L->needle) { draw_needle_meter(full_reset); return; }
     const GfxTheme* t = Gfx_Theme();
     if (full_reset) {
         Gfx_Fill(X_METER, Y_VFO, GFX_SCR_W - X_METER, H_VFO, t->bg);
@@ -569,6 +696,69 @@ static const char* s_ovl_banner;
 #define OVL_BAN_W   248
 #define OVL_BAN_H   22
 
+static uint16_t waterfall_shift(uint16_t src_row, int* shift);
+
+/* ---- relief panel: the lines of the waterfall as a landscape, the newest one in front. Seen from the front, the line
+ * that shows at a height is the nearest one that reaches it, and going up a column that line only gets farther: so the
+ * rows are made one by one from the bottom, with one number per column and no copy of the picture. ---- */
+#define RL_N     44                /* lines shown */
+#define RL_DEPTH 50                /* rows between the first and the last */
+typedef struct {
+    const uint8_t* src[RL_N];
+    int16_t  shift[RL_N];
+    uint16_t line_c[64], fill_c[64];
+    uint8_t  k[W_SPEC], top[W_SPEC];   /* per column: the line that shows now and its height */
+    int      n, h, amp;                /* lines, rows and height of the strongest signal */
+    uint16_t ww;
+} Relief;
+
+static int relief_top(const Relief* r, int c, int k)
+{
+    const int cc = W_SPEC / 2 + (c - W_SPEC / 2) * (256 + k * 2) / 256;     /* the farther, the narrower */
+    if (cc < 0 || cc >= W_SPEC) { return 0; }
+    const int bi = crop_index(cc, r->ww) + r->shift[k];
+    const int v = (bi >= 0 && bi < (int)r->ww) ? (r->src[k][bi] > 63u ? 63 : r->src[k][bi]) : 0;
+    return 1 + k * RL_DEPTH / RL_N + v * r->amp / 63;
+}
+
+static void relief_start(Relief* r, int h)
+{
+    const GfxTheme* t = Gfx_Theme();
+    const int th = Gfx_GetTheme();
+    r->h = h;
+    r->amp = h - RL_DEPTH - 4;
+    r->ww = cur_state.wfall_w ? cur_state.wfall_w : W_SPEC;
+    r->n = !cur_state.waterfall_ring ? 0 : cur_state.wfall_rows < RL_N ? cur_state.wfall_rows : RL_N;
+    for (int k = 0; k < r->n; k++) {
+        int sh = 0;
+        const uint16_t row = (uint16_t)((cur_state.wfall_head + cur_state.wfall_rows - (uint16_t)k) % cur_state.wfall_rows);
+        const uint16_t stride = waterfall_shift(row, &sh);
+        r->src[k] = cur_state.waterfall_ring + (uint32_t)row * stride;
+        r->shift[k] = (int16_t)(sh < -2000 ? -2000 : sh > 2000 ? 2000 : sh);
+    }
+    for (int i = 0; i < 64; i++) {
+        const uint16_t c = waterfall_color((uint8_t)(i < 14 ? 14 : i), th);
+        r->line_c[i] = Gfx_Blend16(t->text, c, 4);
+        r->fill_c[i] = Gfx_Blend16(c, t->bg, 9);
+    }
+    for (int c = 0; c < W_SPEC; c++) { r->k[c] = 0u; r->top[c] = (uint8_t)(r->n ? relief_top(r, c, 0) : 0); }
+}
+
+static void relief_row(Relief* r, int up, uint16_t* px)                  /* up: rows from the bottom */
+{
+    const GfxTheme* t = Gfx_Theme();
+    for (int c = 0; c < W_SPEC; c++) {
+        while (r->k[c] < r->n && r->top[c] < up) {
+            r->k[c]++;
+            if (r->k[c] < r->n) { r->top[c] = (uint8_t)relief_top(r, c, r->k[c]); }
+        }
+        if (r->k[c] >= r->n) { px[c] = t->bg; continue; }
+        int lv = (up - r->k[c] * RL_DEPTH / RL_N) * 63 / r->amp;
+        lv = lv < 0 ? 0 : lv > 63 ? 63 : lv;
+        px[c] = up == r->top[c] ? r->line_c[lv] : r->fill_c[lv];
+    }
+}
+
 static void draw_spectrum(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -621,7 +811,7 @@ static void draw_spectrum(void)
     const int lbl_c0 = OVL_LBL_X - X_SPEC, lbl_c1 = lbl_c0 + OVL_LBL_W;
     const int lbl_r0 = 1, lbl_r1 = 2 + Gfx_Font10.height;
     const int ban_c0 = OVL_BAN_X - X_SPEC, ban_c1 = ban_c0 + OVL_BAN_W;
-    const int ban_r0 = 16, ban_r1 = 16 + OVL_BAN_H;
+    const int ban_r0 = L->relief ? 16 : (H_SPEC - OVL_BAN_H) / 2 - 1, ban_r1 = ban_r0 + OVL_BAN_H;
 
     /* FENIX: while tuning, move the last trace by the tuning change until the next FFT frame */
     int trace_shift = 0;
@@ -633,7 +823,10 @@ static void draw_spectrum(void)
 
     /* by rows: 56 LCD windows a frame, not 316 */
     uint8_t top[W_SPEC];
-    for (int col = 0; col < W_SPEC; col++) {
+    Relief rel;
+    const int rows = L->relief && cur_state.decoder_active ? H_SPEC - H_STRIP : H_SPEC;
+    if (L->relief) { relief_start(&rel, rows); }
+    for (int col = 0; col < W_SPEC && !L->relief; col++) {
         int sig_h = 0;
         if (cur_state.spectrum_bins) {
             int bi = crop_index(col, slen) + trace_shift;
@@ -643,10 +836,20 @@ static void draw_spectrum(void)
         }
         top[col] = (uint8_t)((H_SPEC - 1) - sig_h);
     }
-    for (int row = 0; row < H_SPEC; row++) {
+    for (int i = 0; i < rows; i++) {
         uint16_t rbuf[W_SPEC];
-        const bool hgrid = (row == 14 || row == 28 || row == 42);
-        for (int col = 0; col < W_SPEC; col++) {
+        const int row = L->relief ? rows - 1 - i : i;
+        const bool hgrid = (row > 0 && row % (H_SPEC / 4) == 0 && row < H_SPEC - 4);
+        if (L->relief) {
+            relief_row(&rel, i, rbuf);
+            const bool front = i < 6;                       /* the marks: over the front edge and on the sky */
+            for (int m = 0; m < 4; m++) {
+                const int c = m == 0 ? pb_lo : m == 1 ? pb_hi : m == 2 ? tx_col : rx_col;
+                if (c < 0 || c >= W_SPEC || !(front || rel.k[c] >= rel.n)) { continue; }
+                if (m >= 2 || (row & 1) == 0) { rbuf[c] = m == 3 ? t->warn : m == 2 ? t->tx : pb_edge; }
+            }
+        }
+        for (int col = 0; col < W_SPEC && !L->relief; col++) {
             const int  top_row = top[col];
             const bool in_pb = (pb_lo >= 0 && col >= pb_lo && col <= pb_hi);
             const uint16_t fill_c = in_pb ? fill_pb : fill_norm;
@@ -688,15 +891,15 @@ static void draw_spectrum(void)
 
     /* label: drawn only when its text changes (or after a full repaint) */
     if (!s_ovl_valid || strcmp(sbuf, s_ovl_label) != 0) {
-        Gfx_Fill(OVL_LBL_X, Y_SPEC + lbl_r0, OVL_LBL_W, lbl_r1 - lbl_r0, t->panel_alt);
-        Gfx_Text(X_SPEC + 4, Y_SPEC + 2, sbuf, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+        const uint16_t lbg = L->relief ? t->bg : t->panel_alt;
+        Gfx_Fill(OVL_LBL_X, Y_SPEC + lbl_r0, OVL_LBL_W, lbl_r1 - lbl_r0, lbg);
+        Gfx_Text(X_SPEC + 4, Y_SPEC + 2, sbuf, &Gfx_Font10, t->text_dim, lbg, GFX_ALIGN_LEFT);
         snprintf(s_ovl_label, sizeof s_ovl_label, "%s", sbuf);
     }
     /* Out-of-band / beacon / guard TX warning banner: drawn only when it appears or changes */
     if (banner && (!s_ovl_valid || banner != s_ovl_banner)) {
         const int bx = OVL_BAN_X, by = Y_SPEC + ban_r0, bw = OVL_BAN_W, bh = OVL_BAN_H;
-        Gfx_Fill(bx, by, bw, bh, t->panel_alt);
-        Gfx_RRectAA(bx, by, bw, bh, 4, t->alert, t->panel_alt);
+        Gfx_RRectAA(bx, by, bw, bh, 4, t->alert, L->relief ? t->bg : t->panel_alt);
         Gfx_Text(bx + bw / 2, by + (bh - Gfx_Font12.height) / 2, banner,
                  &Gfx_Font12, t->pill_text, t->alert, GFX_ALIGN_CENTER);
     }
@@ -781,13 +984,28 @@ static void draw_decoder_strip(void)
     const char* txt = cur_state.decoder_text;
     while (*txt && Gfx_TextWidth(txt, &Gfx_Font10) > W_SPEC - 8) { txt++; }   /* show the newest characters */
     snprintf(buf, sizeof buf, " %s", txt);
-    Gfx_Fill(X_SPEC, Y_WFALL + H_WFALL - H_STRIP, W_SPEC, 1, t->panel);
-    Gfx_TextFixedField(X_SPEC, Y_WFALL + H_WFALL - H_STRIP + 1, W_SPEC, buf, &Gfx_Font10,
+    Gfx_Fill(X_SPEC, Y_STRIP, W_SPEC, 1, t->panel);
+    Gfx_TextFixedField(X_SPEC, Y_STRIP + 1, W_SPEC, buf, &Gfx_Font10,
                        t->warn, t->bg, GFX_ALIGN_LEFT);
+}
+
+/* FENIX: shift old rows by the tuning change since they were taken, so signals stay on their frequency while the VFO
+ * moves (as on modern SDRs). Returns the bytes from a row to the next. */
+static uint16_t waterfall_shift(uint16_t src_row, int* shift)
+{
+    const uint32_t rc = cur_state.wfall_row_center_hz ? cur_state.wfall_row_center_hz[src_row] : 0u;
+    *shift = 0;
+    if (rc != 0u && cur_state.spec_data_center_hz != 0u && cur_state.spec_data_hzpp > 0.0f) {
+        const float d = ((float)(int32_t)(cur_state.spec_data_center_hz - rc)) / cur_state.spec_data_hzpp;
+        *shift = (int)(d >= 0.0f ? d + 0.5f : d - 0.5f);
+    }
+    const uint16_t ww = cur_state.wfall_w ? cur_state.wfall_w : W_SPEC;
+    return cur_state.wfall_stride ? cur_state.wfall_stride : ww;
 }
 
 static void draw_waterfall(void)
 {
+    if (L->relief) { return; }                              /* draw_spectrum shows both */
     const GfxTheme* t = Gfx_Theme();
     int theme_id = Gfx_GetTheme();
 
@@ -822,14 +1040,8 @@ static void draw_waterfall(void)
                     row_buf[c] = waterfall_color(src[c], theme_id);
                 }
             } else {
-                /* FENIX: shift old rows by the tuning change since they were taken, so signals stay
-                 * on their frequency while the VFO moves (as on modern SDRs) */
-                int shift = 0;
-                const uint32_t rc = cur_state.wfall_row_center_hz ? cur_state.wfall_row_center_hz[src_row] : 0u;
-                if (rc != 0u && cur_state.spec_data_center_hz != 0u && cur_state.spec_data_hzpp > 0.0f) {
-                    float d = ((float)(int32_t)(cur_state.spec_data_center_hz - rc)) / cur_state.spec_data_hzpp;
-                    shift = (int)(d >= 0.0f ? d + 0.5f : d - 0.5f);
-                }
+                int shift;
+                (void)waterfall_shift(src_row, &shift);
                 for (int c = 0; c < W_SPEC; c++) {
                     int bi = crop_index(c, ww) + shift;
                     row_buf[c] = (bi >= 0 && bi < (int)ww) ? waterfall_color(src[bi], theme_id) : t->panel_alt;
@@ -1025,9 +1237,11 @@ static void main_update(void)
         (effective_center_freq(&cur_state) != effective_center_freq(&drawn_state)) ||
         (effective_span_hz(&cur_state) != effective_span_hz(&drawn_state)) ||
         (cur_state.freq_hz != drawn_state.freq_hz);
+    const bool wf_changed = cur_state.waterfall_seq != drawn_state.waterfall_seq || cur_state.waterfall_ring != drawn_state.waterfall_ring ||
+        cur_state.wfall_head != drawn_state.wfall_head || cur_state.spec_data_center_hz != drawn_state.spec_data_center_hz;
     bool spec_changed = bp_changed ||
-        (cur_state.spectrum_seq != drawn_state.spectrum_seq) ||
-        (cur_state.spectrum_bins != drawn_state.spectrum_bins) ||
+        (L->relief ? wf_changed || cur_state.decoder_active != drawn_state.decoder_active
+                   : cur_state.spectrum_seq != drawn_state.spectrum_seq || cur_state.spectrum_bins != drawn_state.spectrum_bins) ||
         (cur_state.rx_filter_lo_hz != drawn_state.rx_filter_lo_hz) ||
         (cur_state.rx_filter_hi_hz != drawn_state.rx_filter_hi_hz) ||
         (cur_state.split != drawn_state.split) ||
@@ -1045,13 +1259,9 @@ static void main_update(void)
 
         /* Waterfall + decoder strip */
         bool dec_changed = (cur_state.decoder_active != drawn_state.decoder_active);
-        if (dec_changed ||
-            cur_state.waterfall_seq != drawn_state.waterfall_seq ||
-            cur_state.waterfall_ring != drawn_state.waterfall_ring ||
-            cur_state.wfall_head != drawn_state.wfall_head ||
+        if (dec_changed || (wf_changed && !L->relief) ||
             cur_state.rx_filter_lo_hz != drawn_state.rx_filter_lo_hz ||   /* its edges go down the waterfall */
-            cur_state.rx_filter_hi_hz != drawn_state.rx_filter_hi_hz ||
-            cur_state.spec_data_center_hz != drawn_state.spec_data_center_hz) {
+            cur_state.rx_filter_hi_hz != drawn_state.rx_filter_hi_hz) {
             draw_waterfall();
             /* the strip rows are not touched by the waterfall rows: repaint it only when needed */
             if (dec_changed || !cur_state.waterfall_ring || cur_state.wfall_rows == 0u) {
@@ -1168,8 +1378,12 @@ static bool main_on_touch(int x, int y, bool hold)
     }
 
     /* Zone 2: VFO header / frequency digits / meter (y = 18..77) */
+    if (L->needle && y >= Y_VFO + 18 && y < Y_SPEC_TOP && x >= X_VFO - 4 && y >= VB_Y - 2) {      /* the other VFO */
+        if (callbacks.on_vfo_touch) { callbacks.on_vfo_touch(hold); }
+        return true;
+    }
     if (y < Y_SPEC_TOP) {
-        if (x >= X_METER) {
+        if (L->needle ? (x < X_VFO - 4 && y >= Y_VFO + 18) : x >= X_METER) {
             if (callbacks.on_meter_touch) { callbacks.on_meter_touch(hold); }
         } else if (y < Y_VFO + 18) {
             /* header row: each label does its own thing (CB band: region selector), the rest is VFO A/B */
@@ -1201,7 +1415,7 @@ static bool main_on_touch(int x, int y, bool hold)
     }
 
     /* Zone 3: Spectrum / BandPlan / Waterfall (y = 78..199) */
-    if (cur_state.decoder_active && y >= Y_WFALL + H_WFALL - H_STRIP && y < Y_ENC) {
+    if (cur_state.decoder_active && y >= Y_STRIP && y < Y_STRIP + H_STRIP) {
         if (callbacks.on_decoder_touch) { callbacks.on_decoder_touch(hold); }
         return true;
     }
@@ -1320,6 +1534,15 @@ void MainScreen_SetCallbacks(const MainScreenCallbacks* cb)
         memset(&callbacks, 0, sizeof callbacks);
     }
 }
+
+void MainScreen_SetPanel(uint8_t panel)
+{
+    const Layout* n = &k_lay[panel < MAINSCR_PANEL_COUNT ? panel : 0u];
+    Osd_SetY(n->y_spec);
+    if (n != L) { L = n; dirty_all = true; }
+}
+
+const char* MainScreen_PanelName(uint8_t panel) { return k_lay[panel < MAINSCR_PANEL_COUNT ? panel : 0u].name; }
 
 void MainScreen_Invalidate(void)
 {

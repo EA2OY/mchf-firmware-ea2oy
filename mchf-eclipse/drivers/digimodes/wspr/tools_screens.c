@@ -783,6 +783,19 @@ static bool swr_on_touch(int x, int y, bool hold)
         swr_handle_softkey(sk);
         return true;
     }
+    const bool busy = swr_st.mode == TOOLS_SWR_SWEEPING || swr_st.mode == TOOLS_SWR_T1_TUNING;
+    if (y < SWR_HDR_H) {
+        if (x >= 230) { if (busy) { Tools_SwrStop(); return true; } return false; }                 /* the state: stop */
+        if (x < 90 || busy || !swr_cb.on_next_band) { return false; }
+        swr_cb.on_next_band();
+        return true;
+    }
+    if (y >= SWR_INFO_Y && y < SWR_INFO_Y + SWR_INFO_H && x < 158 && swr_st.min_swr_x100 >= 100u) {  /* MIN: there */
+        swr_st.cursor_idx = swr_st.min_idx;
+        swr_dirty_graph = swr_dirty_info = true;
+        return true;
+    }
+    if (y >= SWR_XAXIS_Y && y < SWR_STATUS_Y && !busy) { swr_handle_softkey(1); return true; }       /* the scale: SPAN */
     if (x >= SWR_GX && x < SWR_GX + SWR_GW && y >= SWR_GY && y < SWR_GY + SWR_GH) {
         if (swr_st.npoints >= 2u) {
             int idx = ((x - SWR_GX) * (int)(swr_st.npoints - 1u) + SWR_GW / 2) / (SWR_GW - 1);
@@ -1024,6 +1037,8 @@ const ToolsPropState* Tools_PropState(void)
     return &prop_st;
 }
 
+static int prop_pill_x;        /* left edge of the SALTO pill */
+
 static void prop_draw_header(void)
 {
     const GfxTheme* t = Gfx_Theme();
@@ -1031,9 +1046,10 @@ static void prop_draw_header(void)
     Gfx_Text(6, 2, "PROPAG. FT8", &Gfx_Font12, t->text, t->panel, GFX_ALIGN_LEFT);
 
     char cbuf[16];
-    snprintf(cbuf, sizeof cbuf, "SALTO %us", (unsigned)prop_st.countdown_sec);
+    snprintf(cbuf, sizeof cbuf, "SALTO %us", (unsigned)(prop_st.scanning ? prop_st.countdown_sec : prop_st.hop_sec));
     int cw = Widget_PillWidth(cbuf, &Gfx_Font10);
-    Widget_PillState(GFX_SCR_W - cw - 4, 2, 15, cbuf, &Gfx_Font10, WPILL_OFF, t->panel);
+    Widget_PillState(GFX_SCR_W - cw - 4, 2, 15, cbuf, &Gfx_Font10, WPILL_ON, t->panel);
+    prop_pill_x = GFX_SCR_W - cw - 6;
 
     const char* st_s = prop_st.scanning ? "ESCAN" : "PAUSA";
     uint8_t st_p     = prop_st.scanning ? WPILL_OK : WPILL_WARN;
@@ -1045,10 +1061,10 @@ static void prop_draw_table(void)
 {
     const GfxTheme* t = Gfx_Theme();
     Gfx_Fill(0, PROP_COL_Y, GFX_SCR_W, PROP_COL_H, t->panel_alt);
-    Gfx_Text(8,   PROP_COL_Y + 2, "BAND",     &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
-    Gfx_Text(56,  PROP_COL_Y + 2, "FT8 FREQ", &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
-    Gfx_Text(146, PROP_COL_Y + 2, "DEC",      &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
-    Gfx_Text(214, PROP_COL_Y + 2, "BEST SNR", &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
+    Gfx_Text(8,   PROP_COL_Y + 2, "BANDA",    &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+    Gfx_Text(56,  PROP_COL_Y + 2, "FREC. FT8", &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
+    Gfx_Text(146, PROP_COL_Y + 2, "OIDAS",    &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
+    Gfx_Text(214, PROP_COL_Y + 2, "MEJOR", &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
     Gfx_Text(278, PROP_COL_Y + 2, "UTC",      &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
 
     int best_band = -1;
@@ -1123,10 +1139,10 @@ static void prop_draw_table(void)
     char sum[48];
     if (best_band >= 0) {
         const ToolsPropBandRow* b = &prop_st.bands[best_band];
-        snprintf(sum, sizeof sum, "Best: %s (%+d dB, %u dec)  Hop: %us",
+        snprintf(sum, sizeof sum, "Mejor: %s (%+d dB, %u oidas)  Salto: %u s",
                  b->name, (int)b->best_snr, (unsigned)b->decode_count, (unsigned)prop_st.hop_sec);
     } else {
-        snprintf(sum, sizeof sum, "Listening: %s  Hop: %us",
+        snprintf(sum, sizeof sum, "Escuchando: %s  Salto: %u s",
                  prop_st.bands[prop_st.active_band].name, (unsigned)prop_st.hop_sec);
     }
     Gfx_TextFixedField(6, PROP_SUM_Y + 3, 308, sum, &Gfx_Font10, t->text_dim, t->panel_alt, GFX_ALIGN_LEFT);
@@ -1188,9 +1204,15 @@ static bool prop_on_touch(int x, int y, bool hold)
         prop_handle_softkey(sk);
         return true;
     }
+    if (y < PROP_HDR_H) {
+        if (x >= prop_pill_x)           { prop_handle_softkey(1); return true; }
+        if (x >= prop_pill_x - 62)      { prop_handle_softkey(0); prop_dirty_hdr = true; return true; }
+        return false;
+    }
     if (y >= PROP_LIST_Y && y < PROP_LIST_Y + (int)TOOLS_PROP_BANDS * PROP_ROW_H) {
         int row = (y - PROP_LIST_Y) / PROP_ROW_H;
         if (row >= 0 && row < (int)TOOLS_PROP_BANDS) {
+            if (row == prop_st.selected_band) { prop_handle_softkey(2); }     /* second touch: tune it */
             prop_st.selected_band = (uint8_t)row;
             prop_dirty_table = true;
             return true;
@@ -1493,7 +1515,9 @@ void Tools_SetLocator(const char* grid)
 void Tools_SetUtcMs(uint64_t utc_ms)
 {
     sb_ensure_init();
+    const bool same = sb_st.utc_ms / 60000u == utc_ms / 60000u;        /* the screen shows minutes: no flicker every second */
     sb_st.utc_ms = utc_ms;
+    if (same) { return; }
     Tools_CalcSolar(sb_st.locator, sb_st.utc_ms, &sb_st.solar);
     sb_dirty_sun = true;
 }
@@ -1501,12 +1525,14 @@ void Tools_SetUtcMs(uint64_t utc_ms)
 void Tools_BatteryUpdate(uint16_t vbat_mv)
 {
     sb_ensure_init();
+    const uint16_t was_mv = sb_st.vbat_mv, was_min = sb_st.vbat_min_mv;
+    const bool was_alarm = sb_st.alarm_active;
     sb_st.vbat_mv = vbat_mv;
     if (vbat_mv > 0u && (sb_st.vbat_min_mv == 0u || vbat_mv < sb_st.vbat_min_mv)) {
         sb_st.vbat_min_mv = vbat_mv;
     }
     sb_recalc_alarm();
-    sb_dirty_bat = true;
+    if (vbat_mv / 10u != was_mv / 10u || sb_st.vbat_min_mv != was_min || sb_st.alarm_active != was_alarm) { sb_dirty_bat = true; }
 }
 
 void Tools_BatteryResetMin(void)
@@ -1568,7 +1594,7 @@ static void sb_draw_solar(void)
 
     if (sb_st.locator[0] == '\0') {
         Gfx_Text(GFX_SCR_W / 2, SB_SUN_Y + 34, "SIN LOCATOR", &Gfx_Font16, t->warn, t->panel_alt, GFX_ALIGN_CENTER);
-        Gfx_Text(GFX_SCR_W / 2, SB_SUN_Y + 60, "Pulsa GRID (F1) para poner el tuyo", &Gfx_Font12,
+        Gfx_Text(GFX_SCR_W / 2, SB_SUN_Y + 60, "Pulsa LOCATOR (F1) para poner el tuyo", &Gfx_Font12,
                  t->text_dim, t->panel_alt, GFX_ALIGN_CENTER);
         return;
     }
@@ -1582,8 +1608,8 @@ static void sb_draw_solar(void)
              lon10 / 10u, lon10 % 10u, sb_st.solar.lon_deg >= 0.0f ? 'E' : 'W');
     Gfx_Text(12, SB_SUN_Y + 6, coord, &Gfx_Font12, t->text, t->panel_alt, GFX_ALIGN_LEFT);
 
-    const char* p_txt = sb_st.solar.grayline ? "GRAY-LINE"
-                      : (sb_st.solar.daylight ? "DAY" : "NIGHT");
+    const char* p_txt = sb_st.solar.grayline ? "CREPUSCULO"
+                      : (sb_st.solar.daylight ? "DIA" : "NOCHE");
     uint8_t p_st = sb_st.solar.grayline ? WPILL_WARN
                  : (sb_st.solar.daylight ? WPILL_OK : WPILL_OFF);
     int pw = Widget_PillWidth(p_txt, &Gfx_Font10);
@@ -1591,27 +1617,27 @@ static void sb_draw_solar(void)
 
     char sr_s[12], ss_s[12], line1[40], line2[40];
     if (sb_st.solar.polar_day) {
-        snprintf(sr_s, sizeof sr_s, "24h DAY");
+        snprintf(sr_s, sizeof sr_s, "24 h DIA");
         snprintf(ss_s, sizeof ss_s, "--:--");
     } else if (sb_st.solar.polar_night) {
         snprintf(sr_s, sizeof sr_s, "--:--");
-        snprintf(ss_s, sizeof ss_s, "24h NGT");
+        snprintf(ss_s, sizeof ss_s, "24 h NOCHE");
     } else {
         fmt_hhmm_min(sr_s, sizeof sr_s, sb_st.solar.sunrise_utc_min);
         fmt_hhmm_min(ss_s, sizeof ss_s, sb_st.solar.sunset_utc_min);
     }
 
-    snprintf(line1, sizeof line1, "SR %s", sr_s);
-    snprintf(line2, sizeof line2, "SS %s", ss_s);
+    snprintf(line1, sizeof line1, "Sale %s", sr_s);
+    snprintf(line2, sizeof line2, "Pone %s", ss_s);
     Gfx_Text(12,  SB_SUN_Y + 28, line1, &Gfx_Font16, t->warn,   t->panel_alt, GFX_ALIGN_LEFT);
     Gfx_Text(166, SB_SUN_Y + 28, line2, &Gfx_Font16, t->accent, t->panel_alt, GFX_ALIGN_LEFT);
 
     int el10 = (int)(fabsf(sb_st.solar.elevation_deg) * 10.0f + 0.5f);
     int dl_m = (int)(sb_st.solar.day_len_min + 0.5f);
-    snprintf(line1, sizeof line1, "Elev %c%d.%d deg   Az %d deg",
+    snprintf(line1, sizeof line1, "Altura %c%d.%d   Rumbo %d gr",
              sb_st.solar.elevation_deg >= 0.0f ? '+' : '-',
              el10 / 10, el10 % 10, (int)(sb_st.solar.azimuth_deg + 0.5f));
-    snprintf(line2, sizeof line2, "Day %dh %02dm", dl_m / 60, dl_m % 60);
+    snprintf(line2, sizeof line2, "Dia %d h %02d", dl_m / 60, dl_m % 60);
     Gfx_Text(12,  SB_SUN_Y + 52, line1, &Gfx_Font12, t->text,     t->panel_alt, GFX_ALIGN_LEFT);
     Gfx_Text(308, SB_SUN_Y + 52, line2, &Gfx_Font12, t->text_dim, t->panel_alt, GFX_ALIGN_RIGHT);
 
@@ -1663,8 +1689,8 @@ static void sb_draw_battery(void)
                   : ((sb_st.vbat_mv <= sb_st.alarm_mv + 500u) ? t->warn : t->ok);
     Gfx_Text(12, SB_BAT_Y + 7, vbuf, &Gfx_Font16, vcol, t->panel_alt, GFX_ALIGN_LEFT);
 
-    const char* b_txt = sb_st.alarm_active ? "LOW ALARM!"
-                      : ((sb_st.vbat_mv <= sb_st.alarm_mv + 500u) ? "LOW WARN" : "OK");
+    const char* b_txt = sb_st.alarm_active ? "BATERIA BAJA"
+                      : ((sb_st.vbat_mv <= sb_st.alarm_mv + 500u) ? "BAJA" : "OK");
     uint8_t b_st = sb_st.alarm_active ? WPILL_ALERT
                  : ((sb_st.vbat_mv <= sb_st.alarm_mv + 500u) ? WPILL_WARN : WPILL_OK);
     int pw = Widget_PillWidth(b_txt, &Gfx_Font10);
@@ -1710,7 +1736,7 @@ static void sb_draw_battery(void)
     }
 
     char abuf[48];
-    snprintf(abuf, sizeof abuf, "Alarm: %u.%01uV   Min: %u.%02uV",
+    snprintf(abuf, sizeof abuf, "Aviso: %u.%01u V   Minima: %u.%02u V",
              (unsigned)(sb_st.alarm_mv / 1000u), (unsigned)((sb_st.alarm_mv % 1000u) / 100u),
              (unsigned)(sb_st.vbat_min_mv / 1000u), (unsigned)((sb_st.vbat_min_mv % 1000u) / 10u));
     Gfx_TextFixedField(12, SB_BAT_Y + 65, 296, abuf, &Gfx_Font12,
@@ -1720,7 +1746,7 @@ static void sb_draw_battery(void)
 static void sb_draw_keys(void)
 {
     static const char* const labels[WIDGET_SOFTKEY_COUNT] = {
-        "GRID", "ALM -", "ALM +", "RST MIN", "SALIR"
+        "LOCATOR", "AVISO -", "AVISO +", "MIN = 0", "SALIR"
     };
     Widget_SoftKeys(labels, 0u, &Gfx_Font10);
 }
@@ -1766,6 +1792,14 @@ static bool sb_on_touch(int x, int y, bool hold)
         sb_handle_softkey(sk);
         return true;
     }
+    if (y >= SB_SUN_Y && y < SB_SUN_Y + (sb_st.locator[0] ? 26 : SB_SUN_H)) { sb_handle_softkey(0); return true; }    /* the locator */
+    if (y >= SB_BAT_Y + 28 && y < SB_BAT_Y + 62) {                /* the bar: the warning goes where touched */
+        int c = x - 12;
+        c = c < 0 ? 0 : c > 296 ? 296 : c;
+        Tools_BatterySetAlarmMv((uint16_t)((9500 + c * 5000 / 296 + 50) / 100 * 100));
+        return true;
+    }
+    if (y >= SB_BAT_Y + 62 && y < WIDGET_SOFTKEY_Y && x >= 130) { sb_handle_softkey(3); return true; }                /* the minimum */
     return false;
 }
 
@@ -1829,7 +1863,7 @@ static bool sb_on_key(uint8_t key, bool hold)
 
 static void sb_on_enc(uint8_t enc, int delta)
 {
-    if (enc == ENC3 && delta != 0) {
+    if (delta != 0) {
         int next = (int)sb_st.alarm_mv + delta * 100;
         if (next < 9500)  { next = 9500; }
         if (next > 13000) { next = 13000; }

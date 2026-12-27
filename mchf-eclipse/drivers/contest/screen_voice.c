@@ -79,13 +79,13 @@ static void vs_draw_body(void)
             else                     { snprintf(b, sizeof(b), "%d s", S.secs[i]); }
         } else if (i == ROW_PAUSE) {
             snprintf(a, sizeof(a), " Repetir: pausa");
-            snprintf(b, sizeof(b), "%u s", (unsigned)c->voice_pause_s);
+            snprintf(b, sizeof(b), "-  %u s  +", (unsigned)c->voice_pause_s);
         } else if (i == ROW_LEVEL) {
             snprintf(a, sizeof(a), " Nivel al transmitir");
-            snprintf(b, sizeof(b), "%u %%", (unsigned)c->voice_level);
+            snprintf(b, sizeof(b), "-  %u %%  +", (unsigned)c->voice_level);
         } else {
             snprintf(a, sizeof(a), " Ganancia de micro");
-            snprintf(b, sizeof(b), "%u", (unsigned)ts.tx_gain[TX_AUDIO_MIC]);
+            snprintf(b, sizeof(b), "-  %u  +", (unsigned)ts.tx_gain[TX_AUDIO_MIC]);
         }
         Gfx_Fill(10, y, 300, ROW_H - 2, bg);
         Gfx_TextFixedField(14, y + 2, 170, a, &Gfx_Font10, fg, bg, GFX_ALIGN_LEFT);
@@ -227,8 +227,9 @@ static bool vs_touch(int x, int y, bool hold)
     }
     const int r = (y - ROW_Y - 2) / ROW_H;
     if (y < ROW_Y + 2 || r >= ROW_COUNT) { return false; }
-    if (r == S.row && r >= VOICE_FILES) { vs_enc(UIV2_ENC3, x >= 160 ? 1 : -1); return true; }     /* right half +, left half - */
+    if (r == S.row && r < VOICE_FILES) { return vs_key(BUTTON_F2_PRESSED, false); }                 /* second touch: listen to it */
     S.row = r;
+    if (r >= VOICE_FILES) { vs_enc(UIV2_ENC3, x >= 160 ? 1 : -1); return true; }                    /* right half +, left half - */
     if (r < VOICE_FILES && !VoiceRec_Active() && !VoiceTx_Busy()) { S.sel = r; }
     S.dirty_body = true;
     return true;

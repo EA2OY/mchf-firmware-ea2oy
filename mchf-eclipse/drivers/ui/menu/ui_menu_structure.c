@@ -515,6 +515,7 @@ const MenuDescriptor ea2oyGroup[] =
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_GRID, NULL, "Locator", UiMenuDesc("Maidenhead grid locator used in FT8/WSPR/Sun (empty: no WSPR TX)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_KEY_JACK, NULL, "Modo Jack KEY", UiMenuDesc("Manipulador CW o acoplador Elecraft T1 (tambien en el menu Elecraft T1)") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_THEME, NULL, "Tema UI v2", UiMenuDesc("UI v2 color palette: Oscuro, Alto Contr., Noct. Rojo") },
+    { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_PANEL, NULL, "Panel principal", UiMenuDesc("Aspecto de la pantalla principal: clasico, medidor de aguja con los dos VFO, o espectro en relieve 3D") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CLEAN, NULL, "Pico central", UiMenuDesc("Espectro/cascada: Off, Auto (quita el pico del centro, fuga del oscilador local) o Calibrado (perfil medido sin antena). Solo afecta al dibujo, no al audio") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_SCOPE_CENTER, NULL, "Espectro centrado", UiMenuDesc("Si: la frecuencia sintonizada queda en el centro (en zoom x1 se ve menos ancho: total menos 2 veces la traslacion de FI). No: ancho completo, la marca queda desplazada") },
     { MENU_EA2OY, MENU_ITEM, MENU_EA2OY_IQ96, NULL, "Ancho espectro", UiMenuDesc("EXPERIMENTAL. 48 kHz (normal) o 96 kHz: el codec muestrea a 96 kHz y el espectro x1 muestra el doble de ancho. Se aplica al reiniciar (guardar config o apagar con POWER). Si el equipo no arranca bien a 96 kHz, al siguiente encendido vuelve solo a 48 kHz") },

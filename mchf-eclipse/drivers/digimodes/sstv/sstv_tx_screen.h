@@ -5,6 +5,7 @@
 #include "screen.h"
 
 extern const Screen SstvTx_Screen;
+bool SstvTx_DialTunes(void);      /* false in the list of files, where the dial moves the cursor, and on air */
 
 /* Register the touchscreen handler (called from UiV2_Init, like the other
  * v2 screens). */
