@@ -35,7 +35,8 @@ El historial completo de commits está en `PLAN_FIRMWARE_EA2OY.md` §10 y en `gi
 | Beta 2.7.12 | `08c83bff` | Compilada (indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza) |
 | Beta 2.8 | `bc7ecfa5` | Compilada (JTTY, concurso, CQ de voz grabado en la radio y con repetición, teclado USB y hub, 40 memorias con escaneo, informe de señal de FT8/FT4/FT2 calibrado, FT2 más sensible al desfase, estaciones ya trabajadas) |
 | Beta 2.9 | `3ec0dc0a` | Publicada el 2026-12-26 (mejoras traídas de LINCE 7300: lectura FT8 fina, países nuevos, vigilar, CQ dirigido, frecuencia libre, Hound; WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS, largo del hilo). MD5 `de46433114036edc0ddc9f17dc2f1e63` |
-| Beta 2.9.1 | `828669d1` | Compilada, **sin publicar** (FT8: F1 corto = menú rápido, F1 largo = CQ, PARAR inmediato). MD5 `2e177baf4f98243e1487c14ae9052337` |
+| Beta 2.9.1 | `828669d1` | No se publicó: va dentro de la 3.0 (FT8: F1 corto = menú rápido, F1 largo = CQ, PARAR inmediato) |
+| Beta 3.0 | `c6b94b60` | Compilada, **sin publicar** (ROE inventada corregida, tres paneles, entrenador de Morse, fax con emisoras y horarios, avisos NAVTEX, WSPR por banda, táctil de todas las pantallas). MD5 `7ad2320689f11962b8798f960824de9a` |
 
 De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), no en la radio.
 
@@ -74,6 +75,8 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | G3: snap-carrier accesible (F2 largo); corregido el marcador fantasma de coords legacy sobre el espectro v2 (regresión) | B2.7.8 | `ui_v2_radio.c`, `ui_spectrum.c` | Sin probar (solo revisado) |
 | G4: dígitos del VFO coloreados según el estado del LO (blanco/ámbar/naranja/rojo) | B2.7.8 | `ui_v2_radio.c`, `screen_main.c` | Sin probar (solo revisado) |
 | **Ciclo de bandas BAND±**: recorre las bandas reales del mcHF — HF 160-80-60-40-30-20-17-15-12 + CB — en orden de frecuencia, con lista fija (independiente de `band_enabled[]`; causa real del fallo en D37); corrige que la 2.7.9 ciclase 160-80-20-CB-10-430 | B2.7.10 | `ui_v2_app.c` (`UiV2_BandStep`), `ui_driver.c` (`UiDriver_InitBandSet`) | Verificado PC (desensamblado); radio pendiente |
+| **Tres paneles** para la pantalla principal: clásico, medidor de aguja con los dos VFO y espectro en relieve 3D. Menú «Panel principal» o app PANEL | B3.0 | `screen_main.c` (`k_lay`) | Probado PC (`tests/p16`) |
+| **Táctil revisado punto por punto**: cabeceras, filas, flechas y frecuencias de cada pantalla hacen algo. Textos en español | B3.0 | `ui/v2/`, `contest/`, `digimodes/` | Probado PC (`tests/p16`: mapa de toques y de teclas) |
 
 ### 1.2 Espectro y cascada
 | Función | Desde | Código | Comprobado |
@@ -108,6 +111,9 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | **DSC** marítimo (6 canales), con el texto de la llamada | B2.9 | `digimodes/dsc/`, `common/digitext_view.c` | Probado PC: 10 de 10 a −3 dB, 7 de 10 a −6 dB, 0 falsas en 200 s |
 | **SSTV**: PD50, PD160, PD180, PD240, PD290, Scottie DX y SC2-180 (RX y TX, además Martin, Scottie, PD90 y PD120), e **indicativo tras la imagen** (FSKID) en los dos sentidos | B2.9 | `sstv_modes.c`, `fskid.c` | Probado PC: FSKID 40 de 40 hasta −6 dB |
 | WEFAX: fase con pulso blanco; NAVTEX: vigila todas las fases de bit | B2.9 | `wefax.c`, `navtex/` | Probado PC |
+| **FAX**: 18 emisoras con frecuencias y horario (712 mapas), ayuda para sintonizar y paso automático al mapa siguiente | B3.0 | `ui/v2/fax_app.c`, `digimodes/wefax/fax_data.h` | Probado PC |
+| **NAVTEX por avisos**: un mensaje por fila, con su tipo; se eligen los tipos que se ven | B3.0 | `digimodes/navtex/`, `common/digitext_view.c` | Probado PC |
+| **WSPR RX, resumen por banda** (F3) | B3.0 | `listen_apps.c` | Probado PC (sin datos reales) |
 
 ### 1.4 Hora, log y herramientas
 | Función | Desde | Código | Comprobado |
@@ -121,6 +127,8 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | **40 memorias con nombre y escaneo** con umbral en dBm | B2.8 | `drivers/memories/` | Probado PC |
 | **TEXTOS**: 6 textos hechos y 3 propios (las macros del keyer) para CW, RTTY y PSK, con `@` `!` `&` `#` | B2.9 | `contest/msgs.c`, `screen_texts.c` | Probado PC |
 | **Largo del hilo** en el analizador: cuánto alargar o acortar para la frecuencia del cursor | B2.9 | `tools_screens.c` | Probado PC |
+| **Entrenador de Morse**: letras (Koch), grupos, palabras, indicativos y pile-up; suena por el altavoz y bloquea la emisión mientras está abierto | B3.0 | `ui/v2/morse_app.c` | Probado PC: el sonido se descifra y se contesta, 48 de 48 |
+| **Analizador y ROE sin valores inventados**: sin potencia medida o con todo reflejado ya no sale 1.0; vuelve a la frecuencia del operador; mediana de 3; ancho de banda con ROE < 2 | B3.0 | `tools_screens.c`, medida de ROE | Probado PC |
 | Analizador de ROE, escáner de propagación FT8, salida y puesta de sol, alarma de batería | B1 (P10) | `drivers/digimodes/wspr/tools_screens.c` | Probado PC |
 | **Elecraft T1** por el jack KEY (punta = DATA = PE1, anillo = TUNE = PE0) **con adaptador de MOSFET en TUNE** (`ADAPTADOR-T1.md`), limitación en lazo cerrado a 1 W (0,5–2 W); F4 = TUNE (portadora tras el pulso, hasta ROE estable 2 s o 10 s). Menú **Elecraft T1**: modo del jack, potencia, TUNE por transistor, seguir banda (No/Toque/Pulsado), enviar banda, bypass, respuestas, línea DATA/TUNE, último pulso, resistencias de DATA y TUNE. Comando debug `t1` | B1 (P10), B2.7.3 → B2.7.7 | `digimodes/wspr/elecraft_t1.c`, `ui_v2_radio.c`, `ui_menu*.c` | Conexión directa probada en radio: **el T1 se bloquea**. Adaptador sin probar |
 | Instrumentación en *System Info*: heap, pila máxima, margen heap/pila, carga de CPU, bucle principal | B1 (P11) | `drivers/instr/` | Probado radio |
@@ -183,12 +191,17 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 | D49 | El historial de SSTV (32 kB) va al bloque de 40 kB | Las líneas de hasta 1,05 s no caben con el resto en el overlay | Dejar fuera los modos largos |
 | D50 | Los textos propios son las tres macros del keyer, sin EEPROM nueva. Un texto con un dato que falta **no se envía** | No sale nada a medias al aire | Zona nueva en la EEPROM |
 | D51 | En FT8/FT4/FT2, F1 corto = menú rápido, F1 largo = CQ y, si hay algo en marcha, cualquier pulsación = PARAR y corta el mensaje en el aire. El menú se abre con «More Options» elegida | Igual que en la pantalla principal (D9): el toque por costumbre no transmite, y F1 dos veces solo pasa de página | F1 corto = CQ; un menú con la última opción elegida (podía ser «Answer CQs») |
+| D52 | La ROE que no se puede medir se enseña como «--», nunca como 1.0 | Hasta la 2.9 una antena suelta podía dar 1.0: peligroso para el PA | Dejar la última lectura |
+| D53 | Los tres paneles son una tabla de posiciones (`k_lay`) sobre el mismo código; solo cambian las posiciones verticales, y las zonas táctiles salen de la misma tabla | Un solo sitio que mantener y los mismos botones en todos | Una pantalla aparte por panel |
+| D54 | El relieve 3D se calcula fila a fila desde abajo con la memoria de la cascada, sin copia de la imagen; la aguja solo repinta los puntos que deja y ocupa | No hay RAM para un segundo búfer (D23) | Búfer de la zona |
+| D55 | El entrenador de Morse pone un bloqueo propio de emisión (`TX_DISABLE_APP`), aparte del que pone el usuario | En CW, tocar el manipulador practicando habría transmitido. Con el bloqueo, en CW se oye el tono propio pero no sale RF | Avisar solo en el manual |
 | D22 | Repositorio en GitHub (`EA2OY/mchf-firmware-ea2oy`, `origin`; `upstream` = df8oe/UHSDR). Los push y el flasheo los hace el usuario | Petición del usuario | — |
 
 ---
 
 ## 3. Limitaciones conocidas y pendientes
 
+- **Sin probar en la radio, 3.0:** toda. Lo primero: ROE con carga de 50 Ω y sin forzar nada; parpadeo y fluidez de los paneles de aguja y de relieve; táctil; nivel del sonido del Morse. Flash libre ≈ 190 kB.
 - **Sin probar en la radio, 2.9:** toda. Lo primero, en RX: FT8 fina con la banda llena, mirando el tiempo en el menú rápido («CORTA» = no le da tiempo). Montículo libre ≈ 8 kB.
 - **Límites de la 2.9:** el aviso de país nuevo depende del log de la radio. El largo del hilo es una aproximación para dipolo de media onda o vertical de cuarto de onda. Hound no sigue solo la frecuencia de la DXpedición: hay que poner su dial.
 - **Sin probar en la radio:** toda la 2.8 (en JTTY, mirar con el comando de debug `jtty` que `dropped` no crezca), la 2.7.12 (indicativo vacío y editor), toda la Beta 2.7.11 (`AUDIT-FENIX-2.7.11.md`) y todo desde la Beta 2 (geometría, tocar para sintonizar, banda del filtro, centrado, pico central, splash, 96 kHz; en la 2.7.8: SSTV TX, FT2, banda CB, G1–G4 y warn-only; en la 2.7.9/2.7.10: los 6 arreglos de la auditoría + el ciclo de bandas BAND± con lista fija). En 96 kHz hay que comprobar:
@@ -216,7 +229,7 @@ De la Beta 2 en adelante solo se ha comprobado en el PC (simulador y pruebas), n
 ## 4. Mapa de EEPROM propio (24LC1025)
 | Zona | Uso |
 |---|---|
-| Variables de configuración UHSDR (0–447) | Incluye las EA2OY 432–447: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor, distribución del teclado USB, lectura FT8, CQ dirigido, frecuencia libre, turno del CQ |
+| Variables de configuración UHSDR (0–457) | 448 panel, 449 tipos de NAVTEX ocultos, 450 emisora y frecuencia de fax, 451–457 Morse (letras y velocidad, tono y pausas, cinco récords); primera libre, 458. Las EA2OY 432–447: jack KEY, potencia T1, tema, alarma de batería, pico central, 96 kHz, espectro centrado, T1 seguir banda, resistencias DATA/TUNE del T1, TUNE por transistor, distribución del teclado USB, lectura FT8, CQ dirigido, frecuencia libre, turno del CQ |
 | 0x1000–0x1257 | Macros del keyer (UHSDR); también los textos 1 a 3 de TEXTOS |
 | 0x1280–0x177F | 40 memorias con nombre de 32 B (`M`, CRC) |
 | 0x1800–0x180F | Estimación de la hora (timesync) |

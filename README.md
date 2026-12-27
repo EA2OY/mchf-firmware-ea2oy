@@ -1,12 +1,12 @@
 <div align="center">
 
-<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9.1"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
+<a href="https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta3.0"><img src="docs/img/banner.gif" alt="FÉNIX: segunda vida para tu mcHF. Pantallas del firmware: principal, FT8, analizador de ROE, propagación y tema nocturno" width="100%"></a>
 
 # FÉNIX · firmware para la M0NKA mcHF
 
 **FT8, SSTV, WSPR y una pantalla estilo Icom en tu mcHF. Sin ordenador y sin cambiar una sola pieza.**
 
-[![Descargar la Beta 2.9.1](https://img.shields.io/badge/Beta%202.9.1-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9.1)
+[![Descargar la Beta 3.0](https://img.shields.io/badge/Beta%203.0-Descargar-ff5a14?style=for-the-badge&logo=github&logoColor=white)](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta3.0)
 [![Manual de usuario](https://img.shields.io/badge/Manual-PDF-12b8d0?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/MANUAL-USUARIO.pdf)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Invítame%20a%20un%20café-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/ea2oy)
 
@@ -21,7 +21,7 @@
 </div>
 
 > [!WARNING]
-> **Es una beta.** La 2.9.1 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
+> **Es una beta.** La 3.0 ha pasado las pruebas en PC, pero **aún no se ha probado en la radio**. Empieza en recepción y **no transmitas nunca sin antena o carga artificial**.
 > Si la pruebas, [cuéntame cómo te va](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose): es la mejor ayuda que puedes dar.
 
 La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y que muchos nos montamos en casa. **FÉNIX** le da una segunda vida: toma [UHSDR](https://github.com/df8oe/UHSDR), le pone una interfaz nueva y mete dentro los modos digitales que antes pedían un portátil al lado. Tu menú, tu configuración y tu calibración de UHSDR se conservan.
@@ -152,10 +152,28 @@ La **mcHF** de Chris M0NKA es una radio SDR de HF que funciona sin ordenador y q
 
 </details>
 
-## 🆕 Lo nuevo de la 2.9.1
+## 🆕 Lo nuevo de la 3.0
 
-- **F1 en FT8, FT4 y FT2, como en la pantalla principal:** toque corto, **menú rápido**; mantenida, **llama CQ (transmite)**. Mientras llamas, contestas o transmites pone **PARAR**, y un toque corta también el mensaje que está saliendo.
-- En la 2.9 y anteriores era al revés: **F1 corto llamaba CQ** y F1 larga abría la puesta en hora, que ahora está tocando el reloj.
+> [!CAUTION]
+> **Hasta la 2.9, la ROE podía salir 1.0 sin serlo**, por ejemplo con la antena suelta. Si usas una versión anterior, no te fíes de un 1.0. En la 3.0 sale «--» cuando no se puede medir.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/img/panel_aguja.png" alt="Panel de aguja con dos VFO" width="100%"><br><b>Aguja y dos VFO</b><br>Medidor redondo y el otro VFO siempre a la vista.</td>
+<td width="50%" valign="top"><img src="docs/img/panel_relieve.png" alt="Espectro en relieve 3D" width="100%"><br><b>Relieve 3D</b><br>Delante, lo de ahora; hacia el fondo, lo anterior.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/img/morse.png" alt="Entrenador de Morse" width="100%"><br><b>Entrenador de Morse</b><br>De la primera letra al pile-up. Suena por el altavoz y no transmite.</td>
+<td width="50%" valign="top"><img src="docs/img/fax.png" alt="Fax meteorológico" width="100%"><br><b>Mapas del tiempo</b><br>18 emisoras con sus frecuencias y horarios.</td>
+</tr>
+</table>
+
+- **Elige el aspecto de la pantalla principal:** clásico, aguja o relieve, en **EA2OY Settings → Panel principal** o en la app **PANEL**.
+- **NAVTEX por avisos:** uno por fila, y eliges qué tipos ver.
+- **Táctil repasado punto por punto:** lo que parece un botón hace algo, en todas las pantallas.
+- **F1 en FT8, FT4 y FT2, como en la pantalla principal:** toque corto, **menú rápido**; mantenida, **llama CQ (transmite)**. En la 2.9 era al revés: **F1 corto llamaba CQ**. En marcha pone **PARAR** y corta al momento.
+
+**Lo que más nos ayuda saber:** si los paneles nuevos parpadean, y qué ROE te da con una carga de 50 Ω. [Cuéntanoslo](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
 ### De la 2.9
 
@@ -228,7 +246,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 - **2.7.12**: indicativo y locator vacíos de fábrica; sin indicativo no se transmite en FT8/FT4/FT2, WSPR ni baliza.
 - **2.8**: CQ de voz grabado en la radio, teclado USB y hub, JTTY, concurso, 40 memorias con escaneo e informe de señal de FT8 corregido.
 - **2.9**: lectura fina y ayudas de FT8, WSPR RX, balizas NCDXF, DSC, 7 modos más de SSTV con indicativo, TEXTOS y largo del hilo en el analizador.
-- **2.9.1**: en FT8, F1 corto = menú rápido, F1 largo = CQ, y PARAR inmediato.
+- **3.0**: ROE corregida, tres paneles, entrenador de Morse, fax con emisoras, avisos NAVTEX, táctil repasado y F1 de FT8 (corto = menú, largo = CQ).
 
 </details>
 
@@ -236,7 +254,7 @@ Una revisión a fondo: se ha comparado cada función documentada con lo que hace
 
 Hecho para la **mcHF v0.6** (STM32F407). En otras versiones de la radio no está probado.
 
-1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.9.1/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
+1. Descarga **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta3.0/fw-mchf.bin)** y cópialo en la raíz de un pendrive FAT32.
 2. Con la radio **apagada**, pon el pendrive en el USB Host.
 3. Mantén **BAND−** y pulsa **POWER**. El bootloader graba el firmware.
 4. El primer arranque se queda 10 segundos en «Firmware change detected». Es normal; un toque lo salta.
@@ -295,9 +313,9 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 **FÉNIX is custom firmware for the M0NKA mcHF v0.6: FT8, SSTV, WSPR and an Icom-style screen, with no computer and no hardware changes.** It builds on [UHSDR 2.12.2](https://github.com/df8oe/UHSDR) and keeps its menu, configuration and calibration.
 
 > [!WARNING]
-> **This is a beta.** 2.9.1 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
+> **This is a beta.** 3.0 passes its tests on a PC but **has not been tested on the radio yet**. Start in receive, and **never transmit without an antenna or dummy load**. [Reports are very welcome](https://github.com/EA2OY/mchf-firmware-ea2oy/issues/new/choose).
 
-**[⬇️ Download Beta 2.9.1](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta2.9.1)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
+**[⬇️ Download Beta 3.0](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/tag/fenix-beta3.0)** · [Changelog](CHANGELOG.md) · [☕ Ko-fi](https://ko-fi.com/ea2oy)
 
 <table>
 <tr>
@@ -328,14 +346,16 @@ Licencia **[GPL v3](LICENSE)**, sin garantía de ningún tipo. 73 de **EA2OY**.
 
 **Install**
 
-1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta2.9.1/fw-mchf.bin)** to the root of a FAT32 USB stick.
+1. Copy **[`fw-mchf.bin`](https://github.com/EA2OY/mchf-firmware-ea2oy/releases/download/fenix-beta3.0/fw-mchf.bin)** to the root of a FAT32 USB stick.
 2. With the radio **off**, plug the stick into the USB Host port.
 3. Hold **BAND−** and press **POWER**.
 4. The first boot waits 10 seconds on "Firmware change detected". That is normal; tap to skip.
 
 **USB keyboard:** text goes out only when you press Enter, and **Esc stops transmitting**. F1–F5 act as the radio's own keys, and F4 is TUNE. A powered hub is safer.
 
-**New in 2.9.1:** in FT8, FT4 and FT2 a short **F1** press opens the quick menu and **holding F1 calls CQ (transmits)**. While calling, in a contact or on the air it reads PARAR (stop), and one press also cuts the message being sent. In 2.9 and earlier a short press called CQ.
+**SWR warning:** up to 2.9 the radio **could show SWR 1.0 when it was not**, for example with the antenna disconnected. Do not trust a 1.0 on earlier versions. 3.0 shows "--" when it cannot be measured.
+
+**New in 3.0:** three main-screen panels (classic, needle meter with both VFOs, 3D relief), a Morse trainer that never transmits, 18 weather fax stations with schedules, NAVTEX warnings one per row, and touch checked on every screen. In FT8, FT4 and FT2 a short **F1** press opens the quick menu and **holding F1 calls CQ (transmits)**. While calling, in a contact or on the air it reads PARAR (stop), and one press also cuts the message being sent. In 2.9 and earlier a short press called CQ.
 
 **New in 2.9:** FT8 *fine decoding* reads 758 messages where normal reads 584 on the same PC test recordings. It is **off by default** because its speed on the radio is still unknown: turn it on in **EA2OY Settings → Lectura FT8**, or in the FT8 quick menu (**F1**, page 2), which also shows the time it takes. SSTV now **transmits your callsign** after each picture, if set. FT8, FT4 and FT2 stop after 20 unattended transmissions.
 
@@ -430,7 +450,7 @@ To go back, use the `fw-mchf.old` that the bootloader leaves on the stick.
 - **2.7.12**: callsign and locator are empty by default; no FT8/FT4/FT2, WSPR or beacon TX until the callsign is set.
 - **2.8**: voice keyer recorded on the radio, USB keyboard and hub, JTTY, contest messages, 40 named memories with scan, corrected FT8 signal reports.
 - **2.9**: FT8 fine decoding and aids, WSPR receive, NCDXF beacons, DSC, 7 more SSTV modes with callsign, prepared texts and wire length in the SWR analyser.
-- **2.9.1**: in FT8, short F1 = quick menu, long F1 = CQ, and an immediate stop.
+- **3.0**: SWR fix, three panels, Morse trainer, weather fax stations, NAVTEX warnings, touch review, and F1 in FT8 (short = menu, long = CQ).
 
 </details>
 

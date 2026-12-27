@@ -6,7 +6,7 @@
 > (arquitectura, build, decisiones) están en [`MANUAL-Tecnico.md`](MANUAL-Tecnico.md);
 > la referencia autoritativa de funciones/decisiones/limites es [`FENIX.md`](FENIX.md).
 
-**Estado del firmware:** **Beta 2.9.1** (rama `ea2oy`): en FT8, F1 abre el menú y mantenida llama CQ (§8). De la **Beta 2.9**: FT8 con lectura fina y ayudas (§8.1), siete modos más de
+**Estado del firmware:** **Beta 3.0** (rama `ea2oy`): tres paneles (§2.5), entrenador de Morse (§31), fax con emisoras (§9.3), avisos NAVTEX (§10), y ROE corregida (§14). En FT8, F1 abre el menú y mantenida llama CQ (§8). De la **Beta 2.9**: FT8 con lectura fina y ayudas (§8.1), siete modos más de
 SSTV (§9), WSPR RX, balizas y DSC (§29), TEXTOS (§30) y largo del hilo (§12). De la **Beta 2.8**: JTTY (§25), concurso y mensajes de voz grabados en la radio (§26),
 memorias con escaneo (§27) y teclado USB con hub (§28). Desde la 2.7.12, indicativo y locator vienen vacíos de fábrica (§21). La revisión general anterior, de la 2.7.11, está en [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo lo posterior a la Beta 2 se ha verificado en PC (simulador, loopback,
 corpus WAV); la prueba **en radio** de esas funciones nuevas queda pendiente (`FENIX.md` §3).
@@ -101,6 +101,9 @@ nativa UHSDR (D10), y la v2 muestra el resultado comparando un *snapshot* del es
 | Dígitos MHz/kHz | **Selector de banda** (rejilla 6×4) | Ídem |
 | Últimos 3 dígitos | Redondear a kHz (ignora bloqueo) | Ídem |
 | Etiqueta del paso | Paso mayor | Paso menor |
+| RX / TX | En TX, para lo que transmite la radio sola | Bloquea o permite la emisión |
+| Banda | Selector de banda (en CB, región) | Ídem |
+| Texto de RTTY/PSK/CW | Abre la vista de texto | Ídem |
 | Metros | Metrómetro inferior siguiente | **Modo memoria** (píldora `MEM`) |
 | Espectro / cascada | **Tocar para sintonizar** | Paso de zoom |
 | Celda de encoder | Ciclar función (M1/M2/M3) | M2: NB on/off · M3: fuente de audio TX |
@@ -112,6 +115,17 @@ El táctil solo distingue **toque y pulsación larga** (sin arrastre, D12).
 
 **EA2OY Settings → Tema UI v2**: Oscuro, Alto contraste, Noct. Rojo (también en el menú
 rápido). El tema no afecta a los ajustes que afectan a señal (S-meter attack/decay, dBm sí se aplican).
+
+### 2.5 Paneles
+
+**EA2OY Settings → Panel principal**, o la app **PANEL**, que pasa al siguiente:
+
+- **Clásico:** el de siempre.
+- **Aguja y 2 VFO:** medidor redondo de aguja (señal en RX; potencia, audio o ALC en TX, con la ROE debajo) y el otro VFO en
+  su propio recuadro. Tocar el recuadro cambia de VFO; mantenerlo copia. Tocar el medidor cambia lo que mide en TX.
+- **Relieve 3D:** el espectro como un paisaje: delante, lo de ahora; hacia el fondo, lo anterior. Se toca igual para sintonizar.
+
+Los botones, las píldoras y las celdas son los mismos en los tres.
 
 ---
 
@@ -228,8 +242,8 @@ directamente **SSTV TX**.
 | Tile | App | Qué es |
 |---|---|---|
 | 0 | **FT8 / FT4** | Decodificador y secuenciador FT8/FT4/**FT2** (§8) |
-| 1 | **SSTV / WEFAX** | SSTV RX + TX e imagen WEFAX (§9); larga = SSTV TX |
-| 2 | **NAVTEX / CW** | NAVTEX/SITOR-B, decodificador CW2 y PSK en vista de texto (§10) |
+| 1 | **SSTV RX** | Recibir SSTV (§9); larga = SSTV TX |
+| 2 | **CW PSK RTTY** | Texto recibido en CW, PSK y RTTY (§10) |
 | 3 | **WSPR / BALIZA** | Baliza WSPR-2 con salto de bandas y baliza CW/QRSS (§11) |
 | 4 | **ANALIZ. ROE** | Barrido de ROE a 1 W + control del acoplador T1 |
 | 5 | **PROPAG. FT8** | Escáner de propagación FT8 multibanda (10 bandas) |
@@ -243,6 +257,11 @@ directamente **SSTV TX**.
 | 13 | **BALIZAS** | Balizas NCDXF: qué bandas están abiertas y hacia dónde (§29.2) |
 | 14 | **DSC** | Llamadas digitales de barcos en onda corta (§29.3) |
 | 15 | **TEXTOS** | Textos preparados para CW, RTTY y PSK (§30) |
+| 16 | **NAVTEX** | Avisos a los barcos (§10) |
+| 17 | **SSTV TX** | Enviar una imagen (§9.2) |
+| 18 | **FAX** | Mapas del tiempo de 18 emisoras (§9.3) |
+| 19 | **MORSE** | Entrenador, no transmite (§31) |
+| 20 | **PANEL** | Cambia el aspecto de la pantalla principal (§2.5) |
 
 ---
 
@@ -317,16 +336,16 @@ En cualquier modo, tras **20 transmisiones seguidas sin que toques nada**, la ra
 
 ## 9. SSTV (RX + TX) y WEFAX
 
-### 9.1 RX (SSTV y WEFAX)
+### 9.1 RX (SSTV)
 
 **Entrar:** APPS tile 1. Detecta **VIS automáticamente**: Robot, Martin, Scottie (también DX), PD 50 a 290 y SC2-180,
 15 modos. Si la otra estación manda su indicativo tras la imagen, sale en la barra como «DE …».
 
 | Tecla | Acción |
 |---|---|
-| F1 | **GUARDAR** imagen BMP en pendrive USB (`SSTV%04u.BMP` / `WEFAX%03u.BMP`) |
-| F2 | Conmutar **SSTV ↔ WEFAX** |
-| F3 | Forzar modo VIS (ciclo) · en WEFAX: LPM 60/90/120 s |
+| F1 | **GUARDAR** imagen BMP en pendrive USB |
+| F2 | **ENVIAR** — pasa a la pantalla de enviar (no transmite todavía) |
+| F3 | Forzar modo (ciclo) |
 | F4 | Reiniciar decodificación |
 | F5 | SALIR |
 
@@ -341,6 +360,7 @@ el envío es explícito.
 | F1 | **ARCH.** — explorador del pendrive USB (directorios + BMP de **320 px de ancho, 24 bits, sin comprimir**; se valida la cabecera) |
 | F2 | **MODO** — cicla los 13 modos TX: todos menos Robot 36/72 |
 | F3 | **ENVIAR** (explícito; durante la TX pasa a «PARAR») |
+| F4 | **RECIBIR** — pasa a la pantalla de recepción |
 | F5 | SALIR (restaura el estado previo) |
 
 Detalles: la imagen se **streaming** fila a fila desde el pendrive (una imagen completa de
@@ -353,11 +373,24 @@ permite). Pendiente de confirmar en radio: tasa en tiempo real y RAM (~6,5 kB .b
 
 **Requisitos:** pendrive USB con el BMP (320 px de ancho, 24 bits) y antena puesta.
 
+### 9.3 FAX: mapas del tiempo
+
+**Entrar:** APPS → FAX. Lista de 18 emisoras. Abajo sale el próximo mapa de la elegida, si se conoce su horario.
+
+- Un toque elige la emisora; otro toque la escucha. Tocar la frecuencia pasa a otra de la misma emisora.
+- **HORARIO** enseña todos sus mapas desde ahora. Necesita la hora puesta. **ZONA** salta a otra parte del mundo.
+- El dial se pone solo, 1,9 kHz por debajo de la frecuencia de la emisora. Al recibir hay una ayuda para centrar la señal.
+- Al acabar un mapa empieza solo con el siguiente. **GUARDAR** lo deja en el pendrive.
+- Escuchando: **EMISORA** vuelve a la lista, **LPM** cambia la velocidad (casi siempre 120) y **EMPEZAR** pinta ya, si llegas con el mapa a medias.
+
+Los horarios los cambia cada servicio cuando quiere: tómalos como una guía.
+
 ---
 
 ## 10. NAVTEX / CW / PSK (vista de texto)
 
-**Entrar:** APPS tile 2. Vista de texto común (`DigiTextView`):
+**Entrar:** APPS tile 2. Vista de texto común. NAVTEX tiene además su propia app, en la segunda página. Allí sale
+un aviso por fila, con su tipo; al tocarlo se lee entero, y en los tipos eliges cuáles quieres ver:
 
 - **NAVTEX / SITOR-B**: canal de 4209,5 kHz; **el dial marca 4207,8 kHz** (la señal se oye a 1700 Hz). *Cobertura RX sin verificar en
   radio (`FENIX.md` §3).*
@@ -432,6 +465,8 @@ Si estás en CW, la vista inicia en modo CW; en PSK, en PSK31. F5 = SALIR.
   (fila resaltada + popup «TX METER»).
 - **Potencia**: píldora siempre visible; **G3** = nivel siguiente; popup con barra; Po
   numérico en W.
+- **Si la ROE pone «--», no hay potencia suficiente para medirla.** Hasta la 2.9 podía salir **1.0 sin serlo**, por ejemplo con
+  la antena suelta: si usas una versión anterior, no te fíes de un 1.0.
 - **ROE/SWR**: lectura de acoplador (fw/reflex) + app ANALIZ. ROE; el menú técnico tiene
   «SWR/PWR Meter FWD/REV Swap» (ver §16 para el ATU interno).
 - **Temperatura y TCXO** visibles; **alarma de batería** en EA2OY Settings (Off o
@@ -571,7 +606,7 @@ Sin RTC de hardware (D6). Fuentes del reloj (`timesync.c`, `TSRC_*`):
 en v2; D1 conserva todo) más dos grupos nuevos:
 
 **EA2OY Settings:** Indicativo y Locator (**vacíos de fábrica**, ver abajo) · Modo Jack KEY
-(manipulador CW o Elecraft T1) · Tema UI v2 · Pico central (Off/Auto/Calibrado) ·
+(manipulador CW o Elecraft T1) · Tema UI v2 · **Panel principal** (§2.5) · Pico central (Off/Auto/Calibrado) ·
 Espectro centrado (Sí/No) · **Ancho espectro** (48/96 kHz, experimental, §22) · Calibrar
 fondo (perfil del ruido propio, sin antena, en RX) · Alarma Batería · Log/USB · Exportar
 ADIF · Copia Config · Restaurar Config · **Teclado USB** (distribución Espanol o US, §28).
@@ -805,7 +840,8 @@ Las tres **solo reciben**. WSPR RX y BALIZAS necesitan la hora puesta y, si falt
 
 Escucha turnos de 2 minutos y luego lee: las estaciones aparecen unos segundos después de acabar el turno, con hora, dB,
 indicativo, locator, potencia y distancia. **BANDA+** cambia entre 160 y 10 m, **SALTO** cambia de banda en cada turno,
-**BORRAR** vacía la lista y **TX** abre la pantalla de transmitir WSPR (§11).
+**BORRAR** vacía la lista y **TX** abre la pantalla de transmitir WSPR (§11). **RESUMEN** enseña lo oído en cada banda;
+tocar una banda va a ella.
 
 ### 29.2 BALIZAS
 
@@ -843,3 +879,24 @@ ENC2, ENC3 o un toque eligen el texto; tocar nunca transmite. Al escribir, estos
 
 Si falta un dato, el texto no se envía y la radio dice cuál. TEXTO 1 a 3 son las macros del keyer: también salen con F1–F3
 en la pantalla principal (mantén M1). En CW, el manipulador no puede estar en modo recto.
+
+---
+
+## 31. MORSE (APPS → MORSE)
+
+Entrenador de Morse. Suena por el altavoz y **no transmite**: mientras está abierto, la emisión queda bloqueada.
+Si la radio está en CW y tocas el manipulador, oyes tu tono, pero no sale nada por la antena.
+
+| Juego | Qué hace |
+|---|---|
+| LETRAS | Desde cero, de dos en dos (método Koch). Con 18 bien de 20 entran dos letras nuevas |
+| GRUPOS DE 5 | Cinco letras al azar |
+| PALABRAS | Abreviaturas y palabras de radio |
+| INDICATIVOS | 25 seguidos, como en un concurso |
+| PILE-UP | Tres llaman a la vez durante 3 minutos. Si escribes un trozo, solo contestan los que lo llevan |
+
+Si aciertas, sube la velocidad; si fallas, baja. Se contesta con el teclado de la pantalla, con uno USB o sin tocar: el mando
+marca una letra y **F2 PONER** la escribe. **REPITE**, o tocar el recuadro, vuelve a sonar y vale la mitad de puntos. **NO SE** enseña la respuesta.
+
+En **AJUSTES**: velocidad al empezar, pausas más largas entre letras, tono y letras que ya sabes. El volumen es el de la radio.
+Los récords se guardan con la configuración: apaga la radio de la forma normal, o mantén pulsado el reloj.

@@ -11,15 +11,31 @@ Based on Keep a Changelog. The authoritative feature/decision/limitation log is
 
 ---
 
-## [Beta 2.9.1] — sin publicar / unreleased · commit `828669d1`
+## [Beta 3.0] — sin publicar / unreleased · commit `c6b94b60`
 
-Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**.
+Verificado en PC, **sin probar en la radio** / PC-verified, **not tested on the radio**. Incluye la 2.9.1, que no se publicó / includes 2.9.1, never released.
+
+### ⚠️ Seguridad / Safety
+- **La ROE podía salir 1.0 sin serlo** (antena suelta, sin potencia o con la lectura del punto anterior). **Las versiones anteriores, incluida la 2.9, tienen este fallo: no te fíes de un 1.0 en ellas.** Ahora sale «--» si no se puede medir / **SWR could read 1.0 when it was not** (open antenna, no power, or the previous point's reading). **Earlier versions, 2.9 included, have this bug: do not trust a 1.0 there.** It now shows "--" when it cannot be measured.
+- El analizador vuelve a la frecuencia del operador y no barre fuera de banda / the analyzer returns to the operator's frequency and refuses to sweep out of band.
+
+### Añadido / Added
+- **Tres paneles** para la pantalla principal: clásico, medidor de aguja con los dos VFO y espectro en relieve 3D / **three main-screen panels**: classic, needle meter with both VFOs, and 3D relief spectrum.
+- **MORSE**: entrenador con letras (Koch), grupos, palabras, indicativos y pile-up. No transmite / **Morse trainer**: letters (Koch), groups, words, callsigns and pile-up. It never transmits.
+- **FAX**: 18 emisoras con sus frecuencias y horarios, y ayuda para sintonizar / **weather fax**: 18 stations with frequencies and schedules, and a tuning aid.
+- **NAVTEX**: un aviso por fila y filtro por tipo / one warning per row and a filter by kind.
+- **WSPR RX**: resumen por banda / summary per band.
+- Analizador: ancho de banda con ROE menor de 2 y tres medidas por punto / bandwidth below SWR 2 and three readings per point.
 
 ### Cambiado / Changed
-- FT8/FT4/FT2: **F1 corto abre el menú rápido y F1 largo llama CQ** (antes, corto = CQ). La puesta en hora se abre tocando el reloj / **short F1 opens the quick menu, long F1 calls CQ** (short used to be CQ). Tap the clock for the time wizard.
+- **Táctil**: revisado cada punto de cada pantalla; lo que parece un botón hace algo / **touch**: every point of every screen was checked; what looks like a button does something.
+- Menú rápido, avisos y ayudas en español / quick menu, notices and help in Spanish.
+- FT8/FT4/FT2: **F1 corto abre el menú rápido y F1 largo llama CQ** (en la 2.9, corto = CQ). La puesta en hora se abre tocando el reloj / **short F1 opens the quick menu, long F1 calls CQ** (in 2.9, short = CQ). Tap the clock for the time wizard.
 
 ### Corregido / Fixed
+- FAX: el segundo mapa seguido no llegaba nunca, y la imagen salía deformada / the second map in a row never came, and the picture was distorted.
 - FT8/FT4/FT2: F1 dejaba acabar el mensaje en curso; ahora PARAR lo corta / stopping with F1 let the current message finish; it is now cut.
+- El texto de RTTY, PSK y CW bajo la cascada podía perder las últimas letras / the decoded text under the waterfall could lose its last letters.
 - El manual de la 2.9 decía que F1 larga abría el menú rápido; abría la puesta en hora / the 2.9 manual said long F1 opened the quick menu; it opened the time wizard.
 
 ## [Beta 2.9] — 2026-12-26 · commit `3ec0dc0a`

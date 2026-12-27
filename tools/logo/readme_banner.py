@@ -5,7 +5,7 @@ import random
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, HOLD, FADE, MS = 1200, 460, 10, 3, 190
-SCREENS = ["pantalla_principal", "ft8", "analizador_roe", "propagacion_ft8", "nocturno_rojo"]
+SCREENS = ["pantalla_principal", "ft8", "analizador_roe", "panel_aguja", "panel_relieve", "nocturno_rojo"]
 F = "C:/Windows/Fonts/segoeui%s.ttf"
 
 def base():

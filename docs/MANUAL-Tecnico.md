@@ -4,11 +4,11 @@
 > Manual técnico: arquitectura, build, flasheo, configuración, decisiones, límites de
 > recursos y pruebas. Documento vivo del repositorio `EA2OY/mchf-firmware-ea2oy`.
 >
-> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D50 §2,
+> **Referencia autoritativa:** [`FENIX.md`](FENIX.md) (funciones §1, decisiones D1–D55 §2,
 > limitaciones §3, mapa EEPROM §4). Este manual **resume y enlaza**, no duplica.
 > Manual del operador: [`MANUAL-USUARIO.md`](MANUAL-USUARIO.md).
 
-**Estado:** **Beta 2.9.1** (rama `ea2oy`, `828669d1`): F1 en FT8 (D51). Anterior: **Beta 2.9** (`3ec0dc0a`): mejoras traídas de LINCE 7300 (D46–D50). Anterior: **Beta 2.8** (rama `ea2oy`, `bc7ecfa5`): JTTY, concurso, mensajes de voz grabados en la radio, memorias con escaneo, teclado USB y hub (D39–D45). Antes, la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
+**Estado:** **Beta 3.0** (rama `ea2oy`, `c6b94b60`): ROE sin valores inventados, paneles, Morse, fax y táctil (D52–D55; pruebas de toda la interfaz en `tests/p16`). Incluye la 2.9.1 (F1 en FT8, D51). Anterior: **Beta 2.9** (`3ec0dc0a`): mejoras traídas de LINCE 7300 (D46–D50). Anterior: **Beta 2.8** (rama `ea2oy`, `bc7ecfa5`): JTTY, concurso, mensajes de voz grabados en la radio, memorias con escaneo, teclado USB y hub (D39–D45). Antes, la 2.7.12 (`08c83bff`, D38). Revisión general de la 2.7.11:
 [`AUDIT-FENIX-2.7.11.md`](AUDIT-FENIX-2.7.11.md). Todo verificado en PC; prueba en radio pendiente para lo posterior a la
 Beta 2 (`FENIX.md` §3). El fork parte del HEAD exacto de upstream (`dcbebe5f`, 2.12.2):
 **no hay cambios upstream pendientes de portar** (`GAP-ANALYSIS-UHSDR.md` §1).
@@ -292,8 +292,8 @@ sh tools/build-arm.sh [-j N] [clean]
 - RAM real tras cualquier cambio: `arm-none-eabi-size build-f4/fw-mchf.elf` +
   `nm --size-sort -S` sobre el `.elf` (neurona 04; el `.map` de este build no trae
   «Used/Unused» por región → usar símbolos `_eccmram`/`_estack`).
-- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 2.9.1
-  = `2e177baf4f98243e1487c14ae9052337`; 2.9 = `de46433114036edc0ddc9f17dc2f1e63`; 2.8 = `aff45a2dd2160146ff6b1a92680c9f61`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
+- Verificar **MD5 del binario antes de cada release** (golden rule; MD5 Beta 3.0
+  = `7ad2320689f11962b8798f960824de9a`; 2.9 = `de46433114036edc0ddc9f17dc2f1e63`; 2.8 = `aff45a2dd2160146ff6b1a92680c9f61`; 2.7.12 = `f937ff30755140a68a200e7ab4b2911a`).
 
 ---
 
